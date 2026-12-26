@@ -18,7 +18,7 @@ use std::collections::VecDeque;
 use std::convert::TryInto;
 use std::iter;
 use std::mem;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
@@ -1307,6 +1307,58 @@ impl Connection {
 	}
 }
 
+/// Where the files of a server may be. Most servers announce `0.0.0.0`, the address they listen on, which leads
+/// nowhere on Windows (and to the own machine elsewhere); others an address of their own network.
+fn file_places(announced: Option<IpAddr>, server: IpAddr) -> Vec<IpAddr> {
+	let mut places: Vec<_> = announced.filter(|ip| !ip.is_unspecified()).into_iter().collect();
+	if !places.contains(&server) {
+		places.push(server);
+	}
+	places
+}
+
+async fn file_connect(places: &[IpAddr], port: u16) -> std::io::Result<TcpStream> {
+	let mut last = std::io::ErrorKind::TimedOut.into();
+	for ip in places {
+		let limit = std::time::Duration::from_secs(7);
+		match tokio::time::timeout(limit, TcpStream::connect((*ip, port))).await {
+			Ok(Ok(stream)) => return Ok(stream),
+			Ok(Err(error)) => last = error,
+			Err(_) => last = std::io::ErrorKind::TimedOut.into(),
+		}
+		warn!(port, error = %last, "The file port did not answer");
+	}
+	Err(last)
+}
+
+#[cfg(test)]
+mod file_tests {
+	use super::*;
+
+	#[test]
+	fn files_are_looked_for_at_the_server() {
+		let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+		let server = ip("203.0.113.7");
+		assert_eq!(file_places(None, server), [server]);
+		assert_eq!(file_places(Some(ip("0.0.0.0")), server), [server]);
+		assert_eq!(file_places(Some(ip("::")), server), [server]);
+		assert_eq!(file_places(Some(server), server), [server]);
+		assert_eq!(file_places(Some(ip("10.0.0.2")), server), [ip("10.0.0.2"), server]);
+	}
+
+	#[test]
+	fn the_second_place_is_tried() {
+		let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+		rt.block_on(async {
+			let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+			let port = l.local_addr().unwrap().port();
+			let places = ["127.0.0.9".parse().unwrap(), "127.0.0.1".parse().unwrap()];
+			assert!(file_connect(&places, port).await.is_ok());
+			assert!(file_connect(&places[..1], port).await.is_err());
+		});
+	}
+}
+
 impl<T: OutMessageTrait> OutCommandExt for T {
 	fn send_with_result(self, con: &mut Connection) -> Result<MessageHandle> {
 		con.send_command_with_result(self.to_packet())
@@ -1362,16 +1414,14 @@ impl ConnectedConnection {
 		} else if let InMessage::FileDownload(msg) = &msg {
 			for msg in msg.iter() {
 				let ft_id = FiletransferHandle(msg.client_filetransfer_id);
-				let ip = msg.ip.unwrap_or_else(|| self.client.address.ip());
-				let addr = SocketAddr::new(ip, msg.port);
+				let (places, port) = (file_places(msg.ip, self.client.address.ip()), msg.port);
 				let key = msg.filetransfer_key.clone();
 				let size = msg.size;
 
 				let fut = Box::new(async move {
-					let addr = addr;
 					let key = key;
 					let mut stream =
-						TcpStream::connect(&addr).await.map_err(Error::FiletransferIo)?;
+						file_connect(&places, port).await.map_err(Error::FiletransferIo)?;
 					stream.write_all(key.as_bytes()).await.map_err(Error::FiletransferIo)?;
 					stream.flush().await.map_err(Error::FiletransferIo)?;
 					Ok(stream)
@@ -1388,16 +1438,14 @@ impl ConnectedConnection {
 		} else if let InMessage::FileUpload(msg) = &msg {
 			for msg in msg.iter() {
 				let ft_id = FiletransferHandle(msg.client_filetransfer_id);
-				let ip = msg.ip.unwrap_or_else(|| self.client.address.ip());
-				let addr = SocketAddr::new(ip, msg.port);
+				let (places, port) = (file_places(msg.ip, self.client.address.ip()), msg.port);
 				let key = msg.filetransfer_key.clone();
 				let seek_position = msg.seek_position;
 
 				let fut = Box::new(async move {
-					let addr = addr;
 					let key = key;
 					let mut stream =
-						TcpStream::connect(&addr).await.map_err(Error::FiletransferIo)?;
+						file_connect(&places, port).await.map_err(Error::FiletransferIo)?;
 					stream.write_all(key.as_bytes()).await.map_err(Error::FiletransferIo)?;
 					stream.flush().await.map_err(Error::FiletransferIo)?;
 					Ok(stream)

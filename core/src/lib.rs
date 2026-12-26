@@ -17,6 +17,7 @@ pub mod report;
 pub mod sounds;
 pub mod support;
 pub mod update;
+pub mod machine;
 pub mod web;
 pub mod voicecmd;
 pub mod voiceid;
@@ -120,8 +121,8 @@ impl Engine {
     /// The picture others see beside your name: a data URL, or empty. `gone` are the sums of those taken away. Gives back the sum of this one.
     pub fn set_face(&self, url: &str, gone: Vec<String>) -> Result<String, String> {
         let f = face::Mine { face: face::read(url)?, gone }; let sum = if f.face.is_empty() { String::new() } else { face::md5(&f.face) };
-        { let mut o = self.sh.face.lock().unwrap(); if *o == f { return Ok(sum); } *o = f; }
-        self.cmd(NetCmd::Face); Ok(sum)
+        *self.sh.face.lock().unwrap() = f;
+        self.cmd(NetCmd::Face); Ok(sum) // the same one again too: it may not have arrived
     }
     /// The game others see beside your name.
     pub fn set_game(&self, g: Option<game::Game>) {

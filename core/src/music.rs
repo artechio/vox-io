@@ -1,5 +1,5 @@
 //! The music bot: a second, separate client that sits in a channel and plays a queue.
-use crate::{apps, audio::opus, decode::{is_url, Source}, dsp::soft_clip, net::{self, err_code, ConnectReq}, Emit};
+use crate::{apps, audio::opus, decode::{is_url, Source}, dsp::soft_clip, face::{Faces, Mine}, net::{self, err_code, ConnectReq}, Emit};
 use audiopus::{Application, Channels};
 use serde::Deserialize;
 use serde_json::json;
@@ -175,6 +175,10 @@ pub async fn run(req: ConnectReq, id: Identity, channel: Option<u64>, volume: f3
     let mut n = 0u32;
     let mut buf = [0u8; 480];
     let mut end = json!({ "state": "off" });
+    // Its picture. Vox I/O draws the same one by itself; this is for everybody else, and a server that refuses it is left in peace.
+    let (ftx, mut frx) = mpsc::unbounded_channel();
+    let (mut faces, face, quiet) = (Faces::blind(ftx), Mine { face: include_bytes!("../model/bot.png").to_vec(), gone: vec![] }, Arc::new(|_: &str, _: serde_json::Value| ()) as Emit);
+    let mut pics = tokio::time::interval(Duration::from_secs(1));
     loop {
         tokio::select! {
             ev = net::next(&mut con) => match ev {
@@ -191,8 +195,10 @@ pub async fn run(req: ConnectReq, id: Identity, channel: Option<u64>, volume: f3
                         }
                     }
                 }
-                Some(Ok(StreamItem::DisconnectedTemporarily(_))) => { up = false; p.dirty = true; }
-                Some(Ok(StreamItem::MessageResult(_, Err(e)))) => emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })),
+                Some(Ok(StreamItem::DisconnectedTemporarily(_))) => { up = false; p.dirty = true; faces.lost(); }
+                Some(Ok(StreamItem::FileUpload(h, f))) => faces.upload(h, f),
+                Some(Ok(StreamItem::FiletransferFailed(h, e))) => faces.failed(h, &e, &quiet),
+                Some(Ok(StreamItem::MessageResult(h, Err(e)))) => if !faces.answer(h, &format!("{:?}", e.error), &quiet) { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })) },
                 Some(Ok(_)) => {}
             },
             c = rx.recv() => match c {
@@ -200,6 +206,8 @@ pub async fn run(req: ConnectReq, id: Identity, channel: Option<u64>, volume: f3
                 Some(MusicCmd::Come { channel, password }) => { let _ = net::move_to(&mut con, ChannelId(channel), &password); }
                 Some(c) => p.apply(c),
             },
+            Some(d) = frx.recv() => faces.done(d, &mut con, &quiet),
+            _ = pics.tick() => if up { faces.tick(&mut con, &face, &quiet) },
             _ = beat.tick() => {
                 n = n.wrapping_add(1);
                 if up {

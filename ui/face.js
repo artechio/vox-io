@@ -3,7 +3,7 @@
 const FACE = { mine: 256, shown: 208 }; let facing = false;
 const faces = new Map(); // uid → { hash, url }
 /** The picture of somebody, or nothing. Your own is shown at once, before a server has it. */
-const faceOf = c => { if (c.uid && c.uid === mine()?.uid && (prefs.face || faceGone(c.face))) return prefs.face; const f = faces.get(c.uid); return f && (c.face === undefined || c.face === f.hash) ? f.url : ''; };
+const faceOf = c => { if (c.uid && c.uid === mine()?.uid && (prefs.face || faceGone(c.face))) return prefs.face; const f = faces.get(c.uid); return f && (c.face === undefined || c.face === f.hash) ? f.url : c.bot || state && isBot(c) ? 'bot.svg' : ''; };
 /** Taken away here; the server may need a moment, or was not visited since. */
 const faceGone = sum => !!sum && prefs.faceGone.includes(sum);
 const faceMark = c => { const f = faceOf(c); return f && f.length + f.slice(-24); };
@@ -16,7 +16,7 @@ function square(i, n, back) {
 }
 function faceDraw() { if (!state) return; drawRooms(); drawTiles(false); faceChat(); overlay(); drawMini(); }
 /** Only the pictures in the chat: the rest of it, the place and what is selected stay. */
-function faceChat() { for (const e of $('#log').querySelectorAll('.msg')) { const a = e.querySelector(':scope>.av'), who = { name: e.m.name, uid: e.m.uid }; if (a && (a.querySelector('img')?.src || '') !== faceOf(who)) a.replaceWith(av(who)); } }
+function faceChat() { for (const e of $('#log').querySelectorAll('.msg')) { const a = e.querySelector(':scope>.av'), who = { name: e.m.name, uid: e.m.uid, bot: e.m.bot }; if (a && (a.querySelector('img')?.getAttribute('src') || '') !== faceOf(who)) a.replaceWith(av(who)); } }
 async function onFace({ uid, hash, data }) {
   const i = await load(data).catch(() => null); if (!i) return;
   const now = [...peers.values()].find(c => c.uid === uid); if (now && now.face !== hash && faces.get(uid)?.hash === now.face) return; // late; one that is early waits for the state that names it
@@ -25,7 +25,7 @@ async function onFace({ uid, hash, data }) {
 /** The answer of the server to our own picture. Without a click before it, only a line in the log. */
 function onFaceSent({ ok, code }) {
   const said = facing; facing = false; if (ok) { if (said) toast(prefs.face ? tr('بقیه هم عکست رو می‌بینن') : tr('عکست برداشته شد')); return; }
-  const why = code === 'io' || code === 'timeout' ? tr('عکست به سرور نرسید') : tr('این سرور عکست رو قبول نکرد'); said ? toast(why) : note('server', why, 'off');
+  const why = code === 'port' ? tr('پورت فایل سرور جواب نمی‌ده؛ مدیرش باید بازش کنه (معمولاً {0})', fa(30033)) : code === 'io' || code === 'timeout' ? tr('عکست به سرور نرسید') : tr('این سرور عکست رو قبول نکرد'); said ? toast(why) : note('server', why, 'off');
 }
 async function setFace(url) {
   // Every server that still has one of the old pictures loses it on the next visit, but not one set with another client.

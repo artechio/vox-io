@@ -1,0 +1,46 @@
+# What is new
+
+## 0.15.0
+- Contacts, with a name of your own choice
+- Who is muted or cannot hear, shown beside the names
+- A picture for the music bot
+- This list of what is new
+- Fixed: profile pictures did not reach many servers
+- Fixed: finding sounds behind the proxy of Windows
+- Clearer messages when a server refuses you
+
+## 0.14.0
+- Voice changer: robot, walkie-talkie, cave, underwater, deep, high
+- Your own entrance sound when you join a channel
+- Music from bots steps back while somebody talks
+- Soundboard: find more sounds on the web, and 12 new clips
+- Noise and echo of others are removed automatically
+- The goal and the supporters on the start page
+- Check for updates by hand
+
+## 0.13.0
+- Profile pictures
+- Soundboard: 30 clips, and groups of your own
+- Mini player: a small window that stays on top
+- Icon next to the clock
+
+## 0.12.0
+- A game overlay you can shape
+- Artech is the default theme
+- Remove the echo of one person
+
+## 0.11.0
+- The Artech theme, redone
+- Mute music bots and soundboards for yourself
+- Windows notifications
+- Drag people into another channel
+- Right-click a person for their menu
+- Servers at the left or the right
+
+## 0.10.0
+- Your servers, one click to switch
+- Tools for admins
+- Several identities, and import from the official client
+- Notifications as sounds or spoken
+- The bot can pass on the sound of a program
+- Six themes

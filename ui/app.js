@@ -12,6 +12,7 @@ function el(tag, props, ...kids) {
 }
 const svg = d => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 20 20'); s.setAttribute('aria-hidden', 'true'); for (const p of [].concat(d)) { const n = document.createElementNS(s.namespaceURI, 'path'); n.setAttribute('d', p); s.append(n); } return s; };
 const I = {
+  people: ['M8 4.500a2.700 2.700 0 1 0 0 5.400a2.700 2.700 0 0 0 0-5.400z', 'M3 16v-.8c0-2 2.200-3.200 5-3.200s5 1.200 5 3.200v.8', 'M15.500 7.500v5M13 10h5'],
   mic: ['M10 2.5a2.5 2.5 0 0 1 2.5 2.5v4.5a2.5 2.5 0 0 1-5 0V5A2.5 2.5 0 0 1 10 2.5z', 'M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5'], ear: ['M3 12.5V10a7 7 0 0 1 14 0v2.5', 'M3 12.5h2.5V17H5a2 2 0 0 1-2-2zM17 12.5h-2.5V17h.5a2 2 0 0 0 2-2z'], off: 'M3 3l14 14',
   come: ['M11 3.5h4.500v13H11', 'M3 10h8.500M8 6.500l3.5 3.5L8 13.500'], go: ['M8.500 3.5H4.500v13h4', 'M8.500 10H17M13.500 6.500L17 10l-3.5 3.500'], move: 'M3 10h13.500M11.500 5l5 5-5 5', plug: ['M10 3v6', 'M6 5.500a6 6 0 1 0 8 0'], ban: ['M10 3a7 7 0 1 0 0 14a7 7 0 0 0 0-14z', 'M5.200 5.200l9.6 9.600'],
   pin: ['M7 3h6l-.8 5.500 2.800 3H5l2.800-3z', 'M10 11.500V17'], grow: ['M11.500 3.500h5v5M16.500 3.500l-6 6', 'M8.500 16.500h-5v-5M3.500 16.500l6-6'], x: 'M5 5l10 10M15 5L5 15',
@@ -33,6 +34,7 @@ const ERR = {
   Timeout: 'سرور جواب نداد؛ آدرس و پورت رو نگاه کن', NotFound: 'این آدرس پیدا نشد', ServerInvalidPassword: 'رمز سرور اشتباهه', ChannelInvalidPassword: 'رمز کانال اشتباهه',
   ServerMaxclientsReached: 'سرور پره', ChannelMaxclientsReached: 'این کانال پره', ChannelMaxfamilyReached: 'این کانال پره', ClientNicknameInuse: 'این اسم رو یکی دیگه برداشته',
   ClientIsFlooding: 'خیلی تند شد؛ چند ثانیه صبر کن', ClientVersionOutdated: 'سرور این نسخه رو قبول نمی‌کنه', IdentityLevel: 'سطح امنیت سرور خیلی بالاست', ChannelAlreadyIn: '',
+  ClientTooManyClonesConnected: 'سرور فکر می‌کنه از قبل وصلی؛ اگه جای دیگه بازه ببندش، یا یه دقیقه صبر کن', ClientProtocolLimitReached: 'سرور پره', ServerIsNotRunning: 'سرور خاموشه', ConnectFailedBanned: 'از سرور بن شدی',
   KickServer: 'از سرور انداختنت بیرون', KickServerBan: 'از سرور بن شدی', LostConnection: 'اتصال قطع شد', Serverstop: 'سرور خاموش شد', offline: 'اول وصل شو',
 };
 const errText = e => (e.code in ERR ? tr(ERR[e.code]) : /perm/i.test(e.code) ? tr('اجازه‌ی این کار رو نداری') : e.code === 'Track' ? tr('پخش نشد: {0}', e.detail.split('\n')[0]) : tr('نشد: {0}', e.detail || e.code));
@@ -154,10 +156,10 @@ function onStatus(s) {
 const hash = s => { let h = 7; for (const c of s) h = (h * 31 + c.codePointAt(0)) >>> 0; h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12; h = Math.imul(h, 0x297a2d39); return (h ^ h >>> 15) >>> 0; };
 const spacer = n => /^\[(\*|c|l|r)?spacer[^\]]*\](.*)$/i.exec(n);
 const mine = () => state?.clients.find(c => c.id === state.me);
-const isBot = c => music.state === 'on' && c.name === prefs.botName;
+const isBot = c => music.state === 'on' && (c.real ?? c.name) === prefs.botName;
 
 function onState(s) {
-  const before = mine()?.channel, first = !state; state = s; drawDock(); if (first) drawServers();
+  const before = mine()?.channel, first = !state; state = s; meetPeople(s); drawDock(); if (first) drawServers();
   for (const c of s.clients) if (c.uid && prefs.volumes[c.uid] != null && !peers.has(c.id)) net({ op: 'volume', id: c.id, volume: prefs.volumes[c.uid] });
   for (const c of s.clients) if (c.uid && prefs.clean[c.uid] != null && !peers.has(c.id)) net({ op: 'clean', id: c.id, on: prefs.clean[c.uid] });
   for (const c of s.clients) if (c.uid && prefs.undo[c.uid] != null && !peers.has(c.id)) net({ op: 'undo', id: c.id, on: prefs.undo[c.uid] });
@@ -171,9 +173,10 @@ function onState(s) {
   if (me && !before) note('server', tr('وصل شدی به {0}', iso(s.server)), 'plug');
   if (me && before !== me.channel) { entered(me.channel); arrive(me.channel); if (before) note('channel', tr('رفتی به {0}', iso(ch?.name || '')), 'move'); }
   $('#roomName').textContent = ch?.name || ''; $('#roomTopic').textContent = ch?.topic || ''; $('#roomTopic').hidden = !ch?.topic;
-  drawRooms(); drawTiles(); drawMusic(); drawTabs(); overlay(); drawMini();
+  drawRooms(); drawTiles(); drawMusic(); drawTabs(); drawPeople(); overlay(); drawMini();
   if (!before && me && !prefs.toured && !$('#guide').open) setTimeout(tour, 500);
 }
+const shutText = p => [p.mic || tr('میکروفون بسته'), p.ears || tr('نمی‌شنوه')].filter(t => t !== true).join(tr('، '));
 function drawRooms() {
   const by = {}; for (const c of state.clients) (by[c.channel] ??= []).push(c);
   const here = mine()?.channel, top = $('#rooms').scrollTop, out = [];
@@ -182,7 +185,7 @@ function drawRooms() {
     if (sp && !ppl.length) { const t = sp[2].trim(), rule = !t || /^[\W_]{1,3}$/.test(t); out.push(el('.spacer' + (rule ? '.l' : sp[1] === 'c' ? '.c' : ''), { dir: 'auto' }, rule ? '' : t)); continue; }
     const b = el('button.room' + (c.id === here ? '.here' : ppl.length ? '.full' : ''), { onclick: () => enter(c), title: c.topic || '' }, el('span', { dir: 'auto' }, sp ? sp[2] : c.name), c.locked && svg(I.lock), ppl.length > 0 && el('em', {}, fa(ppl.length)));
     b.style.marginInlineStart = pad; b.style.width = `calc(100% - ${pad})`; dropOn(b, c); out.push(b);
-    for (const p of ppl) { const w = el('button.who' + (p.id === state.me ? '.me' : ''), { onclick: () => greet(p.id), oncontextmenu: e => whoMenu(p.id, e) }, av(p), el('span', {}, p.name), p.game && el('small', { dir: 'auto', title: p.game }, p.game)); w.dataset.id = p.id; w.draggable = true; w.ondragstart = e => { dragged = p.id; e.dataTransfer.setData('text/plain', p.name); e.dataTransfer.effectAllowed = 'move'; }; w.ondragend = () => { dragged = null; }; dropOn(w, c); w.style.paddingInlineStart = `${c.depth * 12 + 16}px`; out.push(w); }
+    for (const p of ppl) { const w = el('button.who' + (p.id === state.me ? '.me' : ''), { onclick: () => greet(p.id), oncontextmenu: e => whoMenu(p.id, e) }, av(p), el('span', {}, p.name), p.game && el('small', { dir: 'auto', title: p.game }, p.game), !isBot(p) && !(p.mic && p.ears) && el('span.shut', { role: 'img', title: shutText(p), ariaLabel: shutText(p) }, p.mic ? '' : svg([...I.mic, I.off]), p.ears ? '' : svg([...I.ear, I.off]))); w.dataset.id = p.id; w.draggable = true; w.ondragstart = e => { dragged = p.id; e.dataTransfer.setData('text/plain', p.name); e.dataTransfer.effectAllowed = 'move'; }; w.ondragend = () => { dragged = null; }; dropOn(w, c); w.style.paddingInlineStart = `${c.depth * 12 + 16}px`; out.push(w); }
   }
   $('#rooms').replaceChildren(...out); $('#rooms').scrollTop = top; paint();
 }
@@ -342,12 +345,13 @@ function person(id, at) {
     const self = (t, op, title = '') => el('.own', { title: title && tr(title) }, el('span', {}, tr(t)), Object.assign(seg(String(prefs[op][c.uid] ?? 'auto'), [['auto', tr('خودکار')], ['true', tr('روشن')], ['false', tr('خاموش')]], x => {
       const on = x === 'auto' ? null : x === 'true'; if (c.uid) { if (on == null) delete prefs[op][c.uid]; else prefs[op][c.uid] = on; } net({ op, id, on }); save(); }), { ariaLabel: tr(t) }));
     const v = Math.round((prefs.volumes[c.uid] ?? 1) * 100), out = el('output', {}, pct(v));
-    p.replaceChildren(el('h2', { dir: 'auto' }, c.name), c.game ? el('p', { dir: 'auto' }, tr('توی {0}', c.game)) : '', c.groups.length ? el('p', { dir: 'auto' }, c.groups.join(tr('، '))) : '',
+    p.replaceChildren(el('h2', { dir: 'auto' }, c.name), c.real && c.real !== c.name ? el('p', { dir: 'auto' }, tr('اسم خودش: {0}', iso(c.real))) : '', c.game ? el('p', { dir: 'auto' }, tr('توی {0}', c.game)) : '', c.groups.length ? el('p', { dir: 'auto' }, c.groups.join(tr('، '))) : '',
       el('label.row', {}, tr('صدا'), el('input', { type: 'range', min: 0, max: 200, step: 5, value: v, oninput: e => { const x = e.target.value / 100; out.textContent = pct(e.target.value); if (c.uid) prefs.volumes[c.uid] = x; net({ op: 'volume', id, volume: x }); save(); }, onchange: () => drawTiles() }), out),
       isBot(c) ? '' : self('حذف نویزش', 'clean'), isBot(c) ? '' : self('حذف اکوش', 'undo', 'وقتی صدای خودت ازش برمی‌گرده'),
       echoing.has(id) ? el('p', {}, tr('الان ازش اکو میاد')) : '',
       c.vox && !isBot(c) ? el('label.row', {}, tr('ساندبوردش'), el('input.sw', { type: 'checkbox', checked: prefs.boards[c.uid] !== false, onchange: e => { const on = e.target.checked; if (c.uid) { if (on) delete prefs.boards[c.uid]; else prefs.boards[c.uid] = false; } net({ op: 'board', id, on }); save(); } })) : '',
       el('button.text', { onclick: () => { close(); openChat(id); } }, tr('پیام خصوصی')),
+      ...(isBot(c) ? [] : personRows(c.uid, c.real ?? c.name, close)),
       el('button.text', { onclick: async () => { close(); const t = await ask(tr('به {0} سیخونک بزن', c.name), { ok: tr('بزن'), placeholder: tr('بیا دیگه') }); if (t != null) net({ op: 'poke', id, text: t }); } }, tr('سیخونک')),
       game?.app && !isBot(c) ? el('button.text', { onclick: () => { close(); invite(c); } }, tr('دعوت به {0}', game.name)) : '',
       c.app ? el('button.text', { onclick: () => { close(); call('open_link', { url: 'steam://run/' + c.app }); } }, tr('باز کردن {0}', c.game)) : '',
@@ -361,7 +365,7 @@ function log(k, m) { if (!chats.has(k)) chats.set(k, []); const l = chats.get(k)
 /** `icon` tells what happened before the line is read. */
 function note(k, text, icon) { log(k, { note: true, text, icon, dir: root.dir }); if (tab === k) drawChat(); }
 function onChat(m) {
-  m.uid ??= peers.get(m.from)?.uid; // numbers are lent anew after a reconnect
+  m.uid ??= peers.get(m.from)?.uid; m.bot = peers.get(m.from)?.bot; if (m.name && !m.mine && !m.system) known(m); // numbers are lent anew after a reconnect
   if (m.kind === 'poke') { ring('poke', tr('{0} سیخونک زد', m.name), plain(m.text || ''), m.peer); toast(tr('{0} سیخونک زد', m.name) + (m.text ? ': ' + m.text : '')); log(m.peer, m); }
   const k = m.kind === 'private' || m.kind === 'poke' ? m.peer : m.kind;
   if (m.kind !== 'poke') log(k, m); if (m.kind === 'channel' && !m.mine && !m.system) overSay('chat', null, m.name, m.text);
@@ -402,7 +406,7 @@ function fromToast(c) {
 }
 function line(m, prev) {
   if (m.note || m.system) return el('p.note', m.note ? { dir: m.dir } : {}, m.icon && svg(I[m.icon]), tab === 'server' && el('time', {}, fa(m.at.toTimeString().slice(0, 5)) + '  '), el('span', {}, rich(m.text)));
-  const cont = prev && !prev.note && !prev.system && prev.from === m.from && prev.uid === m.uid && m.at - prev.at < 3e5, who = { name: m.name, uid: m.uid };
+  const cont = prev && !prev.note && !prev.system && prev.from === m.from && prev.uid === m.uid && m.at - prev.at < 3e5, who = { name: m.name, uid: m.uid, bot: m.bot };
   const e = dye(el('.msg' + (cont ? '.cont' : ''), {}, cont ? null : av(who), el('div', {}, cont ? null : el('header', {}, el('span', { dir: 'auto' }, m.name), el('time', {}, fa(m.at.toTimeString().slice(0, 5)))), el('p', {}, m.kind === 'poke' ? tr('سیخونک: ') : '', rich(m.text)))), who); e.m = m; return e;
 }
 /** New lines are added at the end and the old ones stay as they are, so a selection survives while others write. */
@@ -447,6 +451,7 @@ addEventListener('contextmenu', e => {
 const iso = t => '\u2068' + t + '\u2069'; // keeps a Latin name from flipping the sentence
 const roomName = id => { const n = state?.channels.find(c => c.id === id)?.name || ''; return spacer(n)?.[2].trim() || n || tr('یه کانال دیگه'); };
 function onPeople(p) {
+  p.uid ??= peers.get(p.id)?.uid; const self = p.by && p.by === p.name; if (p.id !== state?.me) known(p); if (p.by) p.by = self ? p.name : p.byUid === mine()?.uid ? p.by : nameFor(p.byUid, p.by);
   const here = mine()?.channel, nm = iso(p.name), by = p.by ? ` (${iso(p.by)})` : '', left = { KickServer: tr('رو از سرور انداختن بیرون'), KickServerBan: tr('رو بن کردن'), LostConnection: tr('اتصالش قطع شد') }[p.why];
   // The server tab keeps the whole log; the channel tab only what happens around you.
   note('server', p.what === 'joined' ? tr('{0} وصل شد', nm) : p.what === 'left' ? `${nm} ${left || tr('از سرور رفت')}${by}` : tr('{0} رفت به {1}', nm, iso(roomName(p.channel))) + (p.by && p.by !== p.name ? by : ''), p.what === 'joined' ? 'come' : p.what === 'moved' ? 'move' : /^Kick/.test(p.why || '') ? 'ban' : 'go');
@@ -584,7 +589,7 @@ function drawDock() {
   $('#vol').classList.toggle('off', deaf); $('#ears').className = deaf ? 'no' : ''; drawMini();
   if ($('#ears').dataset.t !== String(deaf)) { $('#ears').dataset.t = deaf; $('#ears').replaceChildren(svg(deaf ? [...I.ear, I.off] : I.ear)); $('#ears').title = deaf ? tr('صدای بقیه قطعه') : tr('صدای بقیه'); }
 }
-for (const [q, i] of [['#panels [data-panel=chat]', I.chat], ['#panels [data-panel=fx]', I.fx], ['#panels [data-panel=music]', I.music], ['#cfgBtn', I.cfg], ['#leave', I.out], ['#vol', I.spk]]) { const b = $(q); if (q !== '#vol') { b.title = b.textContent.trim(); b.ariaLabel = b.title; } b.querySelector('s').replaceWith(svg(i)); }
+for (const [q, i] of [['#panels [data-panel=chat]', I.chat], ['#panels [data-panel=fx]', I.fx], ['#panels [data-panel=music]', I.music], ['#panels [data-panel=people]', I.people], ['#cfgBtn', I.cfg], ['#leave', I.out], ['#vol', I.spk]]) { const b = $(q); if (q !== '#vol') { b.title = b.textContent.trim(); b.ariaLabel = b.title; } b.querySelector('s').replaceWith(svg(i)); }
 const lvl = db => Math.max(0, Math.min(1, (db + 70) / 65)).toFixed(3);
 const sendMutes = () => { call('mutes', { muted, deaf }); drawDock(); };
 let wasMuted = false;
@@ -608,7 +613,7 @@ $('#leave').onclick = () => { leaving = true; call('disconnect'); };
 function panel(p, force) {
   const same = body.dataset.panel === p && !body.classList.contains('noside'); body.classList.toggle('noside', same && !force); body.dataset.panel = p; prefs.panel = same && !force ? '' : p; save();
   for (const b of document.querySelectorAll('#panels [data-panel]')) b.ariaPressed = String(b.dataset.panel === p && !body.classList.contains('noside'));
-  drawChat(); if (state) drawTiles();
+  drawChat(); drawPeople(); if (state) drawTiles();
 }
 for (const b of document.querySelectorAll('#panels [data-panel]')) b.onclick = () => panel(b.dataset.panel);
 for (const b of document.querySelectorAll('[data-win]')) b.onclick = () => call('win', { act: b.dataset.win });
@@ -717,7 +722,7 @@ function redraw() {
 function setLang(l) {
   const was = [BOT, EN[BOT]].includes(prefs.botName); lang = prefs.lang = l; root.lang = l; root.dir = l === 'fa' ? 'rtl' : 'ltr';
   for (const [n, a, v] of FIXED) a ? n.setAttribute(a, tr(v)) : (n.nodeValue = tr(v));
-  for (const q of ['#panels [data-panel=chat]', '#panels [data-panel=fx]', '#panels [data-panel=music]', '#cfgBtn', '#leave']) { const b = $(q); b.title = b.ariaLabel = b.textContent.trim(); }
+  for (const q of ['#panels [data-panel=chat]', '#panels [data-panel=fx]', '#panels [data-panel=music]', '#panels [data-panel=people]', '#cfgBtn', '#leave']) { const b = $(q); b.title = b.ariaLabel = b.textContent.trim(); }
   drawVol();
   if (was && music.state === 'off') prefs.botName = tr(BOT);
   if (state) $('#barTitle').textContent = state.server; drawUpdate(); redraw(); save();
@@ -733,8 +738,9 @@ addEventListener('input', e => { if (e.target.type === 'range') fill(e.target); 
 
 /* ---------- new versions ---------- */
 let newer = null, fetching = false;
-function drawUpdate() { const b = $('#update'); b.hidden = !newer; if (newer) b.textContent = fetching ? tr('داره دانلود می‌شه…') : tr('به‌روزرسانی به {0}', fa(newer)); b.disabled = fetching; }
+function drawUpdate() { const b = $('#update'); b.hidden = !newer && !unread(); if (!newer) b.textContent = tr('تازه‌های {0}', fa(version)); else b.textContent = fetching ? tr('داره دانلود می‌شه…') : tr('به‌روزرسانی به {0}', fa(newer)); b.disabled = fetching; }
 $('#update').onclick = async () => {
+  if (!newer) return showNews();
   if (!await ask(tr('برنامه بسته می‌شه و با نسخه‌ی {0} باز می‌شه.', fa(newer)), { ok: tr('نصب کن'), confirm: true })) return;
   fetching = true; drawUpdate(); try { await call('update_install'); } catch { fetching = false; drawUpdate(); toast(tr('به‌روزرسانی نشد؛ یه بار دیگه بزن')); }
 };
@@ -747,7 +753,7 @@ function aboutRow() {
     if (newer) return $('#update').click(); b.disabled = true; say.textContent = tr('داره می‌گرده…'); const ok = await lookForUpdate(); b.disabled = false;
     say.textContent = !ok ? tr('نشد؛ اینترنتت وصله؟') : newer ? '' : tr('تازه‌ترین نسخه رو داری'); name(); } });
   const name = () => { b.textContent = newer ? tr('به‌روزرسانی به {0}', fa(newer)) : tr('چک کردن آپدیت'); }; name();
-  return el('.about', {}, el('bdi', {}, 'Vox I/O ' + version), b, say);
+  return el('.about', {}, el('bdi', {}, 'Vox I/O ' + version), b, el('button.text', { type: 'button', onclick: showNews }, tr('تازه‌ها')), say);
 }
 
 /* ---------- your own server ---------- */
@@ -768,9 +774,9 @@ $('#ownBtn').onclick = () => {
 /* ---------- start ---------- */
 (async () => {
   const b = await call('boot'), p = b.prefs || {};
-  const known = !!p.lang; prefs = { theme: 'artech', servers: [], rail: 'right', nickname: '', volumes: {}, clean: {}, boards: {}, undo: {}, game: true, face: '', faceSum: '', faceGone: [], keepRooms: true, panel: 'chat', botName: 'بات موزیک', botVolume: .5, ...p, notify: { mode: 'sound', volume: .6, voice: '', deaf: false, win: p.notify?.mode !== 'off', off: ['chat'], ...p.notify }, morph: MORPHS[p.morph] ? p.morph : 'robot', enter: p.enter || '', keys: { ptt: null, mute: null, deaf: null, morph: null, over: null, ...p.keys }, over: { ...OVER, ...p.over }, shut: p.shut === 'tray' ? 'tray' : 'quit', mini: { pin: true, at: null, ...p.mini }, pads: p.pads || structuredClone(PADS), audio: { duck: true, ...b.audio, ...p.audio, morph: '' } };
+  const known = !!p.lang; prefs = { theme: 'artech', servers: [], rail: 'right', nickname: '', volumes: {}, clean: {}, boards: {}, undo: {}, people: {}, game: true, face: '', faceSum: '', faceGone: [], keepRooms: true, panel: 'chat', botName: 'بات موزیک', botVolume: .5, ...p, notify: { mode: 'sound', volume: .6, voice: '', deaf: false, win: p.notify?.mode !== 'off', off: ['chat'], ...p.notify }, morph: MORPHS[p.morph] ? p.morph : 'robot', enter: p.enter || '', keys: { ptt: null, mute: null, deaf: null, morph: null, over: null, ...p.keys }, over: { ...OVER, ...p.over }, shut: p.shut === 'tray' ? 'tray' : 'quit', mini: { pin: true, at: null, ...p.mini }, pads: p.pads || structuredClone(PADS), audio: { duck: true, ...b.audio, ...p.audio, morph: '' } };
   // Sounds that came later join once; what the user took out stays out.
-  version = b.version || ''; const since = { 3: PADS.length, 2: 30 }[prefs.padSet] ?? 6;
+  version = b.version || ''; if (!known) prefs.news = version; const since = { 3: PADS.length, 2: 30 }[prefs.padSet] ?? 6;
   if (p.pads && since < PADS.length) for (const x of p.pads) for (const k of ['meme', 'mood']) if (x.kind === KINDS[k] || x.kind === EN[KINDS[k]]) x.kind = k; // a group of the user that is one of ours now
   prefs.padSet = 3; if (p.pads) prefs.pads = [...p.pads, ...structuredClone(PADS.slice(since)).filter(d => !p.pads.some(x => x.path === d.path))];
   if (!prefs.led) { prefs.led = true; prefs.theme = 'artech'; } // settings from before 0.9 start with the default; a choice made after that is kept

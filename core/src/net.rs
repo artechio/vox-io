@@ -77,6 +77,7 @@ pub fn err_code(e: &Error) -> (String, String) {
 
 pub fn options(r: &ConnectReq, id: Identity) -> tsclientlib::ConnectOptions {
     let mut o = Connection::build(r.address.trim().to_string()).name(r.nickname.trim().to_string()).identity(id);
+    if let Some(n) = crate::machine::number() { o = o.hardware_id(n); }
     if !r.password.is_empty() { o = o.password(r.password.clone()); }
     if !r.channel.is_empty() { o = o.channel(r.channel.clone()); }
     o
@@ -131,7 +132,7 @@ fn snapshot(con: &Connection) -> Option<Value> {
         let g = game::read(&c.metadata);
         json!({ "id": c.id.0, "name": c.name, "channel": c.channel.0.to_string(), "uid": c.uid.as_ref().map(|u| u.to_string()),
             "mic": !c.input_muted && c.input_hardware_enabled, "ears": !c.output_muted && c.output_hardware_enabled,
-            "away": c.away_message, "rec": c.is_recording, "groups": groups, "gids": c.server_groups.iter().map(|g| g.0).collect::<Vec<_>>(), "cg": c.channel_group.0, "desc": c.description, "country": c.country_code, "power": c.talk_power, "granted": c.talk_power_granted, "vox": is_vox(c), "raw": game::is_raw(&c.metadata), "face": (!c.avatar_hash.is_empty()).then_some(&c.avatar_hash), "game": g.as_ref().map(|g| &g.name), "app": g.as_ref().and_then(|g| g.app) })
+            "away": c.away_message, "rec": c.is_recording, "groups": groups, "gids": c.server_groups.iter().map(|g| g.0).collect::<Vec<_>>(), "cg": c.channel_group.0, "desc": c.description, "country": c.country_code, "power": c.talk_power, "granted": c.talk_power_granted, "vox": is_vox(c), "raw": game::is_raw(&c.metadata), "face": (!c.avatar_hash.is_empty()).then_some(&c.avatar_hash), "bot": c.metadata == "vox-io-bot", "game": g.as_ref().map(|g| &g.name), "app": g.as_ref().and_then(|g| g.app) })
     }).collect();
     clients.sort_by_key(|c| c["name"].as_str().unwrap_or("").to_lowercase());
     let mut sg: Vec<_> = s.server_groups.values().filter(|g| g.group_type == GroupType::Regular).collect();
@@ -351,6 +352,8 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
 fn on_event(con: &Connection, e: Event, sh: &Shared, emit: &Emit, bye: &mut Option<Value>) {
     let Ok(s) = con.get_state() else { return };
     let me = s.own_client;
+    let uid = |c: &data::Client| c.uid.as_ref().map(|u| u.to_string());
+    let by = |i: &Option<tsclientlib::Invoker>| i.as_ref()?.uid.as_ref().map(|u| u.to_string());
     match e {
         Event::Message { target, invoker, message } => {
             let (kind, peer) = match target {
@@ -358,20 +361,20 @@ fn on_event(con: &Connection, e: Event, sh: &Shared, emit: &Emit, bye: &mut Opti
                 MessageTarget::Client(t) => ("private", if invoker.id == me { t.0 } else { invoker.id.0 }),
                 MessageTarget::Poke(_) => ("poke", invoker.id.0),
             };
-            emit("chat", json!({ "kind": kind, "peer": peer, "from": invoker.id.0, "name": invoker.name, "mine": invoker.id == me, "text": message }));
+            emit("chat", json!({ "kind": kind, "peer": peer, "from": invoker.id.0, "name": invoker.name, "uid": invoker.uid.as_ref().map(|u| u.to_string()), "mine": invoker.id == me, "text": message }));
         }
         Event::PropertyAdded { id: PropertyId::Client(id), extra, .. } if id != me && extra.reason.is_none() => {
-            if let Some(c) = s.clients.get(&id).filter(|c| matches!(c.client_type, ClientType::Normal)) { emit("people", json!({ "what": "joined", "id": id.0, "name": c.name, "channel": c.channel.0.to_string() })); }
+            if let Some(c) = s.clients.get(&id).filter(|c| matches!(c.client_type, ClientType::Normal)) { emit("people", json!({ "what": "joined", "id": id.0, "uid": uid(c), "name": c.name, "channel": c.channel.0.to_string() })); }
         }
         Event::PropertyRemoved { id: PropertyId::Client(id), old, invoker, extra } => {
             let mut m = sh.mix.lock().unwrap();
             m.volumes.remove(&id); m.levels.remove(&id); m.clean.forget(&id); m.handler.get_mut_queues().remove(&id);
             if id == me {
                 *bye = Some(json!({ "state": "off", "code": format!("{:?}", extra.reason), "by": invoker.map(|i| i.name) }));
-            } else if let PropertyValue::Client(c) = old { emit("people", json!({ "what": "left", "why": extra.reason.map(|r| format!("{r:?}")), "id": id.0, "name": c.name, "by": invoker.map(|i| i.name), "channel": c.channel.0.to_string() })); }
+            } else if let PropertyValue::Client(c) = old { emit("people", json!({ "what": "left", "why": extra.reason.map(|r| format!("{r:?}")), "id": id.0, "uid": uid(&c), "name": c.name, "byUid": by(&invoker), "by": invoker.map(|i| i.name), "channel": c.channel.0.to_string() })); }
         }
         Event::PropertyChanged { id: PropertyId::ClientChannel(id), old: PropertyValue::ChannelId(from), invoker, .. } => {
-            if let Some(c) = s.clients.get(&id) { emit("people", json!({ "what": "moved", "id": id.0, "name": c.name, "from": from.0.to_string(), "channel": c.channel.0.to_string(), "by": invoker.map(|i| i.name) })); }
+            if let Some(c) = s.clients.get(&id) { emit("people", json!({ "what": "moved", "id": id.0, "uid": uid(c), "byUid": by(&invoker), "name": c.name, "from": from.0.to_string(), "channel": c.channel.0.to_string(), "by": invoker.map(|i| i.name) })); }
         }
         _ => {}
     }

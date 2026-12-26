@@ -84,6 +84,7 @@
   #panels{gap:2px;padding:3px;border-radius:999px;background:var(--cell2)}
   #panels button{min-height:38px;padding:0 13px;gap:0;border-radius:999px;color:var(--dim);transition:color .2s,background-color .2s}#panels button svg{margin-inline-end:8px}
   #panels button[aria-pressed=true]{background:#0a3429;color:var(--hi)}#panels button[aria-pressed=true] svg{display:none}
+  #panels [data-panel=people] svg{display:block!important;margin:0}#panels [data-panel=people]::before{content:none!important}
   #panels button i{border-radius:0;margin-inline-start:8px;background:var(--green)}
 
   /* People. The ring round a face is how loud it is. */
@@ -166,7 +167,8 @@
   .srv{transition:background-color .2s}.srv:hover{background:var(--cell2)}.srv:active{scale:none}.srv b{font-weight:500}
 }
 @keyframes blink{0%{opacity:0}25%{opacity:1}55%{opacity:0}80%,100%{opacity:1}}
-@media(max-width:1040px){[data-theme=artech] #panels button svg{margin:0}[data-theme=artech] #panels button[aria-pressed=true] svg{display:block}[data-theme=artech] #panels button::before{content:none}}
-@media(max-width:860px){[data-theme=artech]{#cfg[open]{grid-template-columns:150px minmax(0,1fr)}#dock{gap:6px;padding:0 12px}#micText{min-width:90px;padding:0 14px}#roomHead{padding-inline:14px 8px}#panels{padding:2px}#panels button{padding:0 8px}#connect{padding:28px}.tile.big canvas{height:calc(100% - 130px)}}}
+@media(max-width:950px){[data-theme=artech] #panels button{padding:0 9px}}
+@media(max-width:1115px){[data-theme=artech] #panels button svg{margin:0}[data-theme=artech] #panels button[aria-pressed=true] svg{display:block}[data-theme=artech] #panels button::before{content:none}}
+@media(max-width:860px){[data-theme=artech]{#cfg[open]{grid-template-columns:150px minmax(0,1fr)}#dock{gap:6px;padding:0 12px}#micText{min-width:90px;padding:0 14px}#roomHead{padding-inline:14px 8px}#panels{padding:2px}#panels button{padding:0 6px}#connect{padding:28px}.tile.big canvas{height:calc(100% - 130px)}}}
 @media(max-height:640px){[data-theme=artech]{#app{grid-template-rows:minmax(0,1fr) 72px}#connect h1{font-size:28px;margin:0}#connect label input{height:44px;min-height:44px}#connect .go{min-height:44px}}}
 @media(max-width:1040px){[data-theme=artech] #support strong{font-size:21px}}

@@ -68,9 +68,11 @@ struct Sending { id: u16, msg: MessageHandle, face: Vec<u8>, hash: String, at: I
 pub enum Done { Got(u16, bool), Sent(u16, bool) }
 
 /// The pictures of one connection. One is fetched at a time: servers count commands and throw out who sends too many.
-pub struct Faces { want: Option<Want>, had: HashMap<String, String>, /** Did not arrive, perhaps only now. */ bad: Vec<String>, healed: Instant, missed: u32, up: Option<Sending>, next: u16, rest: Option<Instant>, /** What the server last heard from us; its own copy may be a moment old. */ told: Option<String>, /** Ours still has to be compared with the server's. */ due: bool, tx: UnboundedSender<Done> }
+pub struct Faces { want: Option<Want>, had: HashMap<String, String>, /** Did not arrive, perhaps only now. */ bad: Vec<String>, healed: Instant, missed: u32, up: Option<Sending>, next: u16, rest: Option<Instant>, /** What the server last heard from us; its own copy may be a moment old. */ told: Option<String>, /** Ours still has to be compared with the server's. */ due: bool, /** Only sends, looks at nobody. */ blind: bool, tx: UnboundedSender<Done> }
 impl Faces {
-    pub fn new(tx: UnboundedSender<Done>) -> Self { Self { want: None, had: HashMap::new(), bad: vec![], healed: Instant::now(), missed: 0, up: None, next: UP, rest: None, told: None, due: true, tx } }
+    pub fn new(tx: UnboundedSender<Done>) -> Self { Self { want: None, had: HashMap::new(), bad: vec![], healed: Instant::now(), missed: 0, up: None, next: UP, rest: None, told: None, due: true, blind: false, tx } }
+    /// For the bot, who has a picture but no eyes.
+    pub fn blind(tx: UnboundedSender<Done>) -> Self { Self { blind: true, ..Self::new(tx) } }
     /// Another picture was picked, or the connection is new.
     pub fn check(&mut self) { self.due = true; self.heal(); }
     fn heal(&mut self) { self.missed = 0; self.healed = Instant::now(); for u in self.bad.drain(..) { self.had.remove(&u); } }
@@ -90,7 +92,7 @@ impl Faces {
         if self.up.as_ref().is_some_and(|u| u.at.elapsed() > WAIT) { self.fail(emit, "timeout"); }
         if self.rest.is_some_and(|r| r.elapsed() < REST) { return; }
         if self.due && self.up.is_none() { if let Err(e) = self.put(con, mine, emit) { tracing::warn!("own picture: {e}"); emit("face_sent", json!({ "ok": false, "code": "" })); } }
-        if self.want.is_none() && self.missed < GIVE_UP { if let Some(s) = next(&seen, &self.had) { self.fetch(con, s); } }
+        if !self.blind && self.want.is_none() && self.missed < GIVE_UP { if let Some(s) = next(&seen, &self.had) { self.fetch(con, s); } }
     }
     fn put(&mut self, con: &mut Connection, mine: &Mine, emit: &Emit) -> Result<(), Error> {
         if *mine == Mine::default() { self.due = false; return Ok(()); }
@@ -99,7 +101,8 @@ impl Faces {
         let Some(has) = con.get_state().ok().and_then(|s| s.clients.get(&s.own_client)).map(|c| c.avatar_hash.clone()) else { return Ok(()) };
         let has = self.told.clone().unwrap_or(has); self.due = false;
         let hash = if face.is_empty() { String::new() } else { md5(face) };
-        if has == hash || (face.is_empty() && !mine.gone.contains(&has)) { return Ok(()); }
+        if has == hash { emit("face_sent", json!({ "ok": true })); return Ok(()); }
+        if face.is_empty() && !mine.gone.contains(&has) { return Ok(()); }
         if face.is_empty() {
             c2s::OutDeleteFileMessage::new(&mut std::iter::once(c2s::OutDeleteFilePart { channel_id: ChannelId(0), channel_password: "".into(), name: "/avatar".into() })).send(con)?;
             tell(con, "")?; self.told = Some(hash); emit("face_sent", json!({ "ok": true })); return Ok(());
@@ -143,7 +146,7 @@ impl Faces {
         // The server also reports in this way that a file has arrived; what follows then comes from the task.
         if matches!(e, Error::CommandError(c) if matches!(c.error, TsError::Ok | TsError::FileTransferComplete)) { return; }
         if self.want.as_ref().is_some_and(|w| w.id == id.0) { if matches!(e, Error::FiletransferIo(_)) { self.miss(); } else { self.want = None; } }
-        if self.up.as_ref().is_some_and(|u| u.id == id.0) { tracing::warn!("own picture: {e}"); let code = match e { Error::CommandError(e) => format!("{:?}", e.error), _ => "io".into() }; self.fail(emit, &code); }
+        if self.up.as_ref().is_some_and(|u| u.id == id.0) { tracing::warn!("own picture: {e}"); let code = match e { Error::CommandError(e) => format!("{:?}", e.error), Error::FiletransferIo(_) => "port".into(), _ => "io".into() }; self.fail(emit, &code); }
     }
     /// The answer to a command. True when it was ours, so nobody else has to speak about it.
     pub fn answer(&mut self, id: MessageHandle, code: &str, emit: &Emit) -> bool {

@@ -71,9 +71,9 @@ async def settings(b):
     await g.click('#outBtn'); await g.locator('#pop .dev', has_text='Realtek').click(); assert await g.evaluate("()=>prefs.audio.output==="+"'b'")
     await g.click('#outBtn'); assert await g.locator('#pop .dev[aria-pressed=true]').inner_text() == 'Headphones (Realtek Audio)'; await g.locator('#pop .dev').first.click(); assert await g.evaluate("()=>prefs.audio.output===null")
     # looking for a new version by hand: none, no net, one
-    await g.click('#cfgBtn'); ab, up = g.locator('#cfg .about'), g.locator('#cfg .about button'); assert 'Vox I/O 0.13.0' in await ab.inner_text()
+    await g.click('#cfgBtn'); ab, up = g.locator('#cfg .about'), g.locator('#cfg .about button:first-of-type'); assert 'Vox I/O 0.13.0' in await ab.inner_text()
     await up.click(); assert await until(g, "()=>$('#cfg .about').textContent.includes('latest version')"); await g.evaluate("()=>{window.offline=true}"); await up.click(); assert await until(g, "()=>$('#cfg .about').textContent.includes('Are you online')")
-    await g.evaluate("()=>{window.offline=false;window.demoUpdate='0.20.0'}"); await up.click(); assert await until(g, "()=>$('#cfg .about button').textContent==='Update to 0.20.0'") and await g.locator('#update').is_visible(); await up.click(); assert '0.20.0' in await g.inner_text('#dlg'); await g.click('#dlg .text'); await g.keyboard.press('Escape')
+    await g.evaluate("()=>{window.offline=false;window.demoUpdate='0.20.0'}"); await up.click(); assert await until(g, "()=>$('#cfg .about button:first-of-type').textContent==='Update to 0.20.0'") and await g.locator('#update').is_visible(); await up.click(); assert '0.20.0' in await g.inner_text('#dlg'); await g.click('#dlg .text'); await g.keyboard.press('Escape')
     await g.click('#cfgBtn')
     for k in ('voice', 'notify', 'look', 'safe', 'keys', 'sound'): await g.click(f'#cfg [data-tab={k}] >> nth=0'); assert await g.locator('#cfg fieldset').count() > 0
     await g.click('#cfg [data-tab=notify] >> nth=0'); n = "()=>calls.filter(c=>c[0]==='notify').length"; a = await g.evaluate(n); await g.locator('.note-row .sw').nth(4).click(); await g.evaluate(f"()=>({PM})(2,'x','y')"); assert await g.evaluate(n) == a
@@ -274,6 +274,36 @@ async def face(b):
     # the sum the server still names is not shown; one set with another client later is
     await g.evaluate("()=>{const s=structuredClone(state),m=s.clients.find(c=>c.id===1);m.face=prefs.faceGone[0];faces.set(m.uid,{hash:m.face,url:paint(9,9)});fire('state',s)}"); assert await g.locator(me + ' .pic').count() == 0
     await g.evaluate("()=>{const s=structuredClone(state),m=s.clients.find(c=>c.id===1);m.face='other';faces.set(m.uid,{hash:'other',url:paint(9,9)});fire('state',s)}"); assert await g.locator(me + ' .pic').count() == 1; return g
+async def people(b):
+    # somebody is kept under a name of the user's choice: seen everywhere, sent nowhere, found again on every server
+    g = await page(b); await join(g); row = '.who[data-id="2"]'; uid = await g.evaluate("()=>peers.get(2).uid"); assert uid
+    say = "t=>fire('chat',{kind:'channel',from:2,name:'Arman_x',text:t})"; await g.evaluate(say, 'before'); await g.click('#panels [data-panel=people]'); assert 'Nobody saved' in await g.inner_text('#pPeople')
+    await ctx(g, row); await g.locator('#pop .text', has_text='Save to contacts').click(); assert await g.input_value('#dlg input') == 'Arman_x'; await g.fill('#dlg input', 'Little Bro'); await g.click('#dlg .go'); await until(g, "()=>prefs.people[peers.get(2).uid]?.name==='Little Bro'")
+    assert 'Little Bro' in await g.inner_text(row) and 'Little Bro' in await g.inner_text('.tile[data-id="2"]') and 'Arman_x' in await g.inner_text('.pal.in small') and await g.evaluate("()=>!calls.some(c=>c[0]==='net'&&JSON.stringify(c).includes('Little'))")
+    await g.evaluate(say, 'after'); await g.click('.pal > button >> nth=0'); assert await g.evaluate("()=>typeof tab==='number'&&body.dataset.panel==='chat'&&chatName(tab)==='Little Bro'"); await g.click('#chatTabs button >> nth=0')
+    assert await g.locator('#log .msg header', has_text='Little Bro').count() > 0 and await g.locator('#log .msg header', has_text='Arman_x').count() == 0
+    await g.evaluate("u=>{fire('people',{what:'moved',id:2,uid:u,name:'Arman_x',from:'1',channel:mine().channel,by:'Arman_x',byUid:u});fire('people',{what:'left',id:99,uid:'zz',name:'Zed',channel:mine().channel,why:'KickServer',by:'Arman_x',byUid:u})}", uid); l = await g.evaluate("()=>chats.get('server').slice(-2).map(m=>m.text)"); assert 'Little Bro' in l[0] and '(' not in l[0] and '(' in l[1] and 'Little Bro' in l[1], l
+    # they rename themselves: the chosen name stays, theirs is known; the backend's list has only real names
+    await g.evaluate("()=>{const s=structuredClone(demoState);s.clients.find(c=>c.id===2).name='Arman_new';delete s.clients.find(c=>c.id===2).real;fire('state',s)}"); await ctx(g, row); assert 'Arman_new' in await g.inner_text('#pop') and await g.inner_text('#pop h2') == 'Little Bro'; await g.evaluate("()=>$('#pop').hidePopover()")
+    assert await g.evaluate("()=>JSON.stringify(prefs.people).includes('Arman_new')")
+    # gone from the server: still in the list, with a menu
+    await g.click('#panels [data-panel=people]'); await g.evaluate("()=>{const s=structuredClone(state);s.clients=s.clients.filter(c=>c.id!==2);fire('state',s)}"); assert 'Not on this server' in await g.inner_text('.pal') and await g.locator('.pal.in').count() == 0
+    await g.click('.pal .more'); await g.locator('#pop .text', has_text='Change their name').click(); await g.fill('#dlg input', ''); await g.click('#dlg .go'); await until(g, "()=>$('.pal b').textContent==='Arman_new'")
+    await g.click('.pal .more'); await g.locator('#pop .text', has_text='Remove from contacts').click(); assert await g.locator('.pal').count() == 0 and await g.evaluate("()=>!Object.keys(prefs.people).length")
+    # not for yourself; the bot has its picture and stays the bot
+    await ctx(g, '.who.me'); assert await g.locator('#pop .text', has_text='contacts').count() == 0; await g.evaluate("()=>$('#pop').hidePopover()")
+    await g.evaluate("()=>{const s=structuredClone(state);s.clients.find(c=>c.id===5).bot=true;fire('state',s)}"); assert await g.locator('.who[data-id="5"] img[src="bot.svg"]').count() == 1
+    # a closed file port is said as such
+    await g.evaluate("()=>{facing=true;fire('face_sent',{ok:false,code:'port'})}"); assert await until(g, "()=>$('#toasts').textContent.includes('30033')"); return g
+async def news(b):
+    # the list of what is new: the same in the app and in CHANGELOG.md, offered once after an update and never on a new install
+    g = await page(b); up = '#update'; assert await g.locator(up).is_hidden(); await g.evaluate("()=>{prefs.news='0.12.0';drawUpdate()}"); assert await g.inner_text(up) == 'New in 0.13.0'; await g.click(up)
+    assert await g.locator(up).is_hidden() and await g.evaluate("()=>prefs.news==='0.13.0'&&$('#dlg').open") and 'Profile pictures' in await g.inner_text('.news'); await g.click('#dlg .go'); assert await g.evaluate("()=>!$('#dlg').open")
+    import json, re; t = (R/'CHANGELOG.md').read_text(); ours = [[m[1], re.findall(r'^- (.*)', m[2], re.M)] for m in re.finditer(r'^## (\S+)\n([\s\S]*?)(?=^## |\Z)', t, re.M)]; assert await g.evaluate("()=>NEWS.map(([v,l])=>[v,l.map(tr)])") == ours and ours[0][0] == json.loads((R/'src-tauri/tauri.conf.json').read_text())['version']
+    n = await b.new_page(); await n.add_init_script(path=str(R/'test/mock.js')); await n.goto(f'file://{R}/ui/index.html'); await until(n, "()=>prefs&&prefs.led"); assert await n.locator(up).is_hidden(); await n.close()
+    # who is muted or deaf stands beside the name; reasons of a server in plain words
+    await join(g); k = lambda i: g.locator(f'.who[data-id="{i}"] .shut svg').count(); assert [await k(i) for i in (2, 3, 11)] == [0, 1, 2] and await g.get_attribute('.who[data-id="11"] .shut', 'title') == "Mic off, Can't hear"
+    assert 'already connected' in await g.evaluate("()=>errText({code:'ClientTooManyClonesConnected',detail:'x'})"); return g
 async def default(b):
     # a new install and settings from before 0.9 open in Artech; a theme somebody picked stays
     async def theme(prefs):
@@ -286,5 +316,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, default) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, news, default) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
 if __name__ == "__main__": asyncio.run(main())

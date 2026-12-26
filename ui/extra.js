@@ -132,7 +132,7 @@ function onInfo(i) { const e = $('#cinfo'); if (e && i.id === infoOf) e.textCont
 /* ---------- bug report ---------- */
 const REPO = 'https://github.com/artechio/vox-io';
 async function report() {
-  const secrets = [...prefs.servers.flatMap(s => [s.address, s.address.split(':')[0], s.title, s.nickname]), prefs.nickname, ...[...peers.values()].map(p => p.name)].filter(Boolean);
+  const secrets = [...prefs.servers.flatMap(s => [s.address, s.address.split(':')[0], s.title, s.nickname]), prefs.nickname, ...[...peers.values()].flatMap(p => [p.name, p.real]), ...Object.values(prefs.people).flatMap(p => [p.name, p.was])].filter(Boolean);
   const text = await call('read_log', { secrets }), d = $('#dlg'), version = /Vox I\/O (\d+\.\d+\.\d+)/.exec(text)?.[1] || '';
   const what = el('textarea', { rows: 3, dir: 'auto', placeholder: tr('مثلاً: بعد از وصل شدن صدای کسی نمیاد'), required: true }), log = el('textarea.mono', { rows: 9, dir: 'ltr', value: text, spellcheck: false });
   const full = () => `${what.value.trim()}\n\nVox I/O ${version}\n${navigator.userAgent.match(/Edg\/[\d.]+/)?.[0] || ''}\n\n${log.value.trim()}`;

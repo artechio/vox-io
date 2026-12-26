@@ -30,13 +30,11 @@ fn pick(s: &str) -> Option<String> {
 
 #[cfg(windows)]
 fn system() -> Option<String> {
-    use windows_sys::{core::w, Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ}};
+    use windows_sys::{core::w, Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD}};
     let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings");
     let (mut on, mut n) = (0u32, 4u32);
     if unsafe { RegGetValueW(HKEY_CURRENT_USER, key, w!("ProxyEnable"), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&raw mut on).cast(), &mut n) } != 0 || on == 0 { return None; }
-    let mut b = [0u16; 1024]; let mut n = std::mem::size_of_val(&b) as u32;
-    if unsafe { RegGetValueW(HKEY_CURRENT_USER, key, w!("ProxyServer"), RRF_RT_REG_SZ, std::ptr::null_mut(), b.as_mut_ptr().cast(), &mut n) } != 0 { return None; }
-    Some(String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(b.len())]))
+    crate::machine::text(HKEY_CURRENT_USER, key, w!("ProxyServer"))
 }
 #[cfg(not(windows))]
 fn system() -> Option<String> { None }

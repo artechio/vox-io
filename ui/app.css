@@ -169,7 +169,7 @@ body.noside #app{grid-template-columns:242px minmax(0,1fr) 0px;padding-inline-en
 
 #side{grid-area:side;display:grid;overflow:hidden}
 #side>section{display:none;min-height:0}
-body[data-panel=chat] #pChat,body[data-panel=fx] #pFx,body[data-panel=music] #pMusic{display:flex;flex-direction:column}
+body[data-panel=chat] #pChat,body[data-panel=fx] #pFx,body[data-panel=music] #pMusic,body[data-panel=people] #pPeople{display:flex;flex-direction:column}
 .phead{display:flex;align-items:center;justify-content:space-between;padding:17px 20px 11px}.phead h2{font-size:19px}
 .row{display:flex;align-items:center;gap:12px}.row input[type=range]{flex:1}
 .foot{padding:12px 20px 16px;color:var(--dim);font-size:13px;white-space:nowrap}
@@ -202,6 +202,10 @@ body[data-panel=chat] #pChat,body[data-panel=fx] #pFx,body[data-panel=music] #pM
 #find{padding:0 12px 10px;flex:none}#find[hidden]{display:none}#find input:placeholder-shown{direction:inherit}#pFx .phead .text{white-space:nowrap}#shelf{display:flex;flex-wrap:wrap;gap:4px;padding-top:8px}#shelf button{padding:5px 10px;font-size:13px;color:var(--dim)}#shelf button:hover{color:var(--text)}#shelf button[aria-pressed=true]{color:var(--text);background:var(--cell3)}#find input{width:100%;padding:9px 12px;background:var(--cell);color:var(--text);border:1px solid var(--line);font:inherit;font-size:14px}#pads .more{grid-column:1/-1;justify-self:center;font-size:13px}#pFx .phead h2{margin-inline-end:auto}
 .pad:hover{background:#262a2f}.pad:active{scale:.95}
 .pad.on{background:radial-gradient(120% 100% at 50% 110%,var(--blue),var(--blue2))}.pad.on kbd{color:inherit}
+.who .shut{display:flex;gap:3px;flex:none;margin-inline-start:auto;color:var(--no)}.who small+.shut{margin-inline-start:0}.who .shut svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.5}
+.news{max-height:min(420px,56vh);overflow:auto;display:grid;gap:18px;padding-inline-end:8px}.news h3{font-size:15px;font-weight:600;margin-bottom:6px}.news ul{margin:0;padding-inline-start:18px;display:grid;gap:5px;color:var(--dim)}.news li{text-align:var(--al)}
+#pPeople .empty{padding:0 20px}.folk{overflow:auto;flex:1;min-height:0;padding:0 10px 10px}.pal{display:flex;align-items:center}.pal>button:first-child{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:8px 10px;text-align:start}.pal .av{--s:34px;opacity:.5}.pal.in .av{opacity:1}.pal span:last-child{min-width:0;display:grid}.pal :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:var(--al)}.pal b{font-weight:500;color:var(--dim)}.pal.in b{color:var(--text)}.pal small{font-size:12px;color:var(--faint)}.pal:hover{background:var(--cell3)}.pal .more{flex:none;width:36px;height:36px;color:var(--dim);font-size:18px}.pal .more:hover{color:var(--text)}
+#panels [data-panel=people]{font-size:0;gap:0}
 #pMusic .off{padding:6px 20px;display:grid;gap:16px;justify-items:start}#pMusic .off p{color:var(--dim)}
 #now{margin:2px 14px 12px;padding:18px;background:var(--hatch),var(--cell2)}
 #now b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:19px;font-weight:500;line-height:1.4;overflow:hidden;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:var(--al)}
@@ -285,8 +289,10 @@ fieldset>h3{font-weight:600;font-size:16px}
 #tip{position:absolute;width:300px;background:var(--text);color:#0b0c0e;padding:20px 22px;clip-path:polygon(16px 0,100% 0,100% 100%,0 100%,0 16px)}
 #tip h2{font-size:19px;margin-bottom:4px;font-weight:650}#tip .acts{padding:14px 0 0;justify-content:space-between;align-items:center}#tip .text{color:#33363b}#tip .text:hover{background:#d9dbde}#tip .go::after{content:none}#tip .go{background:#0b0c0e;padding:11px 22px}
 
-@media(max-width:1040px){#app{grid-template-columns:212px minmax(0,1fr) 280px}body.noside #app{grid-template-columns:212px minmax(0,1fr) 0px}#panels button{font-size:0;gap:0}#panels button i{margin-inline-start:5px}}
-@media(max-width:860px){#pads{grid-template-columns:repeat(2,minmax(0,1fr))}#cfg .body,#cfg .body[data-tab]{grid-template-columns:minmax(0,1fr)}.step{padding:26px 26px 8px}.gnav{padding:12px 26px 20px}.step h2{font-size:28px}.tile.big b{font-size:26px}.tile.big .st{top:52px}#app{grid-template-columns:186px minmax(0,1fr) 236px}body.noside #app{grid-template-columns:186px minmax(0,1fr) 0px}#micText small{display:none}#roomHead{padding:0 12px;gap:6px}#panels{gap:0}#panels button{padding:0 9px}#side>section{min-width:236px}#roomTopic{display:none}#hello,#hello.none{grid-template:"form" auto "support" auto/minmax(0,1fr)}#wave{display:none}#hello:not(.none){grid-template:"saved" auto "form" auto "support" auto/minmax(0,1fr)}}
+@media(max-width:1040px){#app{grid-template-columns:212px minmax(0,1fr) 280px}body.noside #app{grid-template-columns:212px minmax(0,1fr) 0px}}
+@media(max-width:1115px){#panels button{font-size:0;gap:0}#panels button i{margin-inline-start:5px}}
+@media(max-width:950px){#panels button{padding:0 8px}}
+@media(max-width:860px){#roomHead{padding-inline:12px 6px;gap:8px}#panels{gap:0}#roomTopic{display:none}#roomName{min-width:52px}#pads{grid-template-columns:repeat(2,minmax(0,1fr))}#cfg .body,#cfg .body[data-tab]{grid-template-columns:minmax(0,1fr)}.step{padding:26px 26px 8px}.gnav{padding:12px 26px 20px}.step h2{font-size:28px}.tile.big b{font-size:26px}.tile.big .st{top:52px}#app{grid-template-columns:186px minmax(0,1fr) 236px}body.noside #app{grid-template-columns:186px minmax(0,1fr) 0px}#micText small{display:none}#roomHead{padding:0 12px;gap:6px}#panels{gap:0}#panels button{padding:0 4px}#side>section{min-width:236px}#roomTopic{display:none}#hello,#hello.none{grid-template:"form" auto "support" auto/minmax(0,1fr)}#wave{display:none}#hello:not(.none){grid-template:"saved" auto "form" auto "support" auto/minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){*,:root{transition:none!important;animation:none!important}}
 @media(max-height:640px){#connect .mark{display:none}#connect{padding:16px 34px;gap:8px}#connect h1{font-size:24px;margin:0}#connect .go{padding:12px;margin-top:2px}#helloMsg:empty{display:none}}
 /* The overlay in the settings: a small screen with the box on it. */
