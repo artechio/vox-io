@@ -1,0 +1,136 @@
+pub mod audio;
+pub mod decode;
+pub mod dsp;
+pub mod music;
+pub mod net;
+pub mod sounds;
+pub mod voicecmd;
+pub mod voiceid;
+
+use audio::{AudioCfg, Fx, Shared};
+use net::{ConnectReq, NetCmd};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::{atomic::Ordering::Relaxed, Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
+
+pub type Emit = Arc<dyn Fn(&str, Value) + Send + Sync>;
+
+pub struct Engine {
+    pub sh: Arc<Shared>,
+    emit: Emit,
+    net: Mutex<Option<UnboundedSender<NetCmd>>>,
+    bot: Mutex<Option<UnboundedSender<music::MusicCmd>>>,
+    last: Mutex<ConnectReq>,
+    here: Arc<Mutex<Option<(u64, String)>>>,
+    clips: Mutex<HashMap<String, Arc<Vec<f32>>>>,
+}
+
+fn on_thread<F: std::future::Future<Output = ()>>(name: &str, f: impl FnOnce() -> F + Send + 'static) {
+    let _ = std::thread::Builder::new().name(name.into()).spawn(move || {
+        if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() { rt.block_on(f()); }
+    });
+}
+
+impl Engine {
+    pub fn new(cfg: AudioCfg, voice: voicecmd::Voice, emit: Emit) -> Arc<Self> {
+        let sh = Shared::new(cfg);
+        let _ = sh.emit.set(emit.clone());
+        *sh.voice.lock().unwrap() = voice;
+        let (tx, rx) = std::sync::mpsc::sync_channel(64);
+        { let s = sh.clone(); std::thread::spawn(move || audio::mic_worker(s, rx)); }
+        { let s = sh.clone(); std::thread::spawn(move || audio::device_thread(s, tx)); }
+        { // microphone meter
+            let (s, e) = (sh.clone(), emit.clone());
+            std::thread::spawn(move || {
+                let mut last = (0i32, false, false, false, 3);
+                loop {
+                    std::thread::sleep(Duration::from_millis(66));
+                    let now = (f32::from_bits(s.mic_db.load(Relaxed)) as i32, s.tx.load(Relaxed), s.in_ok.load(Relaxed), s.out_ok.load(Relaxed), s.who.load(Relaxed));
+                    if now != last { last = now; e("mic", json!({ "db": now.0, "tx": now.1, "inOk": now.2, "outOk": now.3, "who": now.4, "latch": s.latch.load(Relaxed) })); }
+                }
+            });
+        }
+        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Mutex::new(None), last: Default::default(), here: Default::default(), clips: Default::default() })
+    }
+
+    pub fn set_cfg(&self, c: AudioCfg) { *self.sh.cfg.lock().unwrap() = c; self.sh.cfg_ver.fetch_add(1, Relaxed); }
+
+    /// Returns the identity to save.
+    pub fn connect(&self, mut req: ConnectReq) -> String {
+        self.disconnect();
+        let (id, saved) = net::identity(&req.identity);
+        req.identity = saved.clone();
+        *self.last.lock().unwrap() = req.clone();
+        let gen = self.sh.gen.fetch_add(1, Relaxed) + 1;
+        *self.here.lock().unwrap() = None;
+        { let mut m = self.sh.mix.lock().unwrap(); m.handler.reset(); m.volumes.clear(); m.levels.clear(); }
+        let (tx, rx) = unbounded_channel();
+        *self.net.lock().unwrap() = Some(tx);
+        let (sh, e, here) = (self.sh.clone(), self.emit.clone(), self.here.clone());
+        on_thread("voice", move || net::run(req, id, sh, e, rx, here, gen));
+        saved
+    }
+    pub fn disconnect(&self) {
+        self.bot_stop();
+        if let Some(n) = self.net.lock().unwrap().take() { let _ = n.send(NetCmd::Quit); }
+        *self.here.lock().unwrap() = None;
+    }
+    pub fn cmd(&self, c: NetCmd) { if let Some(n) = &*self.net.lock().unwrap() { let _ = n.send(c); } }
+
+    pub fn set_mutes(&self, muted: bool, deaf: bool) {
+        self.sh.muted.store(muted, Relaxed);
+        self.sh.deaf.store(deaf, Relaxed);
+        self.cmd(NetCmd::Mutes);
+    }
+
+    /// A short sound only you hear, so a spoken command is confirmed without looking.
+    pub fn chirp(&self, up: bool) {
+        let d: Vec<f32> = (0..7200).flat_map(|i| { let t = i as f32 / 48000.0; let f = if (t < 0.07) == up { 660.0 } else { 990.0 }; let u = t % 0.07; let v = (t * f * std::f32::consts::TAU).sin() * 0.22 * (u / 0.004).min(1.0) * (1.0 - u / 0.08); [v, v] }).collect();
+        let n = d.len();
+        self.sh.mix.lock().unwrap().fx.push(Fx { id: "~".into(), data: Arc::new(d), local: 0, mic: n, vol: 1.0 });
+    }
+    /// Plays a pad to the channel and to yourself; pressing a playing pad stops it.
+    pub fn fx(&self, id: &str, path: &str, vol: f32) -> Result<bool, String> {
+        {
+            let mut m = self.sh.mix.lock().unwrap();
+            let n = m.fx.len();
+            m.fx.retain(|f| f.id != id);
+            if m.fx.len() != n { return Ok(false); }
+        }
+        let cached = self.clips.lock().unwrap().get(path).cloned();
+        let data = match cached {
+            Some(d) => d,
+            None => {
+                let d = Arc::new(match path.strip_prefix("builtin:") {
+                    Some(n) => sounds::builtin(n).ok_or("missing")?,
+                    None => decode::load_clip(path, 60).map_err(|e| e.to_string())?,
+                });
+                self.clips.lock().unwrap().insert(path.into(), d.clone());
+                d
+            }
+        };
+        self.sh.mix.lock().unwrap().fx.push(Fx { id: id.into(), data, local: 0, mic: 0, vol });
+        Ok(true)
+    }
+    pub fn fx_stop(&self) { self.sh.mix.lock().unwrap().fx.clear(); }
+    pub fn fx_playing(&self) -> Vec<String> { self.sh.mix.lock().unwrap().fx.iter().map(|f| f.id.clone()).collect() }
+
+    pub fn bot_start(&self, name: String, identity: String, volume: f32) -> Result<String, String> {
+        let Some((ch, _)) = self.here.lock().unwrap().clone() else { return Err("offline".into()) };
+        self.bot_stop();
+        let mut req = self.last.lock().unwrap().clone();
+        req.nickname = name;
+        req.channel = String::new();
+        let (id, saved) = net::identity(&identity);
+        let (tx, rx) = unbounded_channel();
+        *self.bot.lock().unwrap() = Some(tx);
+        let e = self.emit.clone();
+        on_thread("music", move || music::run(req, id, Some(ch), volume, e, rx));
+        Ok(saved)
+    }
+    pub fn bot_stop(&self) { if let Some(b) = self.bot.lock().unwrap().take() { let _ = b.send(music::MusicCmd::Quit); } }
+    pub fn bot(&self, c: music::MusicCmd) { if let Some(b) = &*self.bot.lock().unwrap() { let _ = b.send(c); } }
+    pub fn here(&self) -> Option<u64> { self.here.lock().unwrap().as_ref().map(|h| h.0) }
+}

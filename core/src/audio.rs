@@ -1,0 +1,505 @@
+//! Microphone pipeline (echo cancel, denoise, level, gate, opus) and playback mixer.
+use crate::dsp::{rms_db, soft_clip, Resampler};
+use crate::voicecmd::{matches, Enrol, Gate, Held, Job, Spotter, Takes, Voice, Who};
+use serde_json::json;
+use anyhow::{anyhow, Result};
+use audiopus::{coder::Encoder, Application, Bitrate, Channels, SampleRate};
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{FromSample, SampleFormat, SizedSample};
+use nnnoiseless::DenoiseState;
+use serde::{Deserialize, Serialize};
+use sonora::{config as sc, AudioProcessing, Config, StreamConfig};
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc;
+use tsclientlib::{audio::AudioHandler, ClientId};
+use tsproto_packets::packets::{AudioData, CodecType, OutAudio, OutPacket};
+
+pub const FRAME: usize = 480;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AudioCfg {
+    pub input: Option<String>,
+    pub output: Option<String>,
+    /// "off" | "normal" | "strong"
+    pub noise: String,
+    pub echo: bool,
+    pub agc: bool,
+    /// "voice" | "ptt" | "open"
+    pub mode: String,
+    /// Gate threshold in dBFS.
+    pub threshold: f32,
+    pub mic_gain: f32,
+    pub out_gain: f32,
+    /// How loud the soundboard is in your own ears.
+    pub fx_local: f32,
+    /// Let only the enrolled voice through.
+    pub only_me: bool,
+    /// Listen for spoken commands.
+    pub commands: bool,
+}
+impl Default for AudioCfg {
+    fn default() -> Self {
+        Self { input: None, output: None, noise: "strong".into(), echo: true, agc: true, mode: "voice".into(), threshold: -48.0, mic_gain: 1.0, out_gain: 1.0, fx_local: 0.6, only_me: false, commands: false }
+    }
+}
+
+pub struct Fx { pub id: String, pub data: Arc<Vec<f32>>, pub local: usize, pub mic: usize, pub vol: f32 }
+
+#[derive(Default)]
+pub struct Mix {
+    pub handler: AudioHandler<ClientId>,
+    pub volumes: HashMap<ClientId, f32>,
+    pub levels: HashMap<ClientId, f32>,
+    pub fx: Vec<Fx>,
+    pub monitor: VecDeque<f32>,
+}
+
+pub struct Shared {
+    pub cfg: Mutex<AudioCfg>,
+    pub cfg_ver: AtomicU32,
+    /// Bumped per connection, so a closing one never tears down its successor.
+    pub gen: AtomicU32,
+    pub muted: AtomicBool,
+    pub deaf: AtomicBool,
+    pub ptt: AtomicBool,
+    /// Talk key held by voice instead of by hand.
+    pub latch: AtomicBool,
+    pub voice: Mutex<Voice>,
+    pub voice_ver: AtomicU32,
+    pub job: Mutex<Job>,
+    /// 0 unsure, 1 me, 2 somebody else, 3 not in use.
+    pub who: AtomicU32,
+    pub emit: std::sync::OnceLock<crate::Emit>,
+    pub monitor: AtomicBool,
+    pub tx: AtomicBool,
+    pub out_ok: AtomicBool,
+    pub in_ok: AtomicBool,
+    pub mic_db: AtomicU32,
+    pub mix: Mutex<Mix>,
+    pub far: Mutex<VecDeque<f32>>,
+    pub sink: Mutex<Option<mpsc::Sender<OutPacket>>>,
+}
+impl Shared {
+    fn tell(&self, n: &str, v: serde_json::Value) { if let Some(e) = self.emit.get() { e(n, v) } }
+    pub fn new(cfg: AudioCfg) -> Arc<Self> {
+        Arc::new(Self {
+            cfg: Mutex::new(cfg), cfg_ver: AtomicU32::new(1), gen: AtomicU32::new(0), muted: false.into(), deaf: false.into(), ptt: false.into(), latch: false.into(), voice: Default::default(), voice_ver: AtomicU32::new(1), job: Default::default(), who: AtomicU32::new(3), emit: Default::default(),
+            monitor: false.into(), tx: false.into(), out_ok: false.into(), in_ok: false.into(), mic_db: AtomicU32::new((-100f32).to_bits()),
+            mix: Default::default(), far: Default::default(), sink: Mutex::new(None),
+        })
+    }
+}
+
+/// Everything that happens to 10 ms of microphone audio.
+pub struct Cleaner { front: AudioProcessing, agc: AudioProcessing, rnn: Box<DenoiseState<'static>>, strong: bool, use_agc: bool, /** Cleaned, before auto gain. */ pub clean: [f32; FRAME] }
+
+impl Cleaner {
+    pub fn new(cfg: &AudioCfg) -> Self {
+        let mono = StreamConfig::new(48000, 1);
+        let front = AudioProcessing::builder().config(Config {
+            echo_canceller: cfg.echo.then(Default::default),
+            high_pass_filter: Some(Default::default()),
+            noise_suppression: (cfg.noise == "normal").then(|| sc::NoiseSuppression { level: sc::NoiseSuppressionLevel::High, ..Default::default() }),
+            ..Default::default()
+        }).capture_config(mono).render_config(mono).build();
+        let agc = AudioProcessing::builder().config(Config {
+            gain_controller2: Some(sc::GainController2 {
+                adaptive_digital: Some(sc::AdaptiveDigital { max_gain_db: 24.0, initial_gain_db: 6.0, ..Default::default() }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }).capture_config(mono).render_config(mono).build();
+        Self { front, agc, rnn: DenoiseState::new(), strong: cfg.noise == "strong", use_agc: cfg.agc, clean: [0.0; FRAME] }
+    }
+    pub fn far(&mut self, x: &[f32]) {
+        let mut o = [0f32; FRAME];
+        let _ = self.front.process_render_f32(&[x], &mut [&mut o]);
+    }
+    /// Returns (level in dBFS before auto gain, speech probability).
+    pub fn near(&mut self, x: &mut [f32; FRAME]) -> (f32, f32) {
+        let mut a = *x;
+        let _ = self.front.process_capture_f32(&[&x[..]], &mut [&mut a]);
+        let mut inp = [0f32; FRAME];
+        let mut out = [0f32; FRAME];
+        for i in 0..FRAME { inp[i] = a[i] * 32768.0; }
+        let vad = self.rnn.process_frame(&mut out, &inp);
+        if self.strong { for i in 0..FRAME { a[i] = out[i] / 32768.0; } }
+        let db = rms_db(&a);
+        self.clean = a;
+        if self.use_agc {
+            let _ = self.agc.process_capture_f32(&[&a], &mut [&mut x[..]]);
+        } else { *x = a; }
+        (db, vad)
+    }
+}
+
+pub fn opus(ch: Channels, app: Application, bps: i32) -> Encoder {
+    let mut e = Encoder::new(SampleRate::Hz48000, ch, app).expect("opus");
+    let _ = e.set_bitrate(Bitrate::BitsPerSecond(bps));
+    let _ = e.set_inband_fec(true);
+    let _ = e.set_packet_loss_perc(10);
+    e
+}
+
+/// Runs until the capture channel closes.
+pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
+    let mut cfg = sh.cfg.lock().unwrap().clone();
+    let mut ver = sh.cfg_ver.load(Relaxed);
+    let mut cl = Cleaner::new(&cfg);
+    let enc = opus(Channels::Mono, Application::Voip, 56_000);
+    let mut fifo: Vec<f32> = Vec::new();
+    let mut pcm: Vec<f32> = Vec::with_capacity(960);
+    let mut hold = 0u32;
+    let mut sending = false;
+    let mut clock = Instant::now();
+    let mut buf = [0u8; 480];
+    let (mut voice, mut vver) = (Voice::default(), 0);
+    let (mut gate, mut held, mut passing, mut spot, mut enrol, mut beat) = (Gate::new(), Held::default(), false, Spotter::new(), None::<Enrol>, 0u32);
+    let mut job = Job::None;
+    let mut takes = Takes::default();
+    loop {
+        match rx.recv_timeout(Duration::from_millis(10)) {
+            Ok(v) => { fifo.extend(v); clock = Instant::now(); }
+            // Without a working microphone the soundboard still needs a clock.
+            Err(RecvTimeoutError::Timeout) => {
+                while clock.elapsed() > Duration::from_millis(60) { fifo.extend([0f32; FRAME]); clock += Duration::from_millis(10); }
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        // Never let latency pile up after a stall.
+        if fifo.len() > 48000 / 5 { let d = fifo.len() - 48000 / 25; fifo.drain(..d); }
+        let v = sh.cfg_ver.load(Relaxed);
+        if v != ver {
+            ver = v;
+            let n = sh.cfg.lock().unwrap().clone();
+            if (n.noise != cfg.noise) || n.echo != cfg.echo || n.agc != cfg.agc { cl = Cleaner::new(&n); }
+            cfg = n;
+        }
+        let mut n = 0;
+        while fifo.len() - n >= FRAME {
+            let mut f = [0f32; FRAME];
+            for (d, s) in f.iter_mut().zip(&fifo[n..n + FRAME]) { *d = s * cfg.mic_gain; }
+            n += FRAME;
+            loop {
+                let far: Vec<f32> = { let mut q = sh.far.lock().unwrap(); if q.len() < FRAME { break; } q.drain(..FRAME).collect() };
+                cl.far(&far);
+            }
+            let muted = sh.muted.load(Relaxed);
+            let (db, vad) = cl.near(&mut f);
+            sh.mic_db.store(db.to_bits(), Relaxed);
+            let vv = sh.voice_ver.load(Relaxed);
+            if vv != vver { vver = vv; voice = sh.voice.lock().unwrap().clone(); }
+            { let j = sh.job.lock().unwrap(); if *j != job { job = j.clone(); spot = Spotter::new(); enrol = None; takes = Takes::default(); } }
+            beat = beat.wrapping_add(1);
+            match &job {
+                Job::Enrol => {
+                    let e = enrol.get_or_insert_with(Enrol::default);
+                    if let Some(me) = e.push(&cl.clean, db, vad) {
+                        sh.voice.lock().unwrap().me = Some(me); sh.voice_ver.fetch_add(1, Relaxed); *sh.job.lock().unwrap() = Job::None;
+                        gate = Gate::new();
+                        sh.tell("voice", json!({ "what": "learned" }));
+                    } else if beat % 10 == 0 { sh.tell("voice", json!({ "what": "learning", "p": e.progress() })); }
+                }
+                Job::Record(a, _) => if let Some(t) = spot.push(&cl.clean, db, vad) {
+                    let r = takes.add(&mut sh.voice.lock().unwrap(), a, t);
+                    match r {
+                        Ok(n) => { sh.tell("voice", json!({ "what": "take", "action": a, "n": n })); if n >= 3 { sh.voice_ver.fetch_add(1, Relaxed); *sh.job.lock().unwrap() = Job::None; } }
+                        Err(why) => sh.tell("voice", json!({ "what": why, "action": a })),
+                    }
+                },
+                Job::None => if cfg.commands && !voice.cmds.is_empty() {
+                    if let Some(t) = spot.push(&cl.clean, db, vad) {
+                        if !(cfg.only_me && voice.me.is_some() && gate.who == Who::Other) { if let Some(a) = matches(&voice.cmds, &t) { sh.tell("command", json!(a)); } }
+                    }
+                },
+            }
+            let mut open = job == Job::None && !muted && match cfg.mode.as_str() {
+                "ptt" => sh.ptt.load(Relaxed) || sh.latch.load(Relaxed),
+                "open" => true,
+                _ => { if db > cfg.threshold && vad > 0.45 { hold = 35; } else { hold = hold.saturating_sub(1); } hold > 0 }
+            };
+            match voice.me.as_ref().filter(|_| cfg.only_me) {
+                Some(me) => {
+                    let who = gate.push(me, &cl.clean, db, vad);
+                    sh.who.store(match who { Who::Unsure => 0, Who::Mine => 1, Who::Other => 2 }, Relaxed);
+                    let ok = who == Who::Mine || gate.trusted(me);
+                    if muted || who == Who::Other { held.clear(); passing = false; open = false; }
+                    else if open {
+                        held.push(&f);
+                        passing = ok || who == Who::Unsure && passing && held.len() > FRAME * 6;
+                        if passing { held.pull(&mut f); } else { held.keep(48000 * 7 / 10); open = false; }
+                    } else if held.len() > 0 {
+                        // Key released or speech ended: let the rest out if it was mine.
+                        passing = passing || ok || gate.short_ok(me);
+                        if passing { held.pull(&mut f); open = true; } else { held.clear(); }
+                    } else { passing = false; }
+                }
+                None => sh.who.store(3, Relaxed),
+            }
+            if !open { f = [0.0; FRAME]; }
+            let fx = {
+                let mut m = sh.mix.lock().unwrap();
+                if sh.monitor.load(Relaxed) { m.monitor.extend(f.iter()); }
+                let mut any = false;
+                for s in m.fx.iter_mut() {
+                    if s.mic >= s.data.len() { continue; }
+                    any = true;
+                    for d in f.iter_mut() {
+                        if s.mic + 1 >= s.data.len() { s.mic = s.data.len(); break; }
+                        *d += (s.data[s.mic] + s.data[s.mic + 1]) * 0.5 * s.vol;
+                        s.mic += 2;
+                    }
+                }
+                let out_ok = sh.out_ok.load(Relaxed);
+                m.fx.retain(|s| s.mic < s.data.len() || (out_ok && s.local < s.data.len()));
+                any
+            };
+            let want = open || (fx && !muted);
+            sending |= want;
+            sh.tx.store(want, Relaxed);
+            if sending {
+                pcm.extend(f.iter().map(|v| soft_clip(*v)));
+                if pcm.len() >= 960 {
+                    if let Ok(len) = enc.encode_float(&pcm[..960], &mut buf[..]) { send(&sh, &buf[..len], CodecType::OpusVoice); }
+                    pcm.clear();
+                    // An empty packet tells the server and everyone listening that we stopped.
+                    if !want { sending = false; send(&sh, &[], CodecType::OpusVoice); }
+                }
+            }
+        }
+        fifo.drain(..n);
+    }
+}
+
+fn send(sh: &Shared, data: &[u8], codec: CodecType) {
+    if let Some(s) = &*sh.sink.lock().unwrap() { let _ = s.try_send(OutAudio::new(&AudioData::C2S { id: 0, codec, data })); }
+}
+
+/// Fill 10 ms of 48 kHz stereo and hand the mono sum to the echo canceller.
+pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
+    out.fill(0.0);
+    let deaf = sh.deaf.load(Relaxed);
+    {
+        let mut g = sh.mix.lock().unwrap();
+        let m = &mut *g;
+        for (id, q) in m.handler.get_mut_queues().iter_mut() { q.volume = m.volumes.get(id).copied().unwrap_or(1.0); }
+        let levels = &mut m.levels;
+        for l in levels.values_mut() { *l *= 0.9; }
+        let gone = m.handler.fill_buffer_with_proc(out, |id, x| {
+            let l = (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt();
+            let e = levels.entry(*id).or_insert(0.0);
+            *e = e.max(l);
+        });
+        for id in gone { levels.remove(&id); }
+        if deaf { out.fill(0.0); }
+        for v in out.iter_mut() { *v *= gain; }
+        for s in m.fx.iter_mut() {
+            let n = (s.data.len() - s.local).min(out.len());
+            if !deaf { for i in 0..n { out[i] += s.data[s.local + i] * s.vol * fx_local; } }
+            s.local += n;
+        }
+        if sh.monitor.load(Relaxed) {
+            if m.monitor.len() > 9600 { let d = m.monitor.len() - 4800; m.monitor.drain(..d); }
+            for c in out.chunks_exact_mut(2) { if let Some(v) = m.monitor.pop_front() { c[0] += v; c[1] += v; } }
+        } else if !m.monitor.is_empty() { m.monitor.clear(); }
+    }
+    for v in out.iter_mut() { *v = soft_clip(*v); }
+    let mut far = sh.far.lock().unwrap();
+    if far.len() > 48000 { far.clear(); }
+    far.extend(out.chunks_exact(2).map(|c| (c[0] + c[1]) * 0.5));
+}
+
+#[derive(Serialize, Clone)]
+pub struct Dev { pub id: String, pub name: String }
+
+pub fn devices(input: bool) -> Vec<Dev> {
+    let h = cpal::default_host();
+    let f = |d: cpal::Device| Some(Dev { id: d.id().ok()?.to_string(), name: d.description().ok()?.name().to_string() });
+    if input { h.input_devices().map(|i| i.filter_map(f).collect()).unwrap_or_default() }
+    else { h.output_devices().map(|i| i.filter_map(f).collect()).unwrap_or_default() }
+}
+
+fn pick(id: &Option<String>, input: bool) -> Result<cpal::Device> {
+    let h = cpal::default_host();
+    if let Some(d) = id.as_ref().and_then(|i| i.parse().ok()).and_then(|i| h.device_by_id(&i)) { return Ok(d); }
+    if input { h.default_input_device() } else { h.default_output_device() }.ok_or_else(|| anyhow!("no device"))
+}
+
+fn open_in<T: SizedSample + Send + 'static>(d: &cpal::Device, c: cpal::StreamConfig, tx: SyncSender<Vec<f32>>, bad: Arc<AtomicBool>) -> Result<cpal::Stream>
+where f32: FromSample<T> {
+    let ch = c.channels as usize;
+    let mut rs = Resampler::new(c.sample_rate, 48000, 1);
+    let s = d.build_input_stream(c, move |x: &[T], _| {
+        let mono: Vec<f32> = x.chunks_exact(ch).map(|f| f.iter().map(|v| f32::from_sample_(*v)).sum::<f32>() / ch as f32).collect();
+        let mut o = Vec::with_capacity(mono.len() * 2);
+        rs.push(&mono, &mut o);
+        let _ = tx.try_send(o);
+    }, move |e| on_err(e, &bad), Some(Duration::from_secs(5)))?;
+    s.play()?;
+    Ok(s)
+}
+
+fn open_out<T: SizedSample + FromSample<f32> + Send + 'static>(d: &cpal::Device, c: cpal::StreamConfig, sh: Arc<Shared>, bad: Arc<AtomicBool>) -> Result<cpal::Stream> {
+    let ch = c.channels as usize;
+    let mut rs = Resampler::new(48000, c.sample_rate, 2);
+    let mut q: Vec<f32> = Vec::new();
+    let mut block = [0f32; FRAME * 2];
+    let (mut gain, mut fxl, mut ver) = (1.0, 0.6, 0);
+    let s = d.build_output_stream(c, move |out: &mut [T], _| {
+        let v = sh.cfg_ver.load(Relaxed);
+        if v != ver { if let Ok(c) = sh.cfg.try_lock() { gain = c.out_gain; fxl = c.fx_local; ver = v; } }
+        let frames = out.len() / ch;
+        while q.len() < frames * 2 { mix_block(&sh, &mut block, gain, fxl); rs.push(&block, &mut q); }
+        for (i, f) in out.chunks_exact_mut(ch).enumerate() {
+            let (l, r) = (q[i * 2], q[i * 2 + 1]);
+            if ch == 1 { f[0] = T::from_sample_((l + r) * 0.5); }
+            else { for (c, s) in f.iter_mut().enumerate() { *s = T::from_sample_(match c { 0 => l, 1 => r, _ => 0.0 }); } }
+        }
+        q.drain(..frames * 2);
+    }, move |e| on_err(e, &bad), Some(Duration::from_secs(5)))?;
+    s.play()?;
+    Ok(s)
+}
+
+fn on_err(e: cpal::Error, bad: &AtomicBool) {
+    tracing::warn!("audio stream: {e}");
+    // Glitches and re-routes heal on their own; anything else reopens the device.
+    if !matches!(e.kind(), cpal::ErrorKind::Xrun | cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied) { bad.store(true, Relaxed); }
+}
+
+/// Owns the streams; reopens them when settings change or a device disappears.
+pub fn device_thread(sh: Arc<Shared>, tx: SyncSender<Vec<f32>>) {
+    let (mut si, mut so): (Option<cpal::Stream>, Option<cpal::Stream>) = (None, None);
+    let (mut wi, mut wo) = (None, None);
+    let (bi, bo) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+    let mut next_try = Instant::now();
+    loop {
+        let (ci, co) = { let c = sh.cfg.lock().unwrap(); (c.input.clone(), c.output.clone()) };
+        if wi != Some(ci.clone()) || bi.swap(false, Relaxed) { si = None; wi = Some(ci.clone()); next_try = Instant::now(); }
+        if wo != Some(co.clone()) || bo.swap(false, Relaxed) { so = None; wo = Some(co.clone()); next_try = Instant::now(); }
+        if (si.is_none() || so.is_none()) && Instant::now() >= next_try {
+            next_try = Instant::now() + Duration::from_secs(2);
+            if si.is_none() {
+                si = (|| { let d = pick(&ci, true)?; let c = d.default_input_config()?;
+                    match c.sample_format() {
+                        SampleFormat::F32 => open_in::<f32>(&d, c.config(), tx.clone(), bi.clone()),
+                        SampleFormat::I16 => open_in::<i16>(&d, c.config(), tx.clone(), bi.clone()),
+                        SampleFormat::I32 => open_in::<i32>(&d, c.config(), tx.clone(), bi.clone()),
+                        f => Err(anyhow!("format {f}")) } })().map_err(|e| tracing::warn!("mic: {e}")).ok();
+            }
+            if so.is_none() {
+                so = (|| { let d = pick(&co, false)?; let c = d.default_output_config()?;
+                    match c.sample_format() {
+                        SampleFormat::F32 => open_out::<f32>(&d, c.config(), sh.clone(), bo.clone()),
+                        SampleFormat::I16 => open_out::<i16>(&d, c.config(), sh.clone(), bo.clone()),
+                        SampleFormat::I32 => open_out::<i32>(&d, c.config(), sh.clone(), bo.clone()),
+                        f => Err(anyhow!("format {f}")) } })().map_err(|e| tracing::warn!("speaker: {e}")).ok();
+            }
+        }
+        sh.in_ok.store(si.is_some(), Relaxed);
+        sh.out_ok.store(so.is_some(), Relaxed);
+        std::thread::sleep(Duration::from_millis(150));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    struct Rng(u32);
+    impl Rng { fn n(&mut self) -> f32 { self.0 ^= self.0 << 13; self.0 ^= self.0 >> 17; self.0 ^= self.0 << 5; self.0 as f32 / u32::MAX as f32 * 2.0 - 1.0 } }
+    /// Speech-shaped signal: pitched pulses through two moving resonances, in syllables.
+    fn voice(secs: usize, seed: u32) -> Vec<f32> {
+        let mut r = Rng(seed); let (mut ph, mut a, mut b) = (0f32, [0f32; 2], [0f32; 2]);
+        (0..secs * 48000).map(|i| {
+            let t = i as f32 / 48000.0;
+            let f0 = 130.0 + 25.0 * (t * 2.1 + seed as f32).sin();
+            ph += f0 / 48000.0; let p = if ph >= 1.0 { ph -= 1.0; 1.0 } else { 0.0 } + r.n() * 0.01;
+            let mut res = |s: &mut [f32; 2], f: f32, x: f32| { let q = 0.985f32; let c = 2.0 * q * (std::f32::consts::TAU * f / 48000.0).cos(); let y = x + c * s[0] - q * q * s[1]; s[1] = s[0]; s[0] = y; y };
+            let y = res(&mut a, 500.0 + 250.0 * (t * 3.3).sin(), p) + 0.6 * res(&mut b, 1500.0 + 500.0 * (t * 2.3).sin(), p);
+            let env = ((t * 4.0 * std::f32::consts::PI).sin().max(0.0)).sqrt();
+            y * env * 0.06
+        }).collect()
+    }
+    fn cfg(noise: &str, echo: bool) -> AudioCfg { AudioCfg { noise: noise.into(), echo, agc: false, ..Default::default() } }
+    fn run(c: &mut Cleaner, far: &[f32], near: &[f32]) -> Vec<f32> {
+        let mut o = vec![];
+        for (f, n) in far.chunks_exact(FRAME).zip(near.chunks_exact(FRAME)) { c.far(f); let mut x: [f32; FRAME] = n.try_into().unwrap(); c.near(&mut x); o.extend(x); }
+        o
+    }
+    #[test]
+    fn echo_is_removed() {
+        let far = voice(10, 7);
+        let d = 48 * 60; // 60 ms through the room
+        let near: Vec<f32> = (0..far.len()).map(|i| if i > d + 500 { far[i - d] * 0.5 + far[i - d - 500] * 0.2 } else { 0.0 }).collect();
+        let out = run(&mut Cleaner::new(&cfg("off", true)), &far, &near);
+        let t = 48000 * 5;
+        let cut = rms_db(&near[t..]) - rms_db(&out[t..]);
+        println!("echo reduced by {cut:.1} dB"); assert!(cut > 20.0, "{cut}");
+    }
+    #[test]
+    fn noise_is_removed_and_voice_survives() {
+        let mut r = Rng(99); let mut lp = 0.0;
+        let fan: Vec<f32> = (0..48000 * 8).map(|_| { lp += (r.n() - lp) * 0.12; lp * 0.09 }).collect();
+        let quiet = vec![0f32; fan.len()];
+        for (mode, min) in [("normal", 10.0), ("strong", 20.0)] {
+            let out = run(&mut Cleaner::new(&cfg(mode, false)), &quiet, &fan);
+            let cut = rms_db(&fan[48000 * 4..]) - rms_db(&out[48000 * 4..]);
+            println!("{mode}: fan noise reduced by {cut:.1} dB"); assert!(cut > min, "{mode} {cut}");
+            let v = voice(8, 3);
+            let mixed: Vec<f32> = v.iter().zip(&fan).map(|(a, b)| a + b).collect();
+            let o = run(&mut Cleaner::new(&cfg(mode, false)), &quiet, &mixed);
+            let loss = rms_db(&v[48000 * 4..]) - rms_db(&o[48000 * 4..]);
+            println!("{mode}: voice level change {:.1} dB", -loss); assert!(loss < 6.0, "{mode} voice loss {loss}");
+        }
+    }
+    #[test]
+    fn mic_to_ear() {
+        use tsproto_packets::packets::{Direction, InAudioBuf};
+        let sh = Shared::new(AudioCfg { mode: "open".into(), noise: "off".into(), echo: false, agc: false, ..Default::default() });
+        let (tx, rx) = std::sync::mpsc::sync_channel(8);
+        let (otx, mut orx) = mpsc::channel(4096);
+        *sh.sink.lock().unwrap() = Some(otx);
+        let h = { let s = sh.clone(); std::thread::spawn(move || mic_worker(s, rx)) };
+        let v = voice(3, 5);
+        for c in v.chunks(441) { tx.send(c.to_vec()).unwrap(); }
+        std::thread::sleep(Duration::from_millis(30));
+        sh.muted.store(true, Relaxed);
+        for _ in 0..6 { tx.send(vec![0.5; FRAME]).unwrap(); }
+        drop(tx); h.join().unwrap();
+        let mut pk = vec![]; while let Ok(p) = orx.try_recv() { pk.push(p); }
+        assert!((148..=153).contains(&pk.len()), "{} packets", pk.len());
+        // Server would relay these with a sender id; do the same and play them.
+        let ear = Shared::new(Default::default());
+        let mut heard = vec![]; let mut largest = 0;
+        for (i, p) in pk.iter().enumerate() {
+            let c = InAudioBuf::try_new(Direction::C2S, p.clone().into_vec()).unwrap();
+            let AudioData::C2S { codec, data, .. } = *c.data().data() else { panic!() };
+            largest = largest.max(data.len());
+            if i + 1 == pk.len() { assert!(data.is_empty(), "stream must end with an empty packet"); }
+            let s = OutAudio::new(&AudioData::S2C { id: i as u16, from: 5, codec, data });
+            ear.mix.lock().unwrap().handler.handle_packet(ClientId(5), InAudioBuf::try_new(Direction::S2C, s.into_vec()).unwrap()).unwrap();
+            for _ in 0..2 { let mut b = [0f32; FRAME * 2]; mix_block(&ear, &mut b, 1.0, 1.0); heard.extend(b); }
+        }
+        let (a, b) = (rms_db(&v), rms_db(&heard));
+        println!("{} packets, largest {largest} bytes, spoken {a:.1} dB, heard {b:.1} dB", pk.len());
+        assert!((a - b).abs() < 2.0 && largest < 480);
+    }
+    #[test]
+    fn soundboard_reaches_channel_without_a_mic() {
+        let sh = Shared::new(Default::default());
+        let (_tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(8);
+        let (otx, mut orx) = mpsc::channel(4096);
+        *sh.sink.lock().unwrap() = Some(otx);
+        sh.mix.lock().unwrap().fx.push(Fx { id: "a".into(), data: Arc::new(crate::sounds::builtin("laser").unwrap()), local: 0, mic: 0, vol: 1.0 });
+        { let s = sh.clone(); std::thread::spawn(move || mic_worker(s, rx)); }
+        std::thread::sleep(Duration::from_millis(1200));
+        let mut n = 0; while orx.try_recv().is_ok() { n += 1; }
+        assert!((22..=26).contains(&n), "{n}");
+        assert!(sh.mix.lock().unwrap().fx.is_empty());
+    }
+}

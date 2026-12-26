@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Hamseda</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="artech.css">
+</head>
+<body data-view="hello">
+<svg id="lines" aria-hidden="true"></svg>
+<header id="bar" data-tauri-drag-region>
+  <span id="barTitle" data-tauri-drag-region>هم‌صدا</span>
+  <span id="net" data-tauri-drag-region></span>
+  <div id="winbtns" dir="ltr">
+    <button data-win="min" aria-label="کوچک کردن"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+    <button data-win="max" aria-label="بزرگ کردن"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1"/></svg></button>
+    <button data-win="close" aria-label="بستن"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7m0-7l-7 7"/></svg></button>
+  </div>
+</header>
+
+<main id="hello">
+  <form id="connect" class="box" autocomplete="off">
+    <h1>کجا جمع شدید؟</h1>
+    <label>آدرس سرور<input name="address" dir="ltr" placeholder="ts.example.com:9987" required spellcheck="false"></label>
+    <label>اسمت<input name="nickname" required minlength="3" maxlength="30" placeholder="بقیه این رو می‌بینن" spellcheck="false"></label>
+    <label>رمز سرور<input name="password" type="password" placeholder="اگه داره"></label>
+    <button class="go" id="goBtn">وصل شو</button>
+    <p id="helloMsg" role="alert"></p>
+  </form>
+  <section class="box" id="wave"><h2>میکروفونت</h2><canvas id="hero" aria-hidden="true"></canvas></section>
+  <section id="saved" aria-label="سرورهای قبلی"></section>
+</main>
+
+<main id="app">
+  <nav id="rooms" aria-label="کانال‌ها"></nav>
+  <section id="stage">
+    <div id="roomHead"><h1 id="roomName" dir="auto"></h1><p id="roomTopic" dir="auto"></p>
+    <div id="panels">
+      <button data-panel="chat"><s></s>چت<i id="unread" hidden></i></button>
+      <button data-panel="fx"><s></s>ساندبورد</button>
+      <button data-panel="music"><s></s>موزیک<i id="musicOn" hidden></i></button>
+      <button id="leave"><s></s>خروج</button>
+    </div>
+    </div>
+    <div id="tiles"></div>
+  </section>
+  <aside id="side">
+    <section id="pChat">
+      <div id="chatTabs" role="tablist"></div>
+      <div id="log" aria-live="polite"></div>
+      <form id="say"><input id="sayIn" dir="auto" maxlength="1024" autocomplete="off" aria-label="پیام"></form>
+    </section>
+    <section id="pFx">
+      <div class="phead"><h2>ساندبورد</h2><button id="fxAdd" class="text">افزودن صدا</button></div>
+      <div id="pads"></div>
+      <label class="row foot">صداش برای خودم<input type="range" id="fxLocal" min="0" max="1" step=".05"></label>
+    </section>
+    <section id="pMusic"></section>
+  </aside>
+  <footer id="dock">
+    <button id="ears" aria-label="صدای بقیه"></button>
+    <button id="mic" aria-label="میکروفون"><i></i></button>
+    <div id="micText" role="status"></div>
+    <button id="cfgBtn"><s></s>تنظیمات</button>
+  </footer>
+</main>
+
+<dialog id="guide"></dialog>
+<div id="coach" hidden><div id="hole"></div><div id="tip"></div></div>
+<div id="toasts" role="status" popover="manual"></div>
+<div id="pop" popover></div>
+<dialog id="dlg"></dialog>
+<dialog id="cfg"></dialog>
+<script src="en.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
