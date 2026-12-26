@@ -416,15 +416,16 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
         for (id, q) in m.handler.get_mut_queues().iter_mut() { q.volume = if m.clean.hushed(id) { 0.0 } else { m.volumes.get(id).copied().unwrap_or(1.0) }; }
         let (levels, clean) = (&mut m.levels, &mut m.clean);
         for l in levels.values_mut() { *l *= 0.9; }
-        if !clean.back.is_empty() { clean.own.tick(); }
+        let undo = !clean.back.is_empty(); let mut all = [0f32; FRAME];
+        if undo { clean.own.tick(); }
         let gone = m.handler.fill_buffer_with_proc(out, |id, x| {
-            if let Some(b) = clean.back.get_mut(id).filter(|_| x.len() == FRAME * 2) { b.run(&clean.own, x); }
+            if undo && x.len() == FRAME * 2 { for (a, c) in all.iter_mut().zip(x.chunks_exact(2)) { *a += (c[0] + c[1]) * 0.5; } if let Some(b) = clean.back.get_mut(id) { b.run(&clean.own, x); } }
             clean.run(id, x);
             let l = (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt();
             let e = levels.entry(*id).or_insert(0.0);
             *e = e.max(l);
         });
-        for b in clean.back.values_mut() { b.rest(&clean.own); }
+        for b in clean.back.values_mut() { b.rest(&clean.own, &all); }
         for id in gone { levels.remove(&id); clean.den.remove(&id); clean.music.remove(&id); clean.heard.remove(&id); }
         if deaf { out.fill(0.0); }
         for v in out.iter_mut() { *v *= gain; }
