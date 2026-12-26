@@ -49,24 +49,31 @@ function Toman($v) {
 }
 
 function Sync($keys) {
-    $g = (Overlay $keys.goal 'goal').goal
-    $list = @((Overlay $keys.list 'transactions').transactions | Where-Object { $_ -and "$($_.name)".Trim() })
+    # Half an answer must not empty the page: only a clear "no" takes the goal away.
+    $g = (Overlay $keys.goal 'goal').goal; $all = (Overlay $keys.list 'transactions').transactions
+    if (-not ($g.have -is [string]) -or -not $g.have -or ($g.have -eq 'yes' -and (-not $g.name -or (Toman $g.goalamount) -eq 0))) { throw 'Reymit sent a goal that cannot be read' }
+    if (-not ($all -is [array])) { throw 'Reymit sent a list that cannot be read' }
+    $list = @($all | Where-Object { $_ -and "$($_.name)".Trim() })
     [array]::Reverse($list) # the overlay shows the last one first
     $had = Web "$Api/${file}?ref=main" $keys.token | ConvertFrom-Json
     $old = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($had.content -replace '\s', ''))) | ConvertFrom-Json
     $goal = $null
-    if ($g.have -eq 'yes' -and (Toman $g.goalamount) -gt 0) {
-        # Reymit knows one title only. The English one is written by hand and stays as long as the goal does.
-        $title = if ($old.goal -and $old.goal.title_fa -eq "$($g.name)") { "$($old.goal.title)" } else { '' }
+    $note = Join-Path $dir 'title.json'
+    if ($g.have -eq 'yes') {
+        # Reymit knows one title only. The English one is written by hand and stays with it, also when the goal was away for a while.
+        $was = if ($old.goal) { $old.goal } elseif (Test-Path $note) { Get-Content $note -Raw | ConvertFrom-Json }
+        $title = if ($was -and $was.title_fa -eq "$($g.name)") { "$($was.title)" } else { '' }
+        $null = New-Item -ItemType Directory -Force $dir; @{ title = $title; title_fa = "$($g.name)" } | ConvertTo-Json | Set-Content $note -Encoding UTF8
         $goal = [ordered]@{ title = $title; title_fa = "$($g.name)"; raised = (Toman $g.donated); target = (Toman $g.goalamount) }
     }
     $people = @($list | Select-Object -First 60 | ForEach-Object {
-        # Other currencies: the name without a number.
+        # The overlay puts names into the page as HTML, the app as plain text. Other currencies: the name without a number.
         $sum = if (-not $_.currency -or $_.currency -eq 'Toman') { if ($null -ne $_.real_amount) { Toman $_.real_amount } else { Toman $_.amount } } else { [int64]0 }
-        [ordered]@{ name = "$($_.name)".Trim(); amount = $sum }
+        [ordered]@{ name = [Net.WebUtility]::HtmlDecode("$($_.name)").Trim(); amount = $sum }
     })
     $new = [ordered]@{ goal = $goal; people = $people }
-    if (($new | ConvertTo-Json -Depth 5 -Compress) -eq ($old | ConvertTo-Json -Depth 5 -Compress)) { return 'Nothing new' }
+    # -eq would miss capitals and half-spaces.
+    if ([string]::Equals(($new | ConvertTo-Json -Depth 5 -Compress), ($old | ConvertTo-Json -Depth 5 -Compress), [StringComparison]::Ordinal)) { return 'Nothing new' }
     $body = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((($new | ConvertTo-Json -Depth 5) -replace "`r", '') + "`n"))
     $null = Web "$Api/$file" $keys.token (@{ message = 'Update the supporters'; content = $body; sha = $had.sha; branch = 'main' } | ConvertTo-Json)
     "Updated: $($people.Count) supporters"
@@ -74,7 +81,9 @@ function Sync($keys) {
 
 if ($Remove) {
     Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
-    foreach ($f in 'keys.json', 'last.txt', 'support.ps1') { Remove-Item (Join-Path $dir $f) -ErrorAction SilentlyContinue }
+    foreach ($f in 'keys.json', 'last.txt', 'title.json') { Remove-Item (Join-Path $dir $f) -ErrorAction SilentlyContinue }
+    if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) { throw 'The keys are gone, but the task is still there: run this again as administrator' }
+    Remove-Item (Join-Path $dir 'support.ps1') -ErrorAction SilentlyContinue
     'Removed. The token still exists on GitHub: delete it there, too.'; return
 }
 
@@ -91,7 +100,10 @@ function AskKey([string]$what) {
 }
 $keys = @{ goal = (AskKey 'goal'); list = (AskKey 'supporters') }
 'Now a GitHub token: github.com/settings/personal-access-tokens/new, only the repository vox-io, permission "Contents: Read and write".'
-$keys.token = (New-Object Net.NetworkCredential('', (Read-Host 'Token' -AsSecureString))).Password.Trim()
+do {
+    $keys.token = (New-Object Net.NetworkCredential('', (Read-Host 'Token (paste with a right click, not Ctrl+V)' -AsSecureString))).Password.Trim()
+    $ok = $keys.token -match '^[A-Za-z0-9_]{20,}$'; if (-not $ok) { 'That is not a token. Paste it with a right click.' }
+} until ($ok)
 Sync $keys # nothing is kept unless this works
 
 $null = New-Item -ItemType Directory -Force $dir
