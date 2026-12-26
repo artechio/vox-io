@@ -59,14 +59,32 @@ function ask(title, { value = '', ok = tr('باشه'), type = 'text', placeholde
 /* ---------- connect ---------- */
 function drawSaved() {
   $('#hello').classList.toggle('none', !prefs.servers.length);
-  $('#saved').replaceChildren(...prefs.servers.map((s, i) => el('.srv', {}, el('button', { type: 'button', onclick: () => join(s) }, el('b', { dir: 'auto' }, s.title || s.address), el('small', { dir: 'auto' }, s.nickname)),
+  $('#saved').replaceChildren(...prefs.servers.map((s, i) => el('.srv', {}, el('button', { type: 'button', onclick: () => join(s) }, badge(s), el('b', { dir: 'auto' }, s.title || s.address), el('small', { dir: 'auto' }, s.nickname)),
     el('button', { type: 'button', ariaLabel: tr('حذف {0}', s.title || s.address), onclick: () => { prefs.servers.splice(i, 1); save(); drawSaved(); } }, '✕'))));
+}
+/** A server's own icon, or a little lamp sign made from its address: always the same one, for everybody. */
+function badge(s) {
+  if (s.icon) return el('img.badge', { src: s.icon, alt: '' });
+  let n = hash('sign:' + s.address.trim().toLowerCase()); const N = 5, half = n % 5 < 3; let g, lit;
+  const rnd = () => { n = (n + 0x6d2b79f5) >>> 0; let t = Math.imul(n ^ n >>> 15, n | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 2 ** 32; };
+  // Mirrored left to right, or turned by half: either way it reads as a sign and not as noise.
+  do { g = Array(N * N).fill(0); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = y * N + x, j = half ? y * N + N - 1 - x : N * N - 1 - i; if (j < i) continue; const r = rnd(); g[i] = g[j] = r < .46 ? 1 : r < .62 ? .4 : 0; } lit = g.filter(v => v === 1).length; } while (lit < 8 || lit > 16);
+  const box = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); box.setAttribute('class', 'badge'); box.setAttribute('viewBox', '0 0 25 25'); box.setAttribute('aria-hidden', 'true');
+  g.forEach((v, i) => { const r = document.createElementNS(box.namespaceURI, 'rect'), q = artech() ? .3 : 2; for (const [k, w] of [['x', i % N * 5 + .4], ['y', Math.floor(i / N) * 5 + .4], ['width', 4.2], ['height', 4.2], ['rx', q], ['opacity', v || .12]]) r.setAttribute(k, w); box.append(r); });
+  return box;
+}
+/** Big icons are kept small, since they are saved with the settings. */
+function onIcon({ address, data }) {
+  const s = prefs.servers.find(x => x.address.trim() === address.trim()); if (!s) return;
+  const put = v => { if (s.icon !== v) { if (v) s.icon = v; else delete s.icon; save(); drawServers(); drawSaved(); } };
+  if (!data) return put(undefined);
+  const i = new Image(); i.onload = () => { const c = el('canvas', { width: 64, height: 64 }), k = Math.min(64 / i.width, 64 / i.height), w = i.width * k, h = i.height * k; const x = c.getContext('2d'); x.imageSmoothingEnabled = k < 1; x.drawImage(i, (64 - w) / 2, (64 - h) / 2, w, h); put(c.toDataURL()); }; i.src = data;
 }
 /** Saved servers, one click apart, while you are on one of them. */
 function drawServers() {
   $('#barTitle').hidden = body.dataset.view === 'app' && prefs.servers.length > 1;
   $('#servers').hidden = !$('#barTitle').hidden;
-  $('#servers').replaceChildren(...prefs.servers.map(s => el('button' + (s === current && !state ? '.wait' : ''), { type: 'button', dir: 'auto', ariaCurrent: String(s === current), title: s.address, onclick: () => { if (s !== current) join(s); } }, s.title || s.address)));
+  $('#servers').replaceChildren(...prefs.servers.map(s => el('button' + (s === current && !state ? '.wait' : ''), { type: 'button', dir: 'auto', ariaCurrent: String(s === current), title: s.address, onclick: () => { if (s !== current) join(s); } }, badge(s), el('span', { dir: 'auto' }, s.title || s.address))));
 }
 /** Everything that belonged to the server we were on. */
 function wipe() {
@@ -522,7 +540,7 @@ const BOT = 'بات موزیک';
 function redraw() {
   musicSig = ''; for (const q of ['#mic', '#ears', '#micText']) delete $(q).dataset.t;
   for (const e of cells.values()) e.remove(); cells.clear(); $('#lines').replaceChildren(); guides.m = null;
-  drawSaved(); drawPads(); drawMusic(); drawDock(); drawChat(); if (state) { drawRooms(); drawTiles(false); } wake(500);
+  drawSaved(); drawServers(); drawPads(); drawMusic(); drawDock(); drawChat(); if (state) { drawRooms(); drawTiles(false); } wake(500);
 }
 function setLang(l) {
   const was = [BOT, EN[BOT]].includes(prefs.botName); lang = prefs.lang = l; root.lang = l; root.dir = l === 'fa' ? 'rtl' : 'ltr';
@@ -570,7 +588,7 @@ $('#ownBtn').onclick = () => {
   $('#connect').nickname.value = prefs.nickname; $('#fxLocal').value = prefs.audio.fx_local; const want = prefs.panel;
   body.dataset.panel = want || 'chat'; body.classList.toggle('noside', !want); if (want) panel(want, true);
   fill($('#fxLocal')); root.dataset.theme = prefs.theme; setLang(prefs.lang || 'en'); pushKeys();
-  on('status', onStatus); on('state', onState); on('chat', onChat); on('people', onPeople); on('music', onMusic); on('mic', onMic); on('hotkey', onHotkey); on('voice', v => onVoice?.(v)); on('command', onCommand);
+  on('status', onStatus); on('state', onState); on('chat', onChat); on('people', onPeople); on('music', onMusic); on('icon', onIcon); on('mic', onMic); on('hotkey', onHotkey); on('voice', v => onVoice?.(v)); on('command', onCommand);
   on('talk', t => { talk = t; paint(); if (state) follow(); }); on('error', e => toast(errText(e)));
   on('net', n => { $('#net').textContent = tr('پینگ {0}', fa(Math.round(n.ping))) + (n.loss > .5 ? tr('، {0} صدا گم می‌شه', pct(n.loss.toFixed(0))) : ''); });
   new ResizeObserver(() => drawTiles(false)).observe($('#tiles')); addEventListener('resize', () => wake(400)); wake(); if (!prefs.guided || !known) guide(); addEventListener('contextmenu', e => e.preventDefault());

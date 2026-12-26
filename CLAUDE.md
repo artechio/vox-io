@@ -14,7 +14,7 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - The in-app downloads of the chat block .exe files, so hand over an installer as a zip.
 
 ## Checks (local)
-- `cargo test -p voxio-core --lib` (19 tests)
+- `cargo test -p voxio-core --lib` (20 tests)
 - `python3 test/shots.py` runs the interface flows, `python3 test/shots.py themes` takes all themes in both languages. Needs Playwright; writes to /tmp/shots.
 - Examples in `core/examples`: gate_eval, cmd_eval, worker_eval, spk_eval need sample recordings; parse feeds odd server messages to the library.
 
@@ -23,6 +23,7 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - The gate keeps the 160 ms before it opened (not with push-to-talk) and catches up through `Held`.
 - Noise of others: `Clean` in `audio.rs`, one RNNoise per speaker. Skipped for OpusMusic and for Vox I/O clients, which announce themselves with the metadata `vox-io`; one person can be switched by hand.
 - Game beside the name: `core/src/game.rs` judges the foreground program by its path, `watch_game` in `main.rs` looks every 5 s. It travels in the client metadata (`vox-io game=…`) through `clientupdate`, an attribute added to the vendored declarations. **Not confirmed that a real server passes the change on.**
+- Server icons: the server's own icon is fetched after connecting (`icon` event, stored small in the settings); without one `badge` in `app.js` makes a 5×5 lamp sign from the address, the same for everybody.
 - Updates: `core/src/update.rs` reads GitHub releases. A release must have the asset `VoxIO-Setup.exe` (exact name) and a tag like `v0.9.0`; the checksum comes from GitHub. The installer gets `/S /UPDATE`, waits for the app to close and opens it again. Pre-releases count.
 - A cloud session may not create releases; he publishes them himself.
 - Text: the Persian string is the key, English is in `ui/en.js`. A new string needs an entry there.

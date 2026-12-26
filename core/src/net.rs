@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{atomic::Ordering::Relaxed, Arc};
 use std::time::Duration;
-use tokio::sync::mpsc;
+use tokio::{io::AsyncReadExt, sync::mpsc};
 use tsclientlib::messages::c2s;
 use tsclientlib::{
     audio::Error as AudioError, data, events::{Event, PropertyId, PropertyValue}, prelude::*, ChannelId, ClientId, ClientType, Connection, DisconnectOptions, Error,
@@ -87,6 +87,14 @@ pub fn ordered(chs: &HashMap<ChannelId, data::Channel>) -> Vec<(ChannelId, u32)>
     rest.sort_by_key(|c| c.0);
     out.extend(rest.into_iter().map(|c| (c, 0)));
     out
+}
+
+const ICON_MAX: u64 = 1 << 20;
+/// A picture the page may show, or nothing. The type is read from the bytes, never taken from the server.
+pub fn picture(b: &[u8]) -> Option<String> {
+    use base64::Engine;
+    let t = if b.starts_with(b"\x89PNG\r\n\x1a\n") { "png" } else if b.starts_with(b"\xff\xd8\xff") { "jpeg" } else if b.starts_with(b"GIF8") { "gif" } else { return None };
+    Some(format!("data:image/{t};base64,{}", base64::engine::general_purpose::STANDARD.encode(b)))
 }
 
 /// Vox I/O says so when it connects; other clients leave the field empty.
@@ -190,8 +198,12 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         *sh.sink.lock().unwrap() = Some(atx.clone());
                         if let Ok(s) = con.get_state() {
                             let welcome = s.server.welcome_message.clone();
+                            // Below 1000 are pictures that come with the official client, not files on the server.
+                            let icon = s.server.icon.0;
                             let sub = s.server.set_subscribed(true);
                             let _ = sub.send(&mut con);
+                            if icon >= 1000 { let _ = con.download_file(ChannelId(0), &format!("/icon_{icon}"), None, None); }
+                            else { emit("icon", json!({ "address": req.address, "data": null })); }
                             if !welcome.trim().is_empty() { emit("chat", json!({ "kind": "server", "system": true, "text": welcome })); }
                         }
                         emit("status", json!({ "state": "on" }));
@@ -200,6 +212,15 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         if !sh.game.lock().unwrap().is_empty() { let _ = on_cmd(&mut con, NetCmd::Game, &sh, &emit); }
                     }
                     for e in evs { on_event(&con, e, &sh, &emit, &mut bye); }
+                }
+                // The server's icon is the only file ever asked for.
+                Some(Ok(StreamItem::FileDownload(_, f))) => {
+                    let (emit, address) = (emit.clone(), req.address.clone());
+                    tokio::spawn(async move {
+                        let mut b = vec![];
+                        let r = tokio::time::timeout(Duration::from_secs(15), f.stream.take(f.size.min(ICON_MAX)).read_to_end(&mut b)).await;
+                        if let (Ok(Ok(_)), true, Some(p)) = (r, b.len() as u64 == f.size, picture(&b)) { emit("icon", json!({ "address": address, "data": p })); }
+                    });
                 }
                 Some(Ok(StreamItem::MessageResult(_, Err(e)))) => emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })),
                 Some(Ok(StreamItem::IdentityLevelIncreasing(l))) => emit("status", json!({ "state": "identity", "level": l })),
@@ -320,6 +341,11 @@ fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_real_pictures_reach_the_page() {
+        assert!(super::picture(b"\x89PNG\r\n\x1a\nabc").unwrap().starts_with("data:image/png;base64,iVBORw0KGgph"));
+        for b in [&b"<svg onload=x>"[..], b"<html>", b""] { assert!(super::picture(b).is_none()); }
+    }
     #[test]
     fn identity_survives_saving() {
         let (a, s) = super::identity("");

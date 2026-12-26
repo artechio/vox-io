@@ -5490,6 +5490,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "audiopus",
+ "base64 0.22.1",
  "cpal",
  "futures",
  "nnnoiseless",

@@ -1635,7 +1635,8 @@ impl ConnectedConnection {
 			protocol: 1,
 		}));
 
-		self.send_command_with_result(packet).map(|_| FiletransferHandle(ft_id))
+		// The handle is all the caller gets, so an error could not be matched to the download anyway.
+		self.send_command(packet).map(|_| FiletransferHandle(ft_id))
 	}
 
 	fn upload_file(
