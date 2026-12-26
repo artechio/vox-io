@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod decode;
 pub mod dsp;
+pub mod game;
 pub mod music;
 pub mod net;
 pub mod sounds;
@@ -87,6 +88,12 @@ impl Engine {
         self.sh.muted.store(muted, Relaxed);
         self.sh.deaf.store(deaf, Relaxed);
         self.cmd(NetCmd::Mutes);
+    }
+
+    /// The game others see beside your name; empty for none.
+    pub fn set_game(&self, name: &str) {
+        { let mut g = self.sh.game.lock().unwrap(); if *g == name { return; } *g = name.into(); }
+        self.cmd(NetCmd::Game);
     }
 
     /// A short sound only you hear, so a spoken command is confirmed without looking.

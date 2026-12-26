@@ -1,17 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod sys;
 
-use voxio_core::{voicecmd::{Job, Voice}, audio::{self, AudioCfg}, music::MusicCmd, net::{ConnectReq, NetCmd}, update, Emit, Engine};
+use voxio_core::{voicecmd::{Job, Voice}, audio::{self, AudioCfg}, music::MusicCmd, net::{ConnectReq, NetCmd}, update, game, Emit, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{fs, path::PathBuf, sync::{atomic::Ordering::Relaxed, Arc, Mutex}, time::Duration};
+use std::{fs, path::PathBuf, sync::{atomic::{AtomicBool, Ordering::Relaxed}, Arc, Mutex}, time::Duration};
 use tauri::{Emitter, Manager, State, Window};
 use tauri_plugin_dialog::DialogExt;
 
 #[derive(Clone, Deserialize)]
 struct Key { action: String, vk: i32, #[serde(default)] ctrl: bool, #[serde(default)] alt: bool, #[serde(default)] shift: bool }
 
-struct App { eng: Arc<Engine>, dir: PathBuf, keys: Arc<Mutex<Vec<Key>>> }
+struct App { eng: Arc<Engine>, dir: PathBuf, keys: Arc<Mutex<Vec<Key>>>, show_game: Arc<AtomicBool> }
 
 /// Write beside, then swap, so a crash never leaves half a file.
 fn save(p: PathBuf, s: &str) -> Result<(), String> {
@@ -75,6 +75,8 @@ fn pick(app: tauri::AppHandle, window: Window) -> Vec<String> {
 }
 #[tauri::command]
 fn set_keys(a: State<App>, keys: Vec<Key>) { *a.keys.lock().unwrap() = keys; a.eng.sh.ptt.store(false, Relaxed); }
+#[tauri::command]
+fn show_game(a: State<App>, on: bool) { a.show_game.store(on, Relaxed); if !on { a.eng.set_game(""); } }
 #[tauri::command]
 fn open_link(url: String) { if url.starts_with("https://") || url.starts_with("http://") { let _ = open::that_detached(url); } }
 #[tauri::command]
@@ -165,6 +167,21 @@ fn watch(eng: Arc<Engine>, keys: Arc<Mutex<Vec<Key>>>, emit: Emit, dir: PathBuf)
     });
 }
 
+/// Every five seconds: is the program in front a game? It counts until it is closed, also while you are in another window.
+fn watch_game(eng: Arc<Engine>, show: Arc<AtomicBool>) {
+    std::thread::spawn(move || {
+        let mut cur: Option<(u32, String)> = None;
+        loop {
+            std::thread::sleep(Duration::from_secs(5));
+            if !show.load(Relaxed) { cur = None; eng.set_game(""); continue; }
+            let pid = sys::front();
+            if cur.as_ref().map(|c| c.0) != Some(pid) { if let Some(n) = sys::path(pid).and_then(|p| game::name(&p)) { cur = Some((pid, n)); } }
+            if let Some((p, n)) = &cur { if sys::path(*p).and_then(|p| game::name(&p)).as_ref() != Some(n) { cur = None; } }
+            eng.set_game(cur.as_ref().map_or("", |c| &c.1));
+        }
+    });
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -189,7 +206,9 @@ fn main() {
             let eng = Engine::new(cfg, load_voice(&dir), emit.clone());
             let keys = Arc::new(Mutex::new(vec![]));
             watch(eng.clone(), keys.clone(), emit, dir.clone());
-            app.manage(App { eng, dir, keys });
+            let show_game = Arc::new(AtomicBool::new(false)); // the page switches it on when the settings are read
+            watch_game(eng.clone(), show_game.clone());
+            app.manage(App { eng, dir, keys, show_game });
             Ok(())
         })
         .on_window_event(|w, e| if let tauri::WindowEvent::CloseRequested { api, .. } = e {
@@ -202,7 +221,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, set_audio, protect, connect, disconnect, net, mutes, monitor, fx, fx_stop, fx_playing,
             bot_start, bot_stop, bot, pick, set_keys, open_link, win,
-            voice_job, voice_state, voice_forget, latch, chirp, open_log, update_check, update_install])
+            voice_job, voice_state, voice_forget, latch, chirp, open_log, update_check, update_install, show_game])
         .run(tauri::generate_context!())
         .expect("could not start");
 }

@@ -1,5 +1,5 @@
 //! One server connection: state snapshots, chat, moving around, voice in and out.
-use crate::{audio::Shared, Emit};
+use crate::{audio::Shared, game, Emit};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -30,6 +30,7 @@ pub enum NetCmd {
     /// Noise removal for one person; none means the general setting.
     Clean { id: u16, on: Option<bool> },
     #[serde(skip)] Mutes,
+    #[serde(skip)] Game,
     #[serde(skip)] Quit,
 }
 
@@ -89,7 +90,7 @@ pub fn ordered(chs: &HashMap<ChannelId, data::Channel>) -> Vec<(ChannelId, u32)>
 }
 
 /// Vox I/O says so when it connects; other clients leave the field empty.
-fn is_vox(c: &data::Client) -> bool { c.metadata == "vox-io" }
+fn is_vox(c: &data::Client) -> bool { game::is_vox(&c.metadata) }
 
 fn snapshot(con: &Connection) -> Option<Value> {
     let s = con.get_state().ok()?;
@@ -102,7 +103,7 @@ fn snapshot(con: &Connection) -> Option<Value> {
         let groups: Vec<&str> = c.server_groups.iter().filter_map(|g| s.server_groups.get(g)).filter(|g| g.name != "Guest" && g.name != "Normal").map(|g| g.name.as_str()).collect();
         json!({ "id": c.id.0, "name": c.name, "channel": c.channel.0.to_string(), "uid": c.uid.as_ref().map(|u| u.to_string()),
             "mic": !c.input_muted && c.input_hardware_enabled, "ears": !c.output_muted && c.output_hardware_enabled,
-            "away": c.away_message, "rec": c.is_recording, "groups": groups, "power": c.talk_power, "granted": c.talk_power_granted, "vox": is_vox(c) })
+            "away": c.away_message, "rec": c.is_recording, "groups": groups, "power": c.talk_power, "granted": c.talk_power_granted, "vox": is_vox(c), "game": game::read(&c.metadata) })
     }).collect();
     clients.sort_by_key(|c| c["name"].as_str().unwrap_or("").to_lowercase());
     Some(json!({ "server": s.server.name, "me": s.own_client.0, "channels": channels, "clients": clients }))
@@ -196,6 +197,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         emit("status", json!({ "state": "on" }));
                         // The button may have been pressed while we were connecting.
                         if told != mutes() && on_cmd(&mut con, NetCmd::Mutes, &sh, &emit).is_ok() { told = mutes(); }
+                        if !sh.game.lock().unwrap().is_empty() { let _ = on_cmd(&mut con, NetCmd::Game, &sh, &emit); }
                     }
                     for e in evs { on_event(&con, e, &sh, &emit, &mut bye); }
                 }
@@ -219,7 +221,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
             c = rx.recv() => match c {
                 None | Some(NetCmd::Quit) => { if sh.gen.load(Relaxed) == gen { *sh.sink.lock().unwrap() = None; emit("status", json!({ "state": "off" })); } voice.report(&sh); say_goodbye(&mut con).await; return; }
                 // Not connected yet: sent as soon as we are.
-                Some(NetCmd::Mutes) if !up => {}
+                Some(NetCmd::Mutes | NetCmd::Game) if !up => {}
                 Some(c) => {
                     let gone = match &c { NetCmd::Away { on, .. } => *on, _ => away };
                     let now = if matches!(c, NetCmd::Mutes) { mutes() } else { told };
@@ -304,6 +306,12 @@ fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(
         NetCmd::Volume { id, volume } => { sh.mix.lock().unwrap().volumes.insert(ClientId(id), volume.clamp(0.0, 3.0)); }
         NetCmd::Clean { id, on } => { let p = &mut sh.mix.lock().unwrap().clean.pick; match on { Some(v) => { p.insert(ClientId(id), v); } None => { p.remove(&ClientId(id)); } } }
         NetCmd::Mutes => { let u = s.client_update().set_input_muted(sh.muted.load(Relaxed)).set_output_muted(sh.deaf.load(Relaxed)); u.send_with_result(con)?; }
+        NetCmd::Game => {
+            let t = game::tag(&sh.game.lock().unwrap());
+            // Sent without waiting for an answer: a server that refuses it is not worth an error on screen.
+            c2s::OutClientUpdateMessage::new(&mut std::iter::once(c2s::OutClientUpdatePart { metadata: Some(t.into()), name: None, input_muted: None, output_muted: None, is_away: None, away_message: None, input_hardware_enabled: None,
+                output_hardware_enabled: None, is_channel_commander: None, avatar_hash: None, phonetic_name: None, talk_power_request: None, talk_power_request_message: None, is_recording: None, badges: None })).send(con)?;
+        }
         NetCmd::Quit => {}
     }
     let _ = emit;

@@ -8,6 +8,7 @@ A light, modern voice client for Windows that works with TS3 servers.
 - Only your own voice passes, once it has learned it
 - Voice commands and push-to-talk
 - Noise removal for the people you listen to, whatever client they use
+- Shows others on Vox I/O which game you are in; can be switched off
 - Saved servers as tabs, one click to switch
 - Chat, soundboard and a music bot
 - English first, Persian as a second language

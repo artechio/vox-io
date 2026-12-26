@@ -18,8 +18,8 @@
   .text{color:var(--t2);border-radius:999px;padding:6px 12px;transition:color .2s}.text:hover{background:none;color:var(--hi)}
 
   /* The cursor. */
-  :is(.seg button,.room,.who>span:last-child,.tile b,#micText .led,#panels button,.pad span,.fxw button,.q>button:first-child,.lang b)::before{content:"";display:inline-block;flex:none;width:0;height:7px;background:var(--green);box-shadow:0 0 6px #00c49acc;opacity:0;transition:width .25s var(--out),margin .25s var(--out),opacity .2s;vertical-align:middle}
-  :is(.seg button[aria-pressed=true],.room.here,.who.on>span:last-child,.tile.on b,#panels button[aria-pressed=true],.pad.on span,.fxw button.on,.q.cur>button:first-child,.lang[aria-pressed=true] b)::before,#dock[data-s=tx] .led::before{width:7px;margin-inline-end:10px;opacity:1;animation:blink 1.1s steps(1,end) 1}
+  :is(.seg button,.room,.who>span:nth-child(2),.tile b,#micText .led,#panels button,.pad span,.fxw button,.q>button:first-child,.lang b)::before{content:"";display:inline-block;flex:none;width:0;height:7px;background:var(--green);box-shadow:0 0 6px #00c49acc;opacity:0;transition:width .25s var(--out),margin .25s var(--out),opacity .2s;vertical-align:middle}
+  :is(.seg button[aria-pressed=true],.room.here,.who.on>span:nth-child(2),.tile.on b,#panels button[aria-pressed=true],.pad.on span,.fxw button.on,.q.cur>button:first-child,.lang[aria-pressed=true] b)::before,#dock[data-s=tx] .led::before{width:7px;margin-inline-end:10px;opacity:1;animation:blink 1.1s steps(1,end) 1}
   .who .av::before{content:none}
 
   .seg button[aria-pressed=true]::before{margin-inline-end:7px}

@@ -126,7 +126,7 @@ function drawRooms() {
     if (sp && !ppl.length) { const t = sp[2].trim(), rule = !t || /^[\W_]{1,3}$/.test(t); out.push(el('.spacer' + (rule ? '.l' : sp[1] === 'c' ? '.c' : ''), { dir: 'auto' }, rule ? '' : t)); continue; }
     const b = el('button.room' + (c.id === here ? '.here' : ppl.length ? '.full' : ''), { onclick: () => enter(c), title: c.topic || '' }, el('span', { dir: 'auto' }, sp ? sp[2] : c.name), c.locked && svg(I.lock), ppl.length > 0 && el('em', {}, fa(ppl.length)));
     b.style.marginInlineStart = pad; b.style.width = `calc(100% - ${pad})`; out.push(b);
-    for (const p of ppl) { const w = el('button.who' + (p.id === state.me ? '.me' : ''), { onclick: e => person(p.id, e.currentTarget) }, av(p), el('span', {}, p.name)); w.dataset.id = p.id; w.style.paddingInlineStart = `${c.depth * 12 + 16}px`; out.push(w); }
+    for (const p of ppl) { const w = el('button.who' + (p.id === state.me ? '.me' : ''), { onclick: e => person(p.id, e.currentTarget) }, av(p), el('span', {}, p.name), p.game && el('small', { dir: 'auto', title: p.game }, p.game)); w.dataset.id = p.id; w.style.paddingInlineStart = `${c.depth * 12 + 16}px`; out.push(w); }
   }
   $('#rooms').replaceChildren(...out); $('#rooms').scrollTop = top; paint();
 }
@@ -166,10 +166,10 @@ function drawTiles(glide = true) {
   ppl.sort((a, b) => (b.id === hero) - (a.id === hero) || (b.id === state.me) - (a.id === state.me));
   const items = [], open = body.classList.contains('noside') ? '' : body.dataset.panel;
   for (const c of ppl) {
-    const st = []; if (!c.mic) st.push(['no', tr('میکروفون بسته')]); if (!c.ears) st.push(['no', tr('نمی‌شنوه')]); if (need > c.power && !c.granted) st.push(['no', tr('اجازه‌ی حرف زدن نداره')]);
+    const st = []; if (c.game) st.push(['game', tr('توی {0}', c.game)]); if (!c.mic) st.push(['no', tr('میکروفون بسته')]); if (!c.ears) st.push(['no', tr('نمی‌شنوه')]); if (need > c.power && !c.granted) st.push(['no', tr('اجازه‌ی حرف زدن نداره')]);
     if (c.away != null) st.push(['', tr('نیست') + (c.away ? tr('، ') + c.away : '')]); if (c.rec) st.push(['no', tr('داره ضبط می‌کنه')]); if (prefs.volumes[c.uid] === 0) st.push(['', tr('برای تو بی‌صداست')]);
     if (isBot(c)) st.push(['', tr('بات موزیک')]); else if (!st.length && c.groups[0]) st.push(['', c.groups[0]]);
-    const [e, born] = keep(c.id, 'button.cell.tile', JSON.stringify([c.name, st]), () => [el('canvas', { ariaHidden: 'true' }), av(c), el('.st', {}, st.map(([k, t]) => el(k ? 'span.no' : 'span', { dir: 'auto' }, t))), el('b', { dir: 'auto' }, c.name)], { onclick: e => person(c.id, e.currentTarget) });
+    const [e, born] = keep(c.id, 'button.cell.tile', JSON.stringify([c.name, st]), () => [el('canvas', { ariaHidden: 'true' }), av(c), el('.st', {}, st.map(([k, t]) => el(k ? 'span.' + k : 'span', { dir: 'auto' }, t))), el('b', { dir: 'auto' }, c.name)], { onclick: e => person(c.id, e.currentTarget) });
     e.dataset.id = c.id; e.classList.toggle('out', c.away != null); items.push({ e, born, w: c.id === hero ? 2 : 1, h: c.id === hero ? 2 : 1 });
   }
   if (W > 400 && ppl.length < 16) {
@@ -252,7 +252,7 @@ function person(id, at) {
     el('button.text', { onclick: () => { close(); net({ op: 'away', on: c.away == null, text: '' }); } }, c.away == null ? tr('نیستم') : tr('برگشتم')));
   else {
     const v = Math.round((prefs.volumes[c.uid] ?? 1) * 100), out = el('output', {}, pct(v));
-    p.replaceChildren(el('h2', { dir: 'auto' }, c.name), c.groups.length ? el('p', { dir: 'auto' }, c.groups.join(tr('، '))) : '',
+    p.replaceChildren(el('h2', { dir: 'auto' }, c.name), c.game ? el('p', { dir: 'auto' }, tr('توی {0}', c.game)) : '', c.groups.length ? el('p', { dir: 'auto' }, c.groups.join(tr('، '))) : '',
       el('label.row', {}, tr('صدا'), el('input', { type: 'range', min: 0, max: 200, step: 5, value: v, oninput: e => { const x = e.target.value / 100; out.textContent = pct(e.target.value); if (c.uid) prefs.volumes[c.uid] = x; net({ op: 'volume', id, volume: x }); save(); }, onchange: () => drawTiles() }), out),
       isBot(c) ? '' : el('label.row', {}, tr('حذف نویزش'), el('input.sw', { type: 'checkbox', checked: prefs.clean[c.uid] ?? (prefs.audio.clean_in && !c.vox), onchange: e => { const on = e.target.checked; if (c.uid) prefs.clean[c.uid] = on; net({ op: 'clean', id, on }); save(); } })),
       el('button.text', { onclick: () => { close(); openChat(id); } }, tr('پیام خصوصی')),
@@ -428,6 +428,7 @@ $('#cfgBtn').onclick = async () => {
       lookGroup(() => { d.close(); $('#cfgBtn').click(); }),
       group(tr('تمیز کردن صدا'), el('.f', {}, el('span', {}, tr('حذف نویز')), seg(a.noise, [['off', tr('خاموش')], ['normal', tr('معمولی')], ['strong', tr('قوی')]], v => setAudio({ noise: v }))), field(tr('حذف اکو'), sw('echo')), field(tr('یکسان کردن بلندی'), sw('agc'))),
       voiceGroup(vs, sw),
+      group(tr('بازی'), field(tr('نشون بده'), el('input.sw', { type: 'checkbox', checked: prefs.game, onchange: e => { prefs.game = e.target.checked; call('show_game', { on: prefs.game }); save(); } })), el('p.hint', {}, tr('اسم بازیت رو کسایی می‌بینن که Vox I/O دارن.'))),
       group(tr('شنیدن'), field(tr('دستگاه'), list('output', dev.output)), field(tr('بلندی'), gain('out_gain', 2)), field(tr('حذف نویز بقیه'), sw('clean_in'))),
       group(tr('کلیدها'), ...Object.entries(VK).map(([k, t]) => el('.f', {}, el('span', {}, tr(t)), el('div', {}, keyBtn(k)))), el('p.hint', {}, tr('توی بازی هم کار می‌کنن. Backspace کلید رو پاک می‌کنه.'))))));
   d.onclose = () => { call('monitor', { on: false }); call('voice_job', { kind: 'stop', action: '' }); onVoice = null; pushKeys(); }; d.tabIndex = -1; d.showModal(); d.focus(); wake(300);
@@ -564,7 +565,7 @@ $('#ownBtn').onclick = () => {
 /* ---------- start ---------- */
 (async () => {
   const b = await call('boot'), p = b.prefs || {};
-  const known = !!p.lang; prefs = { theme: 'panel', servers: [], nickname: '', volumes: {}, clean: {}, panel: 'chat', botName: 'بات موزیک', botVolume: .5, ...p, keys: { ptt: null, mute: null, deaf: null, ...p.keys }, pads: p.pads || PADS, audio: { ...b.audio, ...p.audio } };
+  const known = !!p.lang; prefs = { theme: 'panel', servers: [], nickname: '', volumes: {}, clean: {}, game: true, panel: 'chat', botName: 'بات موزیک', botVolume: .5, ...p, keys: { ptt: null, mute: null, deaf: null, ...p.keys }, pads: p.pads || PADS, audio: { ...b.audio, ...p.audio } };
   if (!prefs.led) { prefs.led = true; prefs.theme = 'panel'; } // LED became the default in 0.9; the choice after that is kept
   $('#connect').nickname.value = prefs.nickname; $('#fxLocal').value = prefs.audio.fx_local; const want = prefs.panel;
   body.dataset.panel = want || 'chat'; body.classList.toggle('noside', !want); if (want) panel(want, true);
@@ -573,5 +574,5 @@ $('#ownBtn').onclick = () => {
   on('talk', t => { talk = t; paint(); if (state) follow(); }); on('error', e => toast(errText(e)));
   on('net', n => { $('#net').textContent = tr('پینگ {0}', fa(Math.round(n.ping))) + (n.loss > .5 ? tr('، {0} صدا گم می‌شه', pct(n.loss.toFixed(0))) : ''); });
   new ResizeObserver(() => drawTiles(false)).observe($('#tiles')); addEventListener('resize', () => wake(400)); wake(); if (!prefs.guided || !known) guide(); addEventListener('contextmenu', e => e.preventDefault());
-  drawServers(); lookForUpdate(); setInterval(lookForUpdate, 6 * 36e5);
+  call('show_game', { on: prefs.game }); drawServers(); lookForUpdate(); setInterval(lookForUpdate, 6 * 36e5);
 })();
