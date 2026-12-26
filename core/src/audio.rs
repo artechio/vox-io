@@ -419,7 +419,7 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
         let undo = !clean.back.is_empty(); let mut all = [0f32; FRAME];
         if undo { clean.own.tick(); }
         let gone = m.handler.fill_buffer_with_proc(out, |id, x| {
-            if undo && x.len() == FRAME * 2 { for (a, c) in all.iter_mut().zip(x.chunks_exact(2)) { *a += (c[0] + c[1]) * 0.5; } if let Some(b) = clean.back.get_mut(id) { b.run(&clean.own, x); } }
+            if undo && x.len() == FRAME * 2 { if let Some(b) = clean.back.get_mut(id) { b.run(&clean.own, x); } for (a, c) in all.iter_mut().zip(x.chunks_exact(2)) { *a += (c[0] + c[1]) * 0.5; } }
             clean.run(id, x);
             let l = (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt();
             let e = levels.entry(*id).or_insert(0.0);
