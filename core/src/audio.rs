@@ -115,7 +115,7 @@ impl Clean {
     /// Bots play what nobody here said, but the word of the user counts.
     fn undoes(&self, id: &ClientId) -> bool { self.undo_pick.get(id).copied().unwrap_or(self.undo && !self.music.contains(id)) }
     /// People from whom an echo comes, and whether it was heard just now.
-    pub fn echoes(&self) -> Vec<(ClientId, bool)> { let mut v: Vec<_> = self.back.iter().filter(|(_, b)| b.0.found()).map(|(k, b)| (*k, b.0.fresh(&self.own))).collect(); v.sort_by_key(|k| k.0.0); v }
+    pub fn echoes(&self) -> Vec<(ClientId, bool)> { let mut v: Vec<_> = self.back.iter().filter(|(_, b)| b.1 < 6000 && b.0.found()).map(|(k, b)| (*k, b.0.fresh(&self.own))).collect(); v.sort_by_key(|k| k.0.0); v }
     pub fn clear(&mut self) { *self = Self { on: self.on, no_music: self.no_music, no_fx: self.no_fx, undo: self.undo, ..Default::default() }; }
     /// 10 ms of 48 kHz stereo, in place.
     fn run(&mut self, id: &ClientId, x: &mut [f32]) {
@@ -671,7 +671,8 @@ mod tests {
         let far: Vec<f32> = (0..near.len()).map(|i| r.n() * 0.2 * (i as f32 / 11000.0).sin().abs()).collect();
         let mut c = Cleaner::new(&cfg("off", true)); let _ = run(&mut c, &far, &near); assert!(!c.echo());
         c.told(); let _ = run(&mut c, &far[..96000], &near[..96000]); assert!(c.echo());
-        for _ in 0..4 { let _ = run(&mut c, &far, &near); } assert!(!c.echo()); c.told(); assert!(!c.watch.near(&[0.0; FRAME]), "only once");
+        for _ in 0..4 { let _ = run(&mut c, &far, &near); } assert!(!c.echo()); c.told(); assert!(c.watch.near(&[0.0; FRAME]));
+        for _ in 0..9 { c.watch.headphones(); c.told(); } assert!(!c.watch.near(&[0.0; FRAME]), "not without end");
     }
     #[test]
     fn only_what_nobody_cleaned_is_cleaned() {

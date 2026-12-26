@@ -32,7 +32,8 @@ pub fn even(x: &mut [f32]) {
     for v in x.iter_mut() { if !v.is_finite() { *v = 0.0; } }
     let h = hear(x); if h.is_empty() || loud(&h) < 1e-5 { return; }
     // What screams is taken down first and only then the rest is measured, or one scream would make all else silent.
-    let mut mid: Vec<f32> = h.iter().copied().filter(|v| *v > 1e-3).collect(); mid.sort_by(f32::total_cmp);
+    // The faint tail after a sound is not the usual loudness, or its hiss would be raised to it.
+    let faint = (loud(&h) * 0.02).max(1e-3); let mut mid: Vec<f32> = h.iter().copied().filter(|v| *v > faint).collect(); mid.sort_by(f32::total_cmp);
     let usual = mid.get(mid.len() * 3 / 5).copied().unwrap_or(1.0).max(1e-3);
     let tame: Vec<f32> = h.iter().map(|v| v.min(usual * 2.0)).collect();
     let g = (LOUD / loud(&tame)).min(RAISE);
@@ -64,6 +65,10 @@ mod tests {
             let h = after(tone(600.0, 4.0 + long, |t| if t < 4.0 { 0.03 } else { 1.0 }));
             let (talk, scream) = (h[200], top(&h)); assert!(scream < LOUD * JUMP * 1.05 && talk > LOUD * 0.35, "{long}: {talk} {scream}");
         }
+    }
+    #[test]
+    fn the_hiss_after_a_sound_stays_low() {
+        let x = tone(500.0, 5.0, |t| if t < 0.6 { 0.4 } else { 0.003 }); let (a, b) = (hear(&x), after(x)); assert!(b[300] < a[300] * 2.0, "{} {}", a[300], b[300]);
     }
     #[test]
     fn our_own_clips_are_about_as_loud() {

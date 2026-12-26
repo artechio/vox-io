@@ -301,3 +301,4 @@ fieldset>h3{font-weight:600;font-size:16px}
 :root .tile.big .av.pic.pic.pic{--d:clamp(60px,calc(var(--s)*.36),96px);display:grid;width:var(--d);height:var(--d);top:22px;translate:none;inset-inline:auto 24px;margin:0}
 :root .tile.big:has(.pic) :is(b,.st){margin-right:calc(clamp(60px,calc(var(--s)*.36),96px) + 14px)}:root[dir=rtl] .tile.big:has(.pic) :is(b,.st){margin:0 0 0 calc(clamp(60px,calc(var(--s)*.36),96px) + 14px)}:root .tile.big:has(.pic) b{font-size:clamp(26px,3.4vw,46px)}
 .facerow{display:flex;align-items:center;gap:16px}.facerow .av{--s:72px}.facerow .acts{margin:0}
+@media(max-height:640px){#kinds,#shelf{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}:is(#kinds,#shelf) button{flex:none}}

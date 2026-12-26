@@ -114,7 +114,7 @@ fn fx_playing(a: State<App>) -> Vec<String> { a.eng.fx_playing() }
 #[tauri::command(async)]
 fn sound_find(q: String, page: u32) -> Result<Vec<find::Found>, String> { find::search(&q, page.max(1)).map_err(|e| { tracing::warn!("sound search: {e}"); e.to_string() }) }
 #[tauri::command(async)]
-fn sound_try(a: State<App>, url: String) -> Result<bool, String> { let p = find::fetch(&url, &a.dir.join("sounds")).map_err(|e| { tracing::warn!("sound: {e}"); e.to_string() })?; a.eng.try_clip(&url, &p) }
+fn sound_try(a: State<App>, url: String) -> Result<bool, String> { let no = a.eng.try_no(); let p = find::fetch(&url, &a.dir.join("sounds")).map_err(|e| { tracing::warn!("sound: {e}"); e.to_string() })?; a.eng.try_clip(no, &url, &p) }
 #[tauri::command(async)]
 fn sound_keep(a: State<App>, url: String) -> Result<String, String> { find::fetch(&url, &a.dir.join("sounds")).map(|p| p.to_string_lossy().into_owned()).map_err(|e| { tracing::warn!("sound: {e}"); e.to_string() }) }
 #[tauri::command(async)]
@@ -319,6 +319,8 @@ fn main() {
             }
             fs::create_dir_all(&dir)?;
             let _ = fs::remove_file(dir.join("update.exe")); // left by the update that just ran
+            // Only with settings that can be read: broken ones must not cost the user the sounds.
+            if let Some(v) = fs::read_to_string(dir.join("prefs.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) { if let Some(l) = v["pads"].as_array() { find::sweep(&dir.join("sounds"), &l.iter().filter_map(|p| p["path"].as_str()).collect::<Vec<_>>()); } }
             // Warnings of this run only; it never holds passwords or chat.
             if let Ok(f) = fs::File::create(dir.join("log.txt")) {
                 let _ = tracing_subscriber::fmt().with_ansi(false).with_max_level(tracing::Level::WARN).with_writer(Mutex::new(report::Short::new(f))).try_init();

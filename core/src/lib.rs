@@ -36,6 +36,7 @@ pub struct Engine {
     last: Mutex<ConnectReq>,
     here: Arc<Mutex<Option<(u64, String)>>>,
     clips: Mutex<HashMap<String, Arc<Vec<f32>>>>,
+    tries: std::sync::atomic::AtomicU32,
 }
 
 fn on_thread<F: std::future::Future<Output = ()>>(name: &str, f: impl FnOnce() -> F + Send + 'static) {
@@ -69,7 +70,7 @@ impl Engine {
                 }
             });
         }
-        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Mutex::new(None), last: Default::default(), here: Default::default(), clips: Default::default() })
+        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Mutex::new(None), last: Default::default(), here: Default::default(), clips: Default::default(), tries: Default::default() })
     }
 
     pub fn set_cfg(&self, c: AudioCfg) {
@@ -135,12 +136,15 @@ impl Engine {
         self.sh.replay.store(y.len() as u32 / 480 + 100, Relaxed); // it must not hear itself and act on it
         let mut m = self.sh.mix.lock().unwrap(); m.fx.retain(|f| f.id != "~v"); m.fx.push(Fx { id: "~v".into(), data: Arc::new(d), local: 0, mic: n, vol: 1.0 }); true
     }
+    pub fn try_no(&self) -> u32 { self.tries.fetch_add(1, Relaxed) + 1 }
     /// A clip that is not on the board yet, for your ears only; the same one again stops it.
-    pub fn try_clip(&self, id: &str, path: &std::path::Path) -> Result<bool, String> {
+    /// `no` is from `try_no`, taken before the clip was fetched: a slow one must not cut off what was pressed later.
+    pub fn try_clip(&self, no: u32, id: &str, path: &std::path::Path) -> Result<bool, String> {
+        if self.tries.load(Relaxed) != no { return Ok(false); }
         let id = format!("~t{id}"); let was = { let mut m = self.sh.mix.lock().unwrap(); let was = m.fx.iter().any(|f| f.id == id); m.fx.retain(|f| !f.id.starts_with("~t")); was };
         if was { return Ok(false); }
         let d = find::clip(path).map_err(|e| e.to_string())?; let n = d.len();
-        let mut m = self.sh.mix.lock().unwrap(); m.fx.retain(|f| !f.id.starts_with("~t")); m.fx.push(Fx { id, data: Arc::new(d), local: 0, mic: n, vol: 0.6 }); Ok(true)
+        let mut m = self.sh.mix.lock().unwrap(); if self.tries.load(Relaxed) != no { return Ok(false); } m.fx.retain(|f| !f.id.starts_with("~t")); m.fx.push(Fx { id, data: Arc::new(d), local: 0, mic: n, vol: 0.6 }); Ok(true)
     }
     /// A sound for something that happened. Only you hear it, also with the others switched off.
     pub fn notify(&self, name: &str, vol: f32) {
@@ -164,6 +168,7 @@ impl Engine {
             None => {
                 let d = Arc::new(match path.strip_prefix("builtin:") {
                     Some(n) => { let mut x = sounds::builtin(n).ok_or("missing")?; even::calm(&mut x); x }
+                    None if find::ours(path) => find::clip(path.as_ref()).map_err(|e| e.to_string())?,
                     None => { let mut x = decode::load_clip(path, 60).map_err(|e| e.to_string())?; even::even(&mut x); x }
                 });
                 self.clips.lock().unwrap().insert(path.into(), d.clone());

@@ -32,7 +32,8 @@ pub struct Source {
 pub fn is_url(s: &str) -> bool { s.starts_with("http://") || s.starts_with("https://") }
 
 impl Source {
-    pub fn open(loc: &str) -> Result<Self> {
+    pub fn open(loc: &str) -> Result<Self> { Self::probe(loc, symphonia::default::get_probe()) }
+    fn probe(loc: &str, probe: &symphonia::core::probe::Probe) -> Result<Self> {
         let mut hint = Hint::new();
         let src: Box<dyn MediaSource> = if is_url(loc) {
             let agent = ureq::AgentBuilder::new().timeout_connect(std::time::Duration::from_secs(8)).timeout_read(std::time::Duration::from_secs(15)).build();
@@ -50,7 +51,7 @@ impl Source {
             Box::new(std::fs::File::open(loc)?)
         };
         let mss = MediaSourceStream::new(src, Default::default());
-        let fmt = symphonia::default::get_probe().format(&hint, mss, &Default::default(), &MetadataOptions::default())?.format;
+        let fmt = probe.format(&hint, mss, &Default::default(), &MetadataOptions::default())?.format;
         let t = fmt.tracks().iter().find(|t| t.codec_params.codec != CODEC_TYPE_NULL && t.codec_params.sample_rate.is_some())
             .ok_or_else(|| anyhow!("not-audio"))?;
         let duration = match (t.codec_params.n_frames, t.codec_params.sample_rate) {
@@ -81,8 +82,13 @@ impl Source {
 }
 
 /// Whole clip for the soundboard, at most `max_s` seconds.
-pub fn load_clip(path: &str, max_s: usize) -> Result<Vec<f32>> {
-    let mut s = Source::open(path)?;
+pub fn load_clip(path: &str, max_s: usize) -> Result<Vec<f32>> { whole(Source::open(path)?, max_s) }
+/// The same for a file of a stranger: nothing but MP3 is even looked at. Broken files of the other kinds can bring the whole app down.
+pub fn load_mp3(path: &str, max_s: usize) -> Result<Vec<f32>> {
+    let mut p = symphonia::core::probe::Probe::default(); p.register_all::<symphonia::default::formats::MpaReader>();
+    whole(Source::probe(path, &p)?, max_s)
+}
+fn whole(mut s: Source, max_s: usize) -> Result<Vec<f32>> {
     let mut out = Vec::new();
     while out.len() < max_s * 96000 && s.next(&mut out) {}
     out.truncate(max_s * 96000);

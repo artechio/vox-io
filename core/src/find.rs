@@ -78,7 +78,13 @@ pub fn fetch(url: &str, dir: &Path) -> Result<PathBuf> {
     if r.is_err() { let _ = std::fs::remove_file(&tmp); } r?; Ok(to)
 }
 /// A clip as it is played: not too long, not too loud.
-pub fn clip(p: &Path) -> Result<Vec<f32>> { let mut x = decode::load_clip(&p.to_string_lossy(), SECS)?; even::even(&mut x); Ok(x) }
+pub fn clip(p: &Path) -> Result<Vec<f32>> { let mut x = decode::load_mp3(&p.to_string_lossy(), SECS)?; even::even(&mut x); Ok(x) }
+/// Was this file put here by `fetch`? Then it is a stranger's, and is played as it was when the user tried it.
+pub fn ours(path: &str) -> bool { let p = Path::new(path); p.parent().and_then(|d| d.file_name()).is_some_and(|d| d == "sounds") && p.extension().is_some_and(|e| e == "mp3") && p.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.len() == 24 && s.bytes().all(|b| b.is_ascii_hexdigit())) }
+/// What was only listened to does not stay for ever: at the start everything goes that no pad plays.
+pub fn sweep(dir: &Path, keep: &[&str]) {
+    for f in std::fs::read_dir(dir).into_iter().flatten().flatten() { let p = f.path(); if (ours(&p.to_string_lossy()) || p.extension().is_some_and(|e| e == "tmp")) && !keep.iter().any(|k| Path::new(k).file_name() == p.file_name()) { let _ = std::fs::remove_file(p); } }
+}
 /// Only files that were put here by `fetch`.
 pub fn drop(path: &str, dir: &Path) { let p = Path::new(path); if p.parent() == Some(dir) && p.extension().is_some_and(|e| e == "mp3") { let _ = std::fs::remove_file(p); } }
 
@@ -102,6 +108,20 @@ mod tests {
         assert_eq!(address("", 1), format!("{SITE}/en/index/us/?page=1"));
         assert_eq!(address("https://www.myinstants.com/en/instant/bruh-1/?a=b", 1), format!("{SITE}/en/instant/bruh-1/"));
         assert!(address("https://x.example/myinstants.com/instant/../../a", 1).starts_with(&format!("{SITE}/en/search/")));
+    }
+    #[test]
+    fn strangers_bring_only_mp3() {
+        // A WAV without a sample rate panics in the decoder, also behind an ID3 tag.
+        let d = std::env::temp_dir().join(format!("voxio-mp3-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap(); let p = d.join("a.mp3");
+        let mut w = b"RIFF\x64\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\0\0\0\0\0\0\0\0\x02\0\x10\0data\x40\0\0\0".to_vec(); w.extend([1; 64]);
+        for x in [w.clone(), [&b"ID3\x03\0\0\0\0\0\0"[..], &w].concat(), b"hello".to_vec()] { std::fs::write(&p, x).unwrap(); assert!(clip(&p).is_err()); }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn only_listened_to_goes_at_the_start() {
+        let d = std::env::temp_dir().join(format!("voxio-sweep-{}/sounds", std::process::id())); std::fs::create_dir_all(&d).unwrap(); let (a, b) = ("a1".repeat(12) + ".mp3", "b2".repeat(12) + ".mp3");
+        for f in [&a[..], &b, "x.tmp", "mine.mp3"] { std::fs::write(d.join(f), "x").unwrap(); }
+        sweep(&d, &[&d.join(&a).to_string_lossy()]); assert_eq!([&a[..], &b, "x.tmp", "mine.mp3"].map(|f| d.join(f).exists()), [true, false, false, true]); std::fs::remove_dir_all(d.parent().unwrap()).unwrap();
     }
     #[test]
     fn only_files_from_here_are_removed() {
