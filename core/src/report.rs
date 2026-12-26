@@ -24,6 +24,8 @@ impl<W: Write> Write for Short<W> {
     fn flush(&mut self) -> io::Result<()> { self.to.flush() }
 }
 
+const HARDWARE: &[&str] = &["microphone", "mic", "array", "speakers", "speaker", "headset", "headphones", "headphone", "earphone", "realtek", "usb", "audio", "high", "definition", "device", "hands-free", "stereo", "bluetooth", "intel", "smart", "sound", "technology", "digital", "microphones", "nvidia", "amd", "hdmi", "hyperx", "logitech", "razer", "steelseries", "corsair", "jbl", "sony", "airpods", "buds", "virtual", "cable", "line", "output", "input", "webcam", "camera", "r"];
+
 /// Takes out addresses, Windows user names and whatever is listed in `secrets`.
 pub fn clean(log: &str, secrets: &[String]) -> String {
     let mut s = log.to_string();
@@ -49,12 +51,11 @@ pub fn clean(log: &str, secrets: &[String]) -> String {
         rest = &rest[rest.find(|c| c == '\\' || c == '"' || c == '\n').unwrap_or(rest.len())..];
     }
     r += rest;
-    // Phones and earphones are often called after their owner: "Sara's AirPods".
+    // Earphones are often called after their owner ("Sara's AirPods", "AirPods von Sara"). Only words that name hardware stay.
     r.split_inclusive('\n').map(|l| {
-        if !(l.contains(" mic: ") || l.contains(" speaker: ")) { return l.to_string(); }
-        let Some(e) = l.find("'s ").or_else(|| l.find("’s ")) else { return l.to_string() };
-        let b = l[..e].rfind(['(', ':']).map_or(0, |i| i + 1);
-        format!("{} [user]{}", l[..b].trim_end(), &l[e..])
+        let Some((a, b)) = [" mic: ", " speaker: "].iter().find_map(|k| l.find(k).map(|i| i + k.len())).and_then(|a| Some((a, a + l[a..].rfind(" at ")?))) else { return l.to_string() };
+        let name: Vec<&str> = l[a..b].split_whitespace().map(|w| { let t = w.trim_matches(|c: char| !c.is_alphanumeric()); if t.chars().all(|c| c.is_ascii_digit()) || HARDWARE.contains(&t.to_lowercase().as_str()) { t } else { "…" } }).filter(|t| !t.is_empty()).collect();
+        format!("{}{}{}", &l[..a], name.join(" "), &l[b..])
     }).collect()
 }
 
@@ -72,8 +73,11 @@ mod tests {
     fn nothing_private_leaves() {
         let s = clean("2026-12-26T02:14:19.289530Z WARN Vox I/O 0.10.0 to voice.example.org:9987 (203.0.113.7:9987, 203.0.113.9) [2001:db8::1]:9987 file \"C:\\Users\\Some One\\AppData\\x\" by Nick", &["voice.example.org".into(), "Nick".into()]);
         for x in ["example", "203.", "2001:", "Some One", "Nick"] { assert!(!s.contains(x), "{x} in {s}"); }
-        let d = clean("t WARN mic: Headset (Some One's AirPods) at 16000 Hz, 1 channels, f32\n", &[]);
-        assert!(!d.contains("One") && d.contains("16000 Hz"), "{d}");
+        for n in ["Headset (Sara One's AirPods)", "AirPods von Sara", "Sara Buds", "Headphones (James' AirPods)"] {
+            let d = clean(&format!("t WARN mic: {n} at 16000 Hz, 1 channels, f32\n"), &[]);
+            assert!(!d.contains("Sara") && !d.contains("James") && !d.contains("One") && d.ends_with(" at 16000 Hz, 1 channels, f32\n"), "{d}");
+        }
+        assert!(clean("t WARN mic: Microphone Array (Realtek High Definition Audio) at 48000 Hz, 2 channels, f32", &[]).contains("mic: Microphone Array Realtek High Definition Audio at 48000"));
         assert!(s.contains("02:14:19.289530Z") && s.contains("0.10.0") && s.contains("\\AppData\\x"), "{s}");
     }
 }

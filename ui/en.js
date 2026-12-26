@@ -204,7 +204,7 @@ const EN = {
  "نیست": "Away",
  "نیستم": "I'm away",
  "نیستی": "You're away",
- "هرکی حرف بزنه کارتش روشن می‌شه و خونه‌ی بزرگ مال اونه. روی کارتش بزن تا صداش رو کم و زیاد کنی یا بهش پیام بدی.": "Whoever talks lights up and gets the big cell. Click a card to change their volume or message them.",
+ "هرکی حرف بزنه کارتش روشن می‌شه و خونه‌ی بزرگ مال اونه. روی کارتش بزنی بهش پیام می‌دی؛ راست‌کلیک برای بلندی صدا و بقیه.": "Whoever talks lights up and gets the big cell. Click a card to message them; right-click for volume and more.",
  "همه ساکت": "everyone quiet",
  "همیشه": "Always",
  "همین صفحه‌ی اول؛ سرورهای قبلیت می‌مونن": "The start page. Your servers stay there",

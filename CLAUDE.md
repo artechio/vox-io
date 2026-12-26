@@ -16,7 +16,7 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - The in-app downloads of the chat block .exe files, so hand over an installer as a zip.
 
 ## Checks (local)
-- `cargo test -p voxio-core --lib` (32 tests)
+- `cargo test -p voxio-core --lib` (36 tests)
 - `python3 test/shots.py` runs the interface flows, `python3 test/shots.py themes` takes all themes in both languages. Needs Playwright; writes to /tmp/shots.
 - `python3 test/features.py` checks single features (chat, server rail, channel passwords, moderation, settings).
 - `echo_eval` in `core/examples` shows what echo removal does to real speech; compare with PESQ. Others there: gate_eval, cmd_eval, worker_eval, spk_eval need sample recordings; parse feeds odd server messages to the library.

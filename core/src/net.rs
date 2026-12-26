@@ -203,11 +203,11 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 None => break,
                 Some(Err(e)) => { let (code, detail) = err_code(&e); bye = Some(json!({ "state": "off", "code": code, "detail": detail })); break; }
                 Some(Ok(StreamItem::Audio(p))) => {
-                    let from = match p.data().data() { AudioData::S2C { from, .. } | AudioData::S2CWhisper { from, .. } => ClientId(*from), _ => continue };
+                    let (from, empty) = match p.data().data() { AudioData::S2C { from, data, .. } | AudioData::S2CWhisper { from, data, .. } => (ClientId(*from), data.len() <= 1), _ => continue };
                     if voice.got == 0 { tracing::warn!("first voice packet received"); }
                     voice.got += 1;
                     let music = p.data().data().codec() == CodecType::OpusMusic;
-                    let r = { let mut m = sh.mix.lock().unwrap(); if music { m.clean.music.insert(from); } else { m.clean.music.remove(&from); } m.handler.handle_packet(from, p) };
+                    let r = { let mut m = sh.mix.lock().unwrap(); m.clean.packet(from, music, empty); m.handler.handle_packet(from, p) };
                     // Late or doubled packets are normal on a network; the rest would mean silence.
                     if let Err(e) = r { voice.bad += 1; if matches!(e, AudioError::UnsupportedCodec(_) | AudioError::CreateDecoder(_) | AudioError::GetPacketSample(_)) { voice.fail(e.to_string()); } }
                 }
@@ -247,7 +247,8 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 Some(Ok(StreamItem::DisconnectedTemporarily(_))) => {
                     up = false;
                     *sh.sink.lock().unwrap() = None;
-                    sh.mix.lock().unwrap().handler.reset();
+                    // Everybody may come back under another number.
+                    { let mut m = sh.mix.lock().unwrap(); m.handler.reset(); m.volumes.clear(); m.levels.clear(); m.clean.clear(); }
                     emit("status", json!({ "state": "reconnecting" }));
                 }
                 Some(Ok(StreamItem::MessageEvent(InMessage::ClientConnectionInfo(m)))) => for i in m.iter() {
@@ -276,7 +277,11 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
             _ = tick.tick() => {
                 voice.peak = voice.peak.max(f32::from_bits(sh.mic_db.load(Relaxed)));
                 if dirty && up { voice.room(&con);
-                    if let Ok(s) = con.get_state() { sh.mix.lock().unwrap().clean.vox = s.clients.values().filter(|c| is_vox(c)).map(|c| c.id).collect(); }
+                    if let Ok(s) = con.get_state() {
+                        let hifi = |c: &data::Client| s.channels.get(&c.channel).is_some_and(|h| h.codec == tsclientlib::Codec::OpusMusic) && c.metadata != "vox-io-bot";
+                        let (vox, plain) = (s.clients.values().filter(|c| is_vox(c)).map(|c| c.id).collect(), s.clients.values().filter(|c| hifi(c)).map(|c| c.id).collect());
+                        let c = &mut sh.mix.lock().unwrap().clean; (c.vox, c.plain) = (vox, plain);
+                    }
                     if let Some(s) = snapshot(&con) {
                     let own = s["me"].as_u64();
                     if let Some(c) = s["clients"].as_array().and_then(|a| a.iter().find(|c| c["id"].as_u64() == own)) {

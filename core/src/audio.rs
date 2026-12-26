@@ -80,13 +80,23 @@ pub struct Clean {
     pub pick: HashMap<ClientId, bool>,
     pub vox: HashSet<ClientId>,
     pub music: HashSet<ClientId>,
+    /// When music last came from somebody. What is still waiting to be played keeps its mark for a moment.
+    heard: HashMap<ClientId, Instant>,
+    /// People in a channel set to music quality: other clients send plain speech as music there.
+    pub plain: HashSet<ClientId>,
     den: HashMap<ClientId, Box<DenoiseState<'static>>>,
 }
 impl Clean {
     pub fn wants(&self, id: &ClientId) -> bool { !self.music.contains(id) && self.pick.get(id).copied().unwrap_or(self.on && !self.vox.contains(id)) }
     /// Vox I/O marks its voice as music while a soundboard plays into it. Anybody else who sends music is a bot.
     fn hushed(&self, id: &ClientId) -> bool { self.music.contains(id) && if self.vox.contains(id) { self.no_fx || self.board_off.contains(id) } else { self.no_music } }
-    pub fn forget(&mut self, id: &ClientId) { self.board_off.remove(id); self.pick.remove(id); self.vox.remove(id); self.music.remove(id); self.den.remove(id); }
+    /// Every packet that comes in, before it is queued.
+    pub fn packet(&mut self, id: ClientId, music: bool, empty: bool) {
+        if empty { return; }
+        if music && (self.vox.contains(&id) || !self.plain.contains(&id)) { self.music.insert(id); self.heard.insert(id, Instant::now()); }
+        else if !music && self.heard.get(&id).is_none_or(|t| t.elapsed() > Duration::from_millis(200)) || music { self.music.remove(&id); self.heard.remove(&id); }
+    }
+    pub fn forget(&mut self, id: &ClientId) { self.heard.remove(id); self.plain.remove(id); self.board_off.remove(id); self.pick.remove(id); self.vox.remove(id); self.music.remove(id); self.den.remove(id); }
     pub fn clear(&mut self) { *self = Self { on: self.on, no_music: self.no_music, no_fx: self.no_fx, ..Default::default() }; }
     /// 10 ms of 48 kHz stereo, in place.
     fn run(&mut self, id: &ClientId, x: &mut [f32]) {
@@ -395,7 +405,7 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
             let e = levels.entry(*id).or_insert(0.0);
             *e = e.max(l);
         });
-        for id in gone { levels.remove(&id); clean.den.remove(&id); }
+        for id in gone { levels.remove(&id); clean.den.remove(&id); clean.music.remove(&id); clean.heard.remove(&id); }
         if deaf { out.fill(0.0); }
         for v in out.iter_mut() { *v *= gain; }
         for s in m.fx.iter_mut() {
@@ -692,6 +702,15 @@ mod tests {
         assert_eq!(noisy(&mut Clean { on: true, music: [ClientId(1)].into(), ..Default::default() }), raw);
         assert_eq!(noisy(&mut Clean { on: true, vox: [ClientId(1)].into(), ..Default::default() }), raw);
         assert!(noisy(&mut Clean { pick: [(ClientId(1), true)].into(), vox: [ClientId(1)].into(), ..Default::default() }) < raw * 0.1);
+    }
+    #[test]
+    fn speech_in_a_music_channel_is_not_a_bot() {
+        let (a, vox) = (ClientId(1), ClientId(2)); let mut c = Clean { no_music: true, no_fx: true, plain: [a, vox].into(), vox: [vox].into(), ..Default::default() };
+        c.packet(a, true, false); c.packet(vox, true, false); assert!(!c.hushed(&a) && c.hushed(&vox));
+        // The end of a clip is still on its way to the ear when speech comes in.
+        c.packet(vox, false, true); c.packet(vox, false, false); assert!(c.hushed(&vox));
+        std::thread::sleep(Duration::from_millis(220)); c.packet(vox, false, false); assert!(!c.hushed(&vox));
+        c.plain.clear(); c.packet(a, true, false); assert!(c.hushed(&a));
     }
     #[test]
     fn music_and_soundboards_can_be_hushed() {

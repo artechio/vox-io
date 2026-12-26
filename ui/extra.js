@@ -4,7 +4,7 @@
 /* ---------- notifications ---------- */
 /** id, name, whether it is important enough to be heard with the sound of others off. */
 const NOTES = [['on', 'وصل شدن'], ['off', 'قطع شدن', 1], ['join', 'کسی اومد توی کانالت'], ['leave', 'کسی از کانالت رفت'], ['pm', 'پیام خصوصی', 1], ['poke', 'سیخونک', 1], ['chat', 'پیام کانال'], ['mute', 'باز و بسته شدن میکروفون']];
-const winNote = (title, text, chat) => call('toast', { title: title.replace(/[\u2066-\u2069]/g, ''), text, chat });
+const winNote = (title, text, chat) => call('toast', { title: title.replace(/[\u2066-\u2069]/g, ''), text, chat: chat == null ? null : { k: chat, uid: peers.get(chat)?.uid, at: current?.address } });
 function voices() { const all = window.speechSynthesis?.getVoices() || [], own = all.filter(v => v.lang.toLowerCase().startsWith(lang)); return own.length ? own : all.filter(v => v.lang.startsWith('en')); }
 function ring(id, text, body = '', chat = null) {
   const n = prefs.notify, key = id === 'unmute' ? 'mute' : id;
@@ -75,9 +75,10 @@ function moderate(c, at) {
   place(p, at);
 }
 /** Somebody else into another channel, by menu or by dragging the name. The server decides whether you may. */
-async function carry(id, ch) {
+async function carry(id, ch, again) {
   const c = peers.get(id); if (!c || c.channel === ch.id) return; if (id === state.me) return enter(ch);
-  let password = ch.locked && current?.rooms?.[ch.id] || ''; if (ch.locked && !password) { password = await ask(tr('رمز {0}', ch.name), { type: 'password', ok: tr('ببرش') }); if (password == null) return; }
+  let password = ch.locked && !again && current?.rooms?.[ch.id] || ''; trying = password ? { c: ch, carry: id } : null;
+  if (ch.locked && !password) { password = await ask(again ? tr('رمز {0} عوض شده', ch.name) : tr('رمز {0}', ch.name), { type: 'password', ok: tr('ببرش') }); if (password == null) return; }
   net({ op: 'move', id, channel: Number(ch.id), password });
 }
 let dragged = null;

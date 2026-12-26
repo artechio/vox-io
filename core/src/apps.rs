@@ -10,7 +10,7 @@ mod imp {
     use super::FRAME;
     use std::{collections::VecDeque, error::Error};
     use wasapi::*;
-    use windows_sys::Win32::{Foundation::{CloseHandle, INVALID_HANDLE_VALUE, WAIT_TIMEOUT}, System::{Diagnostics::ToolHelp::*, Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE}}};
+    use windows_sys::Win32::{Foundation::{CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT}, System::{Diagnostics::ToolHelp::*, Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE}}};
     type Res<T> = Result<T, Box<dyn Error>>;
 
     /// Browsers and the like play through a helper process that may be replaced at any time.
@@ -27,9 +27,13 @@ mod imp {
         }
         super::climb(pid, |p| all.get(&p).copied())
     }
-    fn gone(pid: u32) -> bool {
-        unsafe { let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid); if h.is_null() { return false; } let r = WaitForSingleObject(h, 0); CloseHandle(h); r != WAIT_TIMEOUT }
+    /// Held from the start: once a program has ended, Windows no longer knows its number.
+    struct Alive(HANDLE);
+    impl Alive {
+        fn new(pid: u32) -> Res<Self> { unsafe { let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid); if h.is_null() && GetLastError() == ERROR_INVALID_PARAMETER { return Err("the program is closed".into()); } Ok(Self(h)) } }
+        fn gone(&self) -> bool { !self.0.is_null() && unsafe { WaitForSingleObject(self.0, 0) != WAIT_TIMEOUT } }
     }
+    impl Drop for Alive { fn drop(&mut self) { if !self.0.is_null() { unsafe { CloseHandle(self.0); } } } }
 
     /// Programs that have a sound channel open, and whether they play right now.
     pub fn sessions() -> Vec<(u32, bool)> {
@@ -56,6 +60,7 @@ mod imp {
     /// Hands over 20 ms at a time until `give` says no.
     pub fn capture(pid: u32, mut give: impl FnMut(Option<Vec<f32>>) -> bool) -> Res<()> {
         let _ = initialize_mta();
+        let (it, mut seen) = (Alive::new(pid)?, std::time::Instant::now());
         let fmt = WaveFormat::new(32, 32, SampleType::Float, 48000, 2, None);
         let mut c = AudioClient::new_application_loopback_client(pid, true)?;
         c.initialize_client(&fmt, Direction::Capture, StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 0 }, None)?;
@@ -69,7 +74,8 @@ mod imp {
                 if !give(Some(b.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())) { let _ = c.stop_stream(); return Ok(()); }
             }
             // A silent program sends nothing; that is no reason to stop.
-            if ev.wait_for_event(500).is_err() && (!give(None) || gone(pid)) { let _ = c.stop_stream(); return Ok(()); }
+            if ev.wait_for_event(500).is_err() && !give(None) { let _ = c.stop_stream(); return Ok(()); }
+            if seen.elapsed().as_millis() > 500 { seen = std::time::Instant::now(); if it.gone() { let _ = c.stop_stream(); return Err("the program is closed".into()); } }
         }
     }
 }

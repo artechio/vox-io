@@ -172,8 +172,9 @@ fn update_install(a: State<App>, app: tauri::AppHandle) -> Result<(), String> {
         Ok(())
     };
     run().map_err(|e| { tracing::warn!("update: {e}"); e })?;
+    let _ = app.emit("leaving", ());
     a.eng.disconnect();
-    std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(700)); app.exit(0); });
+    std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(700)); toast::clear(); app.exit(0); });
     Ok(())
 }
 
@@ -270,6 +271,7 @@ fn main() {
                 tracing::warn!("Vox I/O {} started", env!("CARGO_PKG_VERSION"));
             }
             toast::setup(&dir);
+            std::thread::spawn(toast::clear);
             let cfg = fs::read_to_string(dir.join("prefs.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok())
                 .and_then(|v| serde_json::from_value(v["audio"].clone()).ok()).unwrap_or_default();
             let h = app.handle().clone();
@@ -285,13 +287,14 @@ fn main() {
             app.manage(app_);
             Ok(())
         })
-        .on_window_event(|w, e| if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+        .on_window_event(|w, e| if let tauri::WindowEvent::Focused(true) = e { std::thread::spawn(toast::clear); } else if let tauri::WindowEvent::CloseRequested { api, .. } = e {
             // Say goodbye properly, otherwise a ghost of us stays on the server for a while.
             api.prevent_close();
             let _ = w.hide();
             let h = w.app_handle().clone();
+            let _ = h.emit("leaving", ()); // on purpose, so no notification about it
             h.state::<App>().eng.disconnect();
-            std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(700)); h.exit(0); });
+            std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(700)); toast::clear(); h.exit(0); });
         })
         .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, set_audio, protect, connect, disconnect, net, mutes, monitor, fx, fx_stop, fx_playing,
             bot_start, bot_stop, bot, pick, set_keys, open_link, win,

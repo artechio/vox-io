@@ -16,6 +16,11 @@ mod imp {
             let _ = unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, KEY, name, REG_SZ.0, Some(v.as_ptr() as _), v.len() as u32 * 2) };
         }
     }
+    /// Read or gone: nothing private stays in the notification centre.
+    pub fn clear() {
+        let _ = ToastNotificationManager::History().and_then(|h| h.ClearWithId(&unsafe { ID.to_hstring() }));
+        let old = std::mem::take(&mut *SHOWN.lock().unwrap()); drop(old);
+    }
     pub fn show(title: &str, text: &str, click: impl Fn() + Send + 'static) -> windows::core::Result<()> {
         let x = XmlDocument::new()?;
         x.LoadXml(&HSTRING::from(super::xml(title, text)))?;
@@ -29,13 +34,14 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     pub fn setup(_: &std::path::Path) {}
+    pub fn clear() {}
     pub fn show(_: &str, _: &str, _: impl Fn() + Send + 'static) -> Result<(), String> { Err("Windows only".into()) }
 }
-pub use imp::{setup, show};
+pub use imp::{clear, setup, show};
 /// What others wrote ends up in here: no markup, no control characters, not endless.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn xml(title: &str, text: &str) -> String {
-    let e = |s: &str, n: usize| s.chars().filter(|c| !c.is_control() && !matches!(c, '\u{fffe}' | '\u{ffff}')).take(n).map(|c| match c { '&' => "&amp;".into(), '<' => "&lt;".into(), '>' => "&gt;".into(), c => c.to_string() }).collect::<String>();
+    let e = |s: &str, n: usize| s.chars().map(|c| if c.is_whitespace() { ' ' } else { c }).filter(|c| !c.is_control() && !matches!(c, '\u{fffe}' | '\u{ffff}')).take(n).map(|c| match c { '&' => "&amp;".into(), '<' => "&lt;".into(), '>' => "&gt;".into(), c => c.to_string() }).collect::<String>();
     format!("<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual><audio silent=\"true\"/></toast>", e(title, 80), e(text, 240))
 }
 #[cfg(test)]
@@ -43,6 +49,7 @@ mod tests {
     #[test]
     fn words_of_others_stay_words() {
         let x = super::xml("a<b>&", "</text><image src=\"http://x\"/>\u{1}");
+        assert!(super::xml("", "a\nb").contains("a b"));
         assert!(x.contains("a&lt;b&gt;&amp;") && !x.contains("<image") && !x.contains('\u{1}'));
     }
 }

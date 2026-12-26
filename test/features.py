@@ -96,8 +96,15 @@ async def hear(b):
     await g.evaluate("()=>{window.vs={me:false,cmds:['mute'],clips:['mute']}}"); await g.click('#cfgBtn'); await g.click('#cfg [data-tab=voice] >> nth=0'); await g.locator('#cfg .cmd .text', has_text='▶').click(); assert await g.evaluate("()=>last('voice_play').action==='mute'")
     await g.evaluate("()=>fire('voice',{what:'missed'})"); assert 'did not match' in await g.inner_text('#cfg'); await g.keyboard.press('Escape')
     await g.evaluate("()=>fire('music',{state:'on',queue:['Spotify'],cur:0,playing:true,live:true,quiet:true,repeat:false,volume:.5,pos:1,dur:null,channel:'3'})"); await g.click('#panels [data-panel=music]'); assert 'No sound from this program' in await g.inner_text('#pMusic')
-    await g.evaluate("()=>{document.hasFocus=()=>false;fire('chat',{kind:'private',from:2,peer:2,name:'Arman_x',text:'[b]hi[/b]'})}"); assert await g.evaluate("()=>{const t=last('toast');return t.text==='hi'&&t.title.includes('Arman_x')&&t.chat===2}")
-    await g.evaluate("()=>fire('toast',2)"); assert await g.evaluate("()=>tab===2")
+    await g.evaluate("()=>{document.hasFocus=()=>false;fire('chat',{kind:'private',from:2,peer:2,name:'Arman_x',text:'[b]hi[/b]'})}"); assert await g.evaluate("()=>{const t=last('toast');return t.text==='hi'&&t.title.includes('Arman_x')&&t.chat.k===2&&t.chat.at===current.address}")
+    await g.evaluate("()=>{tab='channel';fire('toast',{k:2,uid:'u2Arman_x',at:'elsewhere'})}"); assert await g.evaluate("()=>tab==='channel'"); await g.evaluate("()=>fire('toast',last('toast').chat)"); assert await g.evaluate("()=>tab===2")
+    # after a reconnect the numbers are dealt anew: 2 and 5 swap, chats and switches follow the person
+    await g.evaluate("()=>{const s=structuredClone(state);const a=s.clients.find(c=>c.id===2),b=s.clients.find(c=>c.id===5);a.id=5;b.id=2;fire('chat',{kind:'private',from:5,peer:5,name:'KianBoy',text:'kian'});fire('status',{state:'reconnecting'});calls.length=0;fire('state',s)}")
+    assert await g.evaluate("()=>tab===5&&chats.get(5).some(m=>m.text==='[b]hi[/b]')&&chats.get(2).some(m=>m.text==='kian')&&!chats.get(2).some(m=>m.text==='[b]hi[/b]')&&calls.some(c=>c[0]==='net'&&c[1].cmd.op==='board'&&c[1].cmd.id===5)")
+    # the person is gone and a stranger has the number: the old chat is not theirs
+    await g.evaluate("()=>{const s=structuredClone(state);const a=s.clients.find(c=>c.id===5);a.uid='stranger';a.name='New';fire('state',s)}"); assert await g.evaluate("()=>!chats.has(5)&&tab<0&&chatName(tab)==='Arman_x'")
+    await g.evaluate("()=>{const s=structuredClone(state);const a=s.clients.find(c=>c.id===5);a.uid='u2Arman_x';a.name='Arman_x';fire('state',s)}"); assert await g.evaluate("()=>tab===5")
+    await g.evaluate("()=>{const s=structuredClone(state);const a=s.clients.find(c=>c.id===5),b=s.clients.find(c=>c.id===2);a.id=2;b.id=5;fire('state',s)}")
     n = await g.evaluate("()=>calls.filter(c=>c[0]==='toast').length"); await g.evaluate("()=>{prefs.notify.win=false;fire('chat',{kind:'private',from:2,peer:2,name:'Arman_x',text:'x'})}"); assert n == await g.evaluate("()=>calls.filter(c=>c[0]==='toast').length"); return g
 async def main():
     async with async_playwright() as p:
