@@ -1509,7 +1509,8 @@ impl ConnectedConnection {
 				}
 			}
 
-			handled = book_handled;
+			// Asked for on purpose, so whoever asked gets the answer too.
+			handled = book_handled && !matches!(msg, InMessage::ClientConnectionInfo(_));
 			self.client.hand_back_buffer(cmd.into_buffer());
 			if !events.is_empty() {
 				// Ignore mute state update for own client

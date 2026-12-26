@@ -54,9 +54,12 @@
   /* Frame: one hairline between neighbours, none doubled */
   #bar{border-bottom:1px solid var(--line)}#barTitle{font-weight:500}#net{font:12px var(--mono);color:var(--faint)}
   #winbtns button:hover{background:#141715}
-  #servers button{border-radius:999px;border:1px solid transparent}#servers button:hover{background:none;border-color:#ffffff40}#servers button[aria-current=true]{border-color:#00c49a80;background:#00c49a14;color:var(--hi);box-shadow:none}
+  .sv{border-radius:14px;background:#0b0f0d;color:var(--faint);transition:border-radius .25s var(--out),color .2s}.sv:hover{border-radius:10px;background:#0b0f0d;color:#fff}.sv[aria-current=true]{border-radius:10px;background:#00c49a14;box-shadow:0 0 0 1px #00c49a80;color:var(--hi)}.sv::before{width:7px;right:-14px;background:var(--green);box-shadow:0 0 6px #00c49acc}.sv:hover::before{height:0}.sv[aria-current=true]::before{height:7px}.sv em{border-radius:9px;background:var(--green);color:var(--on-green)}#rail{padding-top:12px;border-left:1px solid var(--line)}
+  #cfg .tabs button{border:1px solid transparent;border-radius:999px;color:var(--t2)}#cfg .tabs button[aria-selected=true]{border-color:#00c49a80;background:#00c49a14;color:var(--hi)}.idn,.pick button,.theme i{border-radius:12px;background-clip:padding-box}.play{border-radius:999px;background:var(--green);color:var(--on-green)}
+  .text.del{color:var(--no)}fieldset>.acts{margin-inline-start:-12px}fieldset>.acts:has(.key){margin-inline-start:0}fieldset>div>.text:first-child{margin-inline-start:-12px}
+  textarea{border:1px solid var(--hair)!important;border-radius:12px;background:#0e1311;caret-color:var(--green)}textarea:focus{border-color:var(--green)!important;box-shadow:0 0 0 3px #00c49a1f}
   #update{border-radius:999px;background:var(--green);color:var(--on-green);font-weight:600}#dlg li .text{color:var(--hi)}
-  #app{gap:1px!important;padding:1px 0 0!important;grid-template-rows:minmax(0,1fr) 124px}
+  #app{gap:1px!important;padding:1px 0 0!important;grid-template-rows:minmax(0,1fr) 168px}
   :is(#rooms,#side,#roomHead,#dock){background:#000;border-radius:0;box-shadow:var(--rim)}
   #stage{gap:1px}
   #roomHead{height:64px}#roomName{font-size:24px;letter-spacing:-.01em}
@@ -64,14 +67,13 @@
   .room{min-height:36px;padding:0 14px;border:1px solid transparent;border-radius:999px;color:var(--t2)}.room:hover{background:none;color:#fff;border-color:#ffffff40}
   .room.here{border-color:#00c49a80;background:#00c49a14;color:var(--hi);font-weight:500;margin-block:4px}.room.here em{color:var(--hi)}.room em,.msg time,.note time,.pad kbd,#now small{font-family:var(--mono);font-size:12px}
   .room{gap:8px}.room:not(.here)::before{margin-inline-end:-8px}.room.here::before{margin-inline-end:2px}
-  fieldset>div>.text:first-child{margin-inline-start:-12px}
   .who{border-radius:999px}.who:hover{background:none;color:#fff}.who.on{color:var(--hi)}
   .av{border:1px solid var(--hair);border-radius:50%;background:#0b0f0d;color:var(--t2);font-weight:500}
   .who .av{overflow:visible}.who.on .av{background:#00c49a14;border-color:var(--green);color:var(--hi)}
   #panels{gap:6px}#panels button{min-height:40px;padding:0 14px;gap:0;border:1px solid var(--hair);border-radius:999px;color:var(--t2)}#panels button svg{margin-inline-end:8px}#panels button:hover{border-color:#ffffff66;color:#fff}
   #panels button[aria-pressed=true]{border-color:#00c49a80;background:#00c49a14;color:var(--hi)}#panels button[aria-pressed=true] svg{display:none}
   #panels button i{border-radius:0;margin-inline-start:8px;box-shadow:0 0 6px #00c49acc}
-  #panels #leave svg{margin:0}#panels #leave:hover{border-color:var(--no);color:var(--no)}
+  #dock #leave{color:var(--t2)}#dock #leave:hover{border-color:var(--no);color:var(--no)}
 
   /* Cells */
   .cell{border-radius:0;background:#000;box-shadow:var(--rim);transition:transform .48s var(--out),width .48s var(--out),height .48s var(--out)}
@@ -92,7 +94,7 @@
   .fxw button.on,.pad.on{border-color:#00c49a80;background:#00c49a14;color:var(--hi);font-weight:500}
 
   /* You */
-  #dock{padding:12px;gap:10px;grid-template-rows:48px minmax(0,1fr)}
+  #dock{padding:12px;gap:10px;grid-template-rows:48px minmax(0,1fr) 28px}
   #micText{border-radius:12px;border-color:var(--hair);background:#0e1311}#micText::before{background:var(--green);opacity:.16}#micText .led{font-size:14px}
   #dock[data-s=tx] #micText{color:var(--hi);background:#00c49a14;border-color:#00c49a80}#dock[data-s=no] #micText{color:var(--no);background:#df796c14;border-color:#df796c80}
   #dock[data-s=tx] small,#dock[data-s=no] small{color:var(--dim)}
@@ -100,7 +102,7 @@
 
   /* Side */
   .phead h2{font-weight:500;font-size:22px}
-  #chatTabs{padding:8px 16px 0;border-bottom:1px solid var(--line);gap:0}#chatTabs button{min-height:44px;padding:0 14px;color:var(--faint);border-radius:0}#chatTabs button[aria-selected=true]{background:none;color:#fff;box-shadow:inset 0 -2px var(--green)}#chatTabs button.new{color:var(--hi)}
+  #chatTabs{padding:8px 16px 0;border-bottom:1px solid var(--line);gap:0}#chatTabs .all{margin-inline-start:auto}#chatTabs button{min-height:44px;padding:0 14px;color:var(--faint);border-radius:0}#chatTabs button[aria-selected=true]{background:none;color:#fff;box-shadow:inset 0 -2px var(--green)}#chatTabs button.new{color:var(--hi)}
   .msg header{font-weight:500}.msg p{color:var(--t2)}.msg a,.note a{color:var(--hi)}
   .pad{border:1px solid var(--hair);border-radius:12px;background:none;color:var(--t2)}.pad:hover{background:none;border-color:#ffffff66;color:#fff}#pads{gap:8px;padding:2px 16px}
   #now{border:1px solid var(--hair);border-radius:12px;background:#0b0f0d}#now b{font-size:20px}

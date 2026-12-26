@@ -1,0 +1,27 @@
+name: Bug
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Everything here is public. Please take out server addresses, passwords and other people's names."
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong?
+      description: What did you do, what did you expect, and what happened?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Vox I/O
+      placeholder: 0.10.0
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: "Settings → Report a bug copies it for you. Click here and press Ctrl+V."
+      render: text

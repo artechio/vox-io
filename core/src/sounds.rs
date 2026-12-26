@@ -62,8 +62,37 @@ pub fn builtin(name: &str) -> Option<Vec<f32>> {
     };
     Some(mono.into_iter().flat_map(|v| { let v = v.clamp(-0.95, 0.95); [v, v] }).collect())
 }
+/// Short sounds for things that happen: rising is good news, falling is a goodbye.
+pub fn note(name: &str) -> Option<Vec<f32>> {
+    let tones: &[(f32, f32)] = match name { // pitch, start in seconds
+        "on" => &[(523.3, 0.0), (659.3, 0.09), (784.0, 0.18)],
+        "off" => &[(784.0, 0.0), (587.3, 0.11), (392.0, 0.22)],
+        "join" => &[(587.3, 0.0), (880.0, 0.08)],
+        "leave" => &[(880.0, 0.0), (587.3, 0.08)],
+        "pm" => &[(1046.5, 0.0), (1318.5, 0.07)],
+        "chat" => &[(987.8, 0.0)],
+        "poke" => &[(1174.7, 0.0), (1174.7, 0.12), (1568.0, 0.24)],
+        "mute" => &[(440.0, 0.0), (330.0, 0.06)],
+        "unmute" => &[(330.0, 0.0), (440.0, 0.06)],
+        _ => return None,
+    };
+    let len = ((tones.last()?.1 + 0.32) * 48000.0) as usize;
+    Some((0..len).flat_map(|i| {
+        let t = i as f32 / 48000.0;
+        let v: f32 = tones.iter().filter(|(_, at)| t >= *at).map(|(f, at)| { let u = t - at; ((TAU * f * u).sin() + 0.3 * (TAU * f * 2.0 * u).sin()) * (u / 0.004).min(1.0) * (-u * 16.0).exp() }).sum();
+        let v = v * 0.32 * ((len - i) as f32 / 480.0).min(1.0);
+        [v, v]
+    }).collect())
+}
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn notes_are_short_and_clean() {
+        for n in ["on", "off", "join", "leave", "pm", "chat", "poke", "mute", "unmute"] {
+            let x = super::note(n).unwrap();
+            assert!(x.len() < 48000 * 2 && x.iter().all(|v| v.abs() < 0.9) && x.iter().any(|v| v.abs() > 0.2) && x.last().unwrap().abs() < 0.01, "{n}");
+        }
+    }
     #[test]
     fn all_sane() {
         for n in ["horn", "ding", "rimshot", "sad", "laser", "drum"] {

@@ -1,0 +1,137 @@
+'use strict';
+/* Settings, notifications, invitations, moderation, bug reports. Loaded before app.js, so nothing here runs on its own. */
+
+/* ---------- notifications ---------- */
+/** id, name, whether it is important enough to be heard with the sound of others off. */
+const NOTES = [['on', 'وصل شدن'], ['off', 'قطع شدن', 1], ['join', 'کسی اومد توی کانالت'], ['leave', 'کسی از کانالت رفت'], ['pm', 'پیام خصوصی', 1], ['poke', 'سیخونک', 1], ['chat', 'پیام کانال'], ['mute', 'باز و بسته شدن میکروفون']];
+function voices() { const all = window.speechSynthesis?.getVoices() || [], own = all.filter(v => v.lang.toLowerCase().startsWith(lang)); return own.length ? own : all.filter(v => v.lang.startsWith('en')); }
+function ring(id, text) {
+  const n = prefs.notify, key = id === 'unmute' ? 'mute' : id; if (n.mode === 'off' || n.off.includes(key)) return;
+  if (deaf && key !== 'mute' && !n.deaf && !NOTES.find(x => x[0] === key)?.[2]) return;
+  if (n.mode === 'sound') return call('notify', { name: id, volume: n.volume });
+  const v = voices().find(v => v.name === n.voice) || voices()[0]; if (!v) return call('notify', { name: id, volume: n.volume });
+  const u = new SpeechSynthesisUtterance(text.replace(/[\u2066-\u2069]/g, '')); u.voice = v; u.lang = v.lang; u.volume = n.volume; u.rate = 1.1; speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+
+/* ---------- games ---------- */
+async function invite(c) {
+  const u = await ask(tr('دعوت به {0}', game.name), { dir: 'ltr', placeholder: 'steam://joinlobby/…', ok: tr('بفرست'), hint: tr('اگه لینک لابی استیم داری بذار. خالی باشه، دعوت فقط بازی رو باز می‌کنه.') }); if (u == null) return;
+  const lobby = u.trim(); if (lobby && !/^steam:\/\/joinlobby\/\d+\/\d+\/\d+$/.test(lobby)) return toast(tr('این لینک لابی نیست'));
+  net({ op: 'say', target: c ? 'private' : 'channel', id: c?.id || 0, text: tr('بیا {0}:', game.name) + ' ' + (lobby || 'steam://run/' + game.app) }); if (c) openChat(c.id);
+}
+
+/* ---------- sound of a program, through the bot ---------- */
+async function appSound() {
+  const d = $('#dlg'), draw = async () => {
+    const list = await call('audio_apps');
+    d.replaceChildren(el('h2', {}, tr('صدای یه برنامه')), el('p.hint', {}, tr('اسپاتیفای، ساندکلاد یا هرچی رو خودت پخش کن؛ بات همون صدا رو به کانال می‌رسونه.')),
+      list.length ? el('.pick', {}, list.map(a => el('button', { type: 'button', dir: 'auto', onclick: () => { d.close(); bot({ op: 'add', items: [`app:${a.pid}:${a.name}`] }); if (music.cur != null) bot({ op: 'jump', index: music.queue.length }); toast(tr('بات برای خودت بی‌صداست، چون صدای اصلی رو می‌شنوی')); } }, a.name))) : el('p', {}, tr('هیچ برنامه‌ای صدا نداره. اول آهنگ رو پخش کن.')),
+      el('.acts', {}, el('button.go', { type: 'button', onclick: draw }, tr('دوباره بگرد')), el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال'))));
+  };
+  await draw(); d.onclose = null; if (!d.open) d.showModal();
+}
+/** You already hear the program itself, so the bot is silent for you alone. */
+let botQuiet = '';
+function quietBot(clients) { const b = clients.find(isBot), now = b && music.live ? 'on' + b.id : ''; if (now === botQuiet) return; botQuiet = now; if (b) net({ op: 'volume', id: b.id, volume: music.live ? 0 : prefs.volumes[b.uid] ?? 1 }); }
+
+/* ---------- moderation ---------- */
+const BANS = [['۱۰ دقیقه', 600], ['۱ ساعت', 3600], ['۱ روز', 86400], ['۱ هفته', 604800], ['برای همیشه', 0]];
+const span = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return fa(d ? tr('{0} روز و {1} ساعت', d, h) : h ? tr('{0} ساعت و {1} دقیقه', h, m) : tr('{0} دقیقه', m)); };
+let infoOf = null;
+/** What the server knows about someone, and what an admin can do. Who may do what is up to the server. */
+function moderate(c, at) {
+  const p = $('#pop'), id = c.id, close = () => p.hidePopover(), b = (t, f, k = '') => el('button.text' + k, { onclick: f }, t), S = state;
+  const why = async (t, ok) => ask(t, { ok, placeholder: tr('دلیل، اگه خواستی') });
+  const groups = (title, list, on, f) => { p.replaceChildren(el('h2', { dir: 'auto' }, c.name), el('p', {}, title), el('.groups', {}, list.map(g => el('label.row', {}, el('span', { dir: 'auto' }, g.name), el('input.sw', { type: 'checkbox', checked: on(g), onchange: e => f(g, e.target.checked, e.target) }))))); place(p, at); };
+  infoOf = id; net({ op: 'info', id });
+  p.replaceChildren(...[el('h2', { dir: 'auto' }, c.name), c.desc && el('p', { dir: 'auto' }, c.desc), el('p', { id: 'cinfo' }, c.country || ''),
+    c.channel !== mine()?.channel && b(tr('بیارش پیش من'), () => { close(); net({ op: 'fetch', id }); }),
+    b(c.granted ? tr('اجازه‌ی حرف زدنش رو بگیر') : tr('اجازه‌ی حرف زدن بده'), () => { close(); net({ op: 'grant', id, on: !c.granted }); }),
+    b(tr('گروه سرور…'), () => groups(tr('گروه سرور'), S.sgroups || [], g => (peers.get(id)?.gids || []).includes(g.id), (g, on) => net({ op: 'group', id, group: g.id, on }))),
+    b(tr('گروه کانال…'), () => groups(tr('گروه کانال'), S.cgroups || [], g => peers.get(id)?.cg === g.id, (g, on, box) => { for (const x of p.querySelectorAll('.sw')) x.checked = x === box; net({ op: 'channelGroup', id, group: g.id }); })),
+    b(tr('توضیح کنار اسمش'), async () => { close(); const t = await ask(tr('توضیح {0}', c.name), { value: c.desc || '', ok: tr('ذخیره') }); if (t != null) net({ op: 'describe', id, text: t.trim() }); }),
+    b(tr('شکایت'), async () => { close(); const t = await ask(tr('شکایت از {0}', c.name), { ok: tr('بفرست'), placeholder: tr('چی شده؟') }); if (t?.trim()) net({ op: 'complain', id, text: t.trim() }); }),
+    b(tr('بیرون از کانال'), async () => { close(); const t = await why(tr('{0} از کانال بره بیرون؟', c.name), tr('بندازش بیرون')); if (t != null) net({ op: 'kick', id, server: false, text: t.trim() }); }, '.del'),
+    b(tr('بیرون از سرور'), async () => { close(); const t = await why(tr('{0} از سرور بره بیرون؟', c.name), tr('بندازش بیرون')); if (t != null) net({ op: 'kick', id, server: true, text: t.trim() }); }, '.del'),
+    b(tr('بن…'), () => { p.replaceChildren(el('h2', { dir: 'auto' }, tr('بن کردن {0}', c.name)), ...BANS.map(([t, secs]) => b(tr(t), async () => { close(); const r = await why(tr('{0} بن شه؟', c.name) + ' ' + tr(t), tr('بنش کن')); if (r != null) net({ op: 'ban', id, secs, text: r.trim() }); }, '.del'))); place(p, at); }, '.del')].filter(Boolean));
+  place(p, at);
+}
+function onInfo(i) { const e = $('#cinfo'); if (e && i.id === infoOf) e.textContent = [i.ping != null && tr('پینگ {0}', fa(Math.round(i.ping))), i.time != null && tr('{0} اینجاست', span(i.time)), i.idle > 60 && tr('{0} ساکته', span(i.idle)), i.ip].filter(Boolean).join(' · '); }
+
+/* ---------- bug report ---------- */
+const REPO = 'https://github.com/artechio/vox-io';
+async function report() {
+  const secrets = [...prefs.servers.flatMap(s => [s.address, s.address.split(':')[0], s.title, s.nickname]), prefs.nickname, ...[...peers.values()].map(p => p.name)].filter(Boolean);
+  const text = await call('read_log', { secrets }), d = $('#dlg'), version = /Vox I\/O (\d+\.\d+\.\d+)/.exec(text)?.[1] || '';
+  const what = el('textarea', { rows: 3, dir: 'auto', placeholder: tr('مثلاً: بعد از وصل شدن صدای کسی نمیاد'), required: true }), log = el('textarea.mono', { rows: 9, dir: 'ltr', value: text, spellcheck: false });
+  const full = () => `${what.value.trim()}\n\nVox I/O ${version}\n${navigator.userAgent.match(/Edg\/[\d.]+/)?.[0] || ''}\n\n${log.value.trim()}`;
+  d.classList.add('own'); d.replaceChildren(el('form', { onsubmit: async e => {
+    e.preventDefault(); await copy(full());
+    // Windows cuts very long links, so the log itself travels by clipboard.
+    const w = what.value.trim(); let n = w.length, u; do { u = `${REPO}/issues/new?template=bug.yml&title=${encodeURIComponent(w.split('\n')[0].slice(0, Math.min(70, n)))}&version=${version}&what=${encodeURIComponent(w.slice(0, n))}`; n = Math.floor(n * .8); } while (u.length > 1900);
+    call('open_link', { url: u }); d.close(); toast(tr('لاگ کپی شد؛ توی گیت‌هاب Ctrl+V بزن'));
+  } }, el('h2', {}, tr('گزارش باگ')), el('label.fl', {}, tr('چی شد؟'), what), el('label.fl', {}, tr('لاگ برنامه'), log),
+    el('p.hint', {}, tr('این متن توی گیت‌هاب برای همه دیده می‌شه. آدرس‌ها و اسم‌ها رو برداشتیم؛ خودت هم یه نگاه بنداز.')),
+    el('.acts', {}, el('button.go', {}, tr('بازش کن توی گیت‌هاب')), el('button.text', { type: 'button', onclick: () => copy(full()) }, tr('کپی')), el('button.text', { type: 'button', onclick: () => call('open_log') }, tr('فایل لاگ')), el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال')))));
+  d.onclose = () => d.classList.remove('own'); d.showModal(); what.focus();
+}
+
+/* ---------- settings ---------- */
+let cfgTab = 'sound';
+async function openSettings() {
+  const d = $('#cfg'), a = prefs.audio, [dev, vs] = await Promise.all([call('devices'), call('voice_state')]); let testing = false;
+  const list = (k, items) => { const known = items.some(i => i.id === a[k]); return el('select', { onchange: e => setAudio({ [k]: e.target.value || null }) }, el('option', { value: '', selected: !known }, tr('پیش‌فرض ویندوز')), items.map(i => el('option', { value: i.id, selected: i.id === a[k] }, i.name))); };
+  const sw = k => el('input.sw', { type: 'checkbox', checked: a[k], onchange: e => setAudio({ [k]: e.target.checked }) });
+  const own = (o, k, f) => el('input.sw', { type: 'checkbox', checked: o[k], onchange: e => { o[k] = e.target.checked; save(); f?.(o[k]); } });
+  const gain = (k, max, f) => { const out = el('output', {}, pct(Math.round(a[k] * 100))); return el('.row', {}, el('input', { type: 'range', min: 0, max, step: .05, value: a[k], oninput: e => { setAudio({ [k]: +e.target.value }); out.textContent = pct(Math.round(e.target.value * 100)); f?.(); } }), out); };
+  const btn = (t, f, c = '.text') => el('button' + c, { type: 'button', onclick: f }, t), again = () => { d.close(); openSettings(); };
+  const test = btn(tr('صدای خودم رو بشنوم'), () => { testing = !testing; call('monitor', { on: testing }); test.textContent = testing ? tr('بسه') : tr('صدای خودم رو بشنوم'); });
+  const TABS = {
+    sound: ['صدا و میکروفون', () => [[group(tr('میکروفون'), el('canvas', { id: 'gwave', ariaHidden: 'true' }), field(tr('دستگاه'), list('input', dev.input)), field(tr('بلندی'), gain('mic_gain', 2)), el('.f', {}, el('span', {}, tr('کی باز بشه')), modeSeg()), gateRow(), el('div', {}, test))],
+      [group(tr('خروجی صدا'), field(tr('دستگاه'), list('output', dev.output)), field(tr('بلندی بقیه'), gain('out_gain', 2, drawVol)), field(tr('حذف نویز بقیه'), sw('clean_in'))),
+        group(tr('تمیز کردن صدا'), el('.f', {}, el('span', {}, tr('حذف نویز')), seg(a.noise, [['off', tr('خاموش')], ['normal', tr('معمولی')], ['strong', tr('قوی')]], v => setAudio({ noise: v }))), field(tr('حذف اکو'), sw('echo')), field(tr('یکسان کردن بلندی'), sw('agc')))]]],
+    voice: ['صدای من', () => [[cmdGroup(vs, sw)], [voiceGroup(vs, sw)]]],
+    notify: ['اعلان‌ها', () => [[noteList()], [noteMode()]]],
+    look: ['ظاهر و زبان', () => [[themeGroup()], [group(tr('زبان'), seg(lang, [['en', 'English'], ['fa', 'فارسی']], v => { setLang(v); again(); }))]]],
+    safe: ['هویت و امنیت', () => [[identityGroup(btn)], [secretGroup(own, btn)]]],
+    keys: ['کلید و بازی', () => [[group(tr('کلیدها'), ...Object.entries(VK).map(([k, t]) => el('.f', {}, el('span', {}, tr(t)), el('div', {}, keyBtn(k)))), el('p.hint', {}, tr('توی بازی هم کار می‌کنن. Backspace کلید رو پاک می‌کنه.')))],
+      [group(tr('بازی'), field(tr('نشون بده'), own(prefs, 'game', on => call('show_game', { on }))), el('p.hint', {}, tr('اسم بازیت رو کسایی می‌بینن که Vox I/O دارن.')))]]],
+  };
+  const page = el('.body'), nav = el('.tabs', { role: 'tablist' });
+  const show = k => { cfgTab = k; testing = false; call('monitor', { on: false }); if (onVoice) { onVoice = null; call('voice_job', { kind: 'stop', action: '' }); } page.replaceChildren(...TABS[k][1]().map(c => el('.col', {}, c))); page.dataset.tab = k; page.scrollTop = 0; for (const b of nav.children) b.ariaSelected = String(b.dataset.tab === k); wake(300); };
+  nav.append(...Object.entries(TABS).map(([k, [t]]) => { const b = btn(tr(t), () => show(k), ''); b.dataset.tab = k; b.setAttribute('role', 'tab'); return b; }));
+  d.replaceChildren(el('.phead', {}, el('h2', {}, tr('تنظیمات')), btn(tr('راهنما'), () => { d.close(); guide(); }), btn(tr('گزارش باگ'), report), btn(tr('بستن'), () => d.close(), '.go')), nav, page);
+  show(TABS[cfgTab] ? cfgTab : 'sound');
+  d.onclose = () => { call('monitor', { on: false }); call('voice_job', { kind: 'stop', action: '' }); onVoice = null; pushKeys(); }; d.tabIndex = -1; d.showModal(); d.focus(); wake(300);
+}
+function themeGroup() {
+  const g = el('.themes', { role: 'group' }, Object.entries(THEMES).map(([k, [name, , [bg, hot, ink]]]) => { const b = el('button.theme', { type: 'button', ariaPressed: String(prefs.theme === k), onclick: () => { setTheme(k); for (const x of g.children) x.ariaPressed = String(x === b); } }, el('i', { ariaHidden: 'true' }, el('u'), el('u'), el('u'), el('u'), el('u'), el('u')), el('span', {}, k === 'light' ? tr(name) : name)); for (const [n, v] of [['--a', bg], ['--b', hot], ['--c', ink]]) b.style.setProperty(n, v); return b; }));
+  return group(tr('ظاهر'), g);
+}
+function noteList() {
+  const n = prefs.notify;
+  return group(tr('کی خبرت کنه؟'), ...NOTES.map(([id, t]) => el('.f.note-row', {}, el('span', {}, tr(t)), el('button.text', { type: 'button', ariaLabel: tr('امتحان {0}', tr(t)), onclick: () => { const off = n.off; n.off = []; const m = n.mode; if (m === 'off') n.mode = 'sound'; ring(id, tr(t)); n.off = off; n.mode = m; } }, tr('بشنو')), el('input.sw', { type: 'checkbox', ariaLabel: tr(t), checked: !n.off.includes(id), onchange: e => { n.off = n.off.filter(x => x !== id); if (!e.target.checked) n.off.push(id); save(); } }))));
+}
+function noteMode() {
+  const n = prefs.notify, box = el('fieldset'), draw = () => { const vs = voices(); box.replaceChildren(...[el('h3', {}, tr('چطوری؟')), seg(n.mode, [['sound', tr('با صدا')], ['voice', tr('با حرف')], ['off', tr('هیچی')]], v => { n.mode = v; save(); draw(); }),
+    n.mode === 'voice' && (vs.length ? field(tr('گوینده'), el('select', { onchange: e => { n.voice = e.target.value; save(); ring('pm', tr('پیام خصوصی')); } }, vs.map(v => el('option', { value: v.name, selected: v.name === n.voice }, v.name.replace(/^Microsoft /, '').replace(/ - .*/, ''))))) : el('p.hint', {}, tr('ویندوزت گوینده نداره؛ به‌جاش صدا پخش می‌شه.'))),
+    n.mode !== 'off' && field(tr('بلندی'), el('input', { type: 'range', min: 0, max: 1, step: .05, value: n.volume, oninput: e => { n.volume = +e.target.value; save(); }, onchange: () => ring('pm', tr('پیام خصوصی')) })),
+    n.mode !== 'off' && field(tr('وقتی صدای بقیه قطعه'), seg(n.deaf, [[false, tr('فقط مهم‌ها')], [true, tr('همه')]], v => { n.deaf = v; save(); }))].filter(Boolean)); };
+  if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => box.isConnected && draw(); draw(); return box;
+}
+function identityGroup(btn) {
+  const box = el('fieldset'), run = async (act, id = '', name = '') => { try { ids = await call('identity', { act, id, name }) || ids; } catch { toast(tr('تنظیمات ذخیره نشد')); } draw(); };
+  const draw = () => box.replaceChildren(el('h3', {}, tr('هویت‌ها')), el('p.hint', {}, tr('سرور تو رو با هویتت می‌شناسه، نه با اسمت. اگه توی تیم‌اسپیک مدیری، هویتت رو از اون‌جا بیار تا دسترسی‌هات هم بیاد.')),
+    ...ids.list.map(i => { const def = i.id === ids.default; return el('.idn', {}, el('div', {}, el('b', { dir: 'auto' }, i.name), el('small', { dir: 'ltr' }, i.uid), el('small', {}, tr('سطح امنیت {0}', fa(i.level)) + (def ? ' · ' + tr('پیش‌فرض') : ''))), el('.acts', {},
+      def ? '' : btn(tr('پیش‌فرض شه'), () => run('default', i.id)), btn(tr('تغییر اسم'), async () => { const n = await ask(tr('اسم هویت'), { value: i.name }); if (n?.trim()) run('rename', i.id, n.trim()); }),
+      btn(tr('خروجی'), async () => { if (await ask(tr('هرکی این فایل رو داشته باشه می‌تونه جای تو وصل شه. فقط برای خودت نگهش دار.'), { confirm: true, ok: tr('ذخیره') }) && await call('identity_export', { id: i.id }).catch(() => false)) toast(tr('ذخیره شد')); }),
+      ids.list.length > 1 ? btn(tr('حذف'), async () => { if (await ask(tr('هویت «{0}» پاک شه؟ دسترسی‌هاش برنمی‌گرده.', i.name), { confirm: true, ok: tr('پاک کن') })) run('remove', i.id); }, '.text.del') : '')); }),
+    el('.acts', {}, btn(tr('آوردن از فایل'), async () => { const n = ids.list.length; try { ids = await call('identity_import') || ids; if (ids.list.length > n) toast(tr('هویت اضافه شد')); } catch (e) { toast(e === 'already here' ? tr('این هویت رو داری') : tr('این فایل هویت نیست')); } draw(); }, '.key'), btn(tr('هویت تازه'), async () => { const n = await ask(tr('اسم هویت'), { ok: tr('بساز') }); if (n?.trim()) run('create', '', n.trim()); })),
+    el('p.hint', {}, tr('توی تیم‌اسپیک: Tools، بعد Identities، راست‌کلیک روی هویتت، Export.')));
+  draw(); return box;
+}
+function secretGroup(own, btn) {
+  const wipeAll = (q, f) => async () => { if (await ask(q, { confirm: true, ok: tr('پاک کن') })) { for (const s of prefs.servers) f(s); save(); drawSaved(); drawServers(); toast(tr('پاک شد')); } };
+  return group(tr('رمزها و ردپا'), field(tr('رمز کانال‌ها یادش بمونه'), own(prefs, 'keepRooms', on => { if (!on) { for (const s of prefs.servers) delete s.rooms; save(); } })), el('p.hint', {}, tr('رمزها با حساب ویندوزت قفل می‌شن. چت‌ها هیچ‌وقت ذخیره نمی‌شن.')),
+    el('.acts', {}, btn(tr('پاک کردن رمز کانال‌ها'), wipeAll(tr('رمز همه‌ی کانال‌ها پاک شه؟'), s => { delete s.rooms; })), btn(tr('پاک کردن رمز سرورها'), wipeAll(tr('رمز همه‌ی سرورها پاک شه؟'), s => { s.password = ''; })), btn(tr('پاک کردن آیکن سرورها'), wipeAll(tr('آیکن همه‌ی سرورها پاک شه؟'), s => { delete s.icon; }))));
+}

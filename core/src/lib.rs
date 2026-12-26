@@ -1,9 +1,12 @@
+pub mod apps;
 pub mod audio;
 pub mod decode;
 pub mod dsp;
 pub mod game;
+pub mod ids;
 pub mod music;
 pub mod net;
+pub mod report;
 pub mod sounds;
 pub mod update;
 pub mod voicecmd;
@@ -90,9 +93,9 @@ impl Engine {
         self.cmd(NetCmd::Mutes);
     }
 
-    /// The game others see beside your name; empty for none.
-    pub fn set_game(&self, name: &str) {
-        { let mut g = self.sh.game.lock().unwrap(); if *g == name { return; } *g = name.into(); }
+    /// The game others see beside your name.
+    pub fn set_game(&self, g: Option<game::Game>) {
+        { let mut o = self.sh.game.lock().unwrap(); if *o == g { return; } *o = g; }
         self.cmd(NetCmd::Game);
     }
 
@@ -100,7 +103,15 @@ impl Engine {
     pub fn chirp(&self, up: bool) {
         let d: Vec<f32> = (0..7200).flat_map(|i| { let t = i as f32 / 48000.0; let f = if (t < 0.07) == up { 660.0 } else { 990.0 }; let u = t % 0.07; let v = (t * f * std::f32::consts::TAU).sin() * 0.22 * (u / 0.004).min(1.0) * (1.0 - u / 0.08); [v, v] }).collect();
         let n = d.len();
-        self.sh.mix.lock().unwrap().fx.push(Fx { id: "~".into(), data: Arc::new(d), local: 0, mic: n, vol: 1.0 });
+        self.sh.mix.lock().unwrap().fx.push(Fx { id: "~".into(), data: Arc::new(d), local: 0, mic: n, vol: 0.6 });
+    }
+    /// A sound for something that happened. Only you hear it, also with the others switched off.
+    pub fn notify(&self, name: &str, vol: f32) {
+        let Some(d) = sounds::note(name) else { return };
+        let n = d.len();
+        let mut m = self.sh.mix.lock().unwrap();
+        m.fx.retain(|f| f.id != "~n"); // the newest wins, they never pile up
+        m.fx.push(Fx { id: "~n".into(), data: Arc::new(d), local: 0, mic: n, vol: vol.clamp(0.0, 1.0) });
     }
     /// Plays a pad to the channel and to yourself; pressing a playing pad stops it.
     pub fn fx(&self, id: &str, path: &str, vol: f32) -> Result<bool, String> {

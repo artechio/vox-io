@@ -9,7 +9,7 @@ use std::time::Duration;
 use tokio::{io::AsyncReadExt, sync::mpsc};
 use tsclientlib::messages::c2s;
 use tsclientlib::{
-    audio::Error as AudioError, data, events::{Event, PropertyId, PropertyValue}, prelude::*, ChannelId, ClientId, ClientType, Connection, DisconnectOptions, Error,
+    audio::Error as AudioError, data, events::{Event, PropertyId, PropertyValue}, messages::s2c::InMessage, prelude::*, ChannelGroupId, ChannelId, ClientId, ClientType, GroupType, Reason, ServerGroupId, Connection, DisconnectOptions, Error,
     Identity, MessageTarget, OutCommandExt, StreamItem,
 };
 use tsproto_packets::packets::{AudioData, CodecType};
@@ -29,6 +29,19 @@ pub enum NetCmd {
     Volume { id: u16, volume: f32 },
     /// Noise removal for one person; none means the general setting.
     Clean { id: u16, on: Option<bool> },
+    // Moderation. The server decides who may; a refusal comes back as an error.
+    Kick { id: u16, server: bool, #[serde(default)] text: String },
+    /// Zero seconds is for good.
+    Ban { id: u16, secs: u32, #[serde(default)] text: String },
+    Fetch { id: u16 },
+    Group { id: u16, group: u64, on: bool },
+    ChannelGroup { id: u16, group: u64 },
+    Describe { id: u16, text: String },
+    Grant { id: u16, on: bool },
+    Complain { id: u16, text: String },
+    Info { id: u16 },
+    /// An admin key ("privilege key").
+    Key { token: String },
     #[serde(skip)] Mutes,
     #[serde(skip)] Game,
     #[serde(skip)] Quit,
@@ -109,12 +122,17 @@ fn snapshot(con: &Connection) -> Option<Value> {
     }).collect();
     let mut clients: Vec<Value> = s.clients.values().filter(|c| matches!(c.client_type, ClientType::Normal)).map(|c| {
         let groups: Vec<&str> = c.server_groups.iter().filter_map(|g| s.server_groups.get(g)).filter(|g| g.name != "Guest" && g.name != "Normal").map(|g| g.name.as_str()).collect();
+        let g = game::read(&c.metadata);
         json!({ "id": c.id.0, "name": c.name, "channel": c.channel.0.to_string(), "uid": c.uid.as_ref().map(|u| u.to_string()),
             "mic": !c.input_muted && c.input_hardware_enabled, "ears": !c.output_muted && c.output_hardware_enabled,
-            "away": c.away_message, "rec": c.is_recording, "groups": groups, "power": c.talk_power, "granted": c.talk_power_granted, "vox": is_vox(c), "game": game::read(&c.metadata) })
+            "away": c.away_message, "rec": c.is_recording, "groups": groups, "gids": c.server_groups.iter().map(|g| g.0).collect::<Vec<_>>(), "cg": c.channel_group.0, "desc": c.description, "country": c.country_code, "power": c.talk_power, "granted": c.talk_power_granted, "vox": is_vox(c), "game": g.as_ref().map(|g| &g.name), "app": g.as_ref().and_then(|g| g.app) })
     }).collect();
     clients.sort_by_key(|c| c["name"].as_str().unwrap_or("").to_lowercase());
-    Some(json!({ "server": s.server.name, "me": s.own_client.0, "channels": channels, "clients": clients }))
+    let mut sg: Vec<_> = s.server_groups.values().filter(|g| g.group_type == GroupType::Regular).collect();
+    sg.sort_by_key(|g| (g.sort_id, g.id.0));
+    let mut cg: Vec<_> = s.channel_groups.values().filter(|g| g.group_type == GroupType::Regular).collect();
+    cg.sort_by_key(|g| (g.sort_id, g.id.0));
+    Some(json!({ "sgroups": sg.iter().map(|g| json!({ "id": g.id.0, "name": g.name })).collect::<Vec<_>>(), "cgroups": cg.iter().map(|g| json!({ "id": g.id.0, "name": g.name })).collect::<Vec<_>>(), "server": s.server.name, "me": s.own_client.0, "channels": channels, "clients": clients }))
 }
 
 /// Counts voice in both directions, so the log can tell where it gets lost. No names, no addresses.
@@ -209,7 +227,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         emit("status", json!({ "state": "on" }));
                         // The button may have been pressed while we were connecting.
                         if told != mutes() && on_cmd(&mut con, NetCmd::Mutes, &sh, &emit).is_ok() { told = mutes(); }
-                        if !sh.game.lock().unwrap().is_empty() { let _ = on_cmd(&mut con, NetCmd::Game, &sh, &emit); }
+                        if sh.game.lock().unwrap().is_some() { let _ = on_cmd(&mut con, NetCmd::Game, &sh, &emit); }
                     }
                     for e in evs { on_event(&con, e, &sh, &emit, &mut bye); }
                 }
@@ -230,6 +248,9 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                     sh.mix.lock().unwrap().handler.reset();
                     emit("status", json!({ "state": "reconnecting" }));
                 }
+                Some(Ok(StreamItem::MessageEvent(InMessage::ClientConnectionInfo(m)))) => for i in m.iter() {
+                    emit("info", json!({ "id": i.client_id.0, "ping": i.ping.map(|d| d.as_seconds_f32() * 1000.0), "time": i.connected_time.map(|d| d.whole_seconds()), "idle": i.idle_time.whole_seconds(), "ip": i.ip.as_ref().map(|x| x.to_string()) }));
+                },
                 Some(Ok(_)) => {}
             },
             // Talk power is for the server to judge. Refusing here on a stale copy made us silent for good.
@@ -307,8 +328,8 @@ fn on_event(con: &Connection, e: Event, sh: &Shared, emit: &Emit, bye: &mut Opti
     }
 }
 
-pub fn move_to(con: &mut Connection, ch: ChannelId, password: &str) -> Result<(), Error> {
-    let id = con.get_state()?.own_client;
+pub fn move_to(con: &mut Connection, ch: ChannelId, password: &str) -> Result<(), Error> { let id = con.get_state()?.own_client; move_client(con, id, ch, password) }
+fn move_client(con: &mut Connection, id: ClientId, ch: ChannelId, password: &str) -> Result<(), Error> {
     let pw = (!password.is_empty()).then(|| tsproto_types::crypto::encode_password(password.as_bytes()).into());
     c2s::OutClientMoveMessage::new(&mut std::iter::once(c2s::OutClientMovePart { client_id: id, channel_id: ch, channel_password: pw })).send_with_result(con).map(|_| ())
 }
@@ -328,11 +349,34 @@ fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(
         NetCmd::Clean { id, on } => { let p = &mut sh.mix.lock().unwrap().clean.pick; match on { Some(v) => { p.insert(ClientId(id), v); } None => { p.remove(&ClientId(id)); } } }
         NetCmd::Mutes => { let u = s.client_update().set_input_muted(sh.muted.load(Relaxed)).set_output_muted(sh.deaf.load(Relaxed)); u.send_with_result(con)?; }
         NetCmd::Game => {
-            let t = game::tag(&sh.game.lock().unwrap());
+            let t = game::tag(sh.game.lock().unwrap().as_ref());
             // Sent without waiting for an answer: a server that refuses it is not worth an error on screen.
             c2s::OutClientUpdateMessage::new(&mut std::iter::once(c2s::OutClientUpdatePart { metadata: Some(t.into()), name: None, input_muted: None, output_muted: None, is_away: None, away_message: None, input_hardware_enabled: None,
                 output_hardware_enabled: None, is_channel_commander: None, avatar_hash: None, phonetic_name: None, talk_power_request: None, talk_power_request_message: None, is_recording: None, badges: None })).send(con)?;
         }
+        NetCmd::Kick { id, server, text } => {
+            let reason = if server { Reason::KickServer } else { Reason::KickChannel };
+            c2s::OutClientKickMessage::new(&mut std::iter::once(c2s::OutClientKickPart { client_id: ClientId(id), reason, reason_message: (!text.is_empty()).then(|| text.into()) })).send_with_result(con)?;
+        }
+        NetCmd::Ban { id, secs, text } => {
+            c2s::OutBanClientMessage::new(&mut std::iter::once(c2s::OutBanClientPart { client_id: ClientId(id), time: Some(time::Duration::seconds(secs.into())), ban_reason: (!text.is_empty()).then(|| text.into()) })).send_with_result(con)?;
+        }
+        NetCmd::Fetch { id } => { if let Some(ch) = s.clients.get(&s.own_client).map(|c| c.channel) { move_client(con, ClientId(id), ch, "")?; } }
+        NetCmd::Group { id, group, on } => if let Some(db) = s.clients.get(&ClientId(id)).map(|c| c.database_id) {
+            let g = ServerGroupId(group);
+            if on { c2s::OutServerGroupAddClientMessage::new(&mut std::iter::once(c2s::OutServerGroupAddClientPart { server_group_id: g, client_db_id: db })).send_with_result(con)?; }
+            else { c2s::OutServerGroupDelClientMessage::new(&mut std::iter::once(c2s::OutServerGroupDelClientPart { server_group_id: g, client_db_id: db })).send_with_result(con)?; }
+        },
+        NetCmd::ChannelGroup { id, group } => if let Some((db, ch)) = s.clients.get(&ClientId(id)).map(|c| (c.database_id, c.channel)) {
+            c2s::OutSetClientChannelGroupMessage::new(&mut std::iter::once(c2s::OutSetClientChannelGroupPart { channel_group: ChannelGroupId(group), channel_id: ch, client_db_id: db })).send_with_result(con)?;
+        },
+        NetCmd::Describe { id, text } => { c2s::OutClientEditMessage::new(&mut std::iter::once(c2s::OutClientEditPart { client_id: ClientId(id), description: Some(text.into()), talk_power_granted: None })).send_with_result(con)?; }
+        NetCmd::Grant { id, on } => { c2s::OutClientEditMessage::new(&mut std::iter::once(c2s::OutClientEditPart { client_id: ClientId(id), description: None, talk_power_granted: Some(on) })).send_with_result(con)?; }
+        NetCmd::Complain { id, text } => if let Some(db) = s.clients.get(&ClientId(id)).map(|c| c.database_id) {
+            c2s::OutComplainAddMessage::new(&mut std::iter::once(c2s::OutComplainAddPart { target_client_db_id: db, message: text.into() })).send_with_result(con)?;
+        },
+        NetCmd::Info { id } => { c2s::OutClientConnectionInfoRequestMessage::new(&mut std::iter::once(c2s::OutClientConnectionInfoRequestPart { client_id: ClientId(id) })).send_with_result(con)?; }
+        NetCmd::Key { token } => { c2s::OutTokenUseMessage::new(&mut std::iter::once(c2s::OutTokenUsePart { token: token.trim().into() })).send_with_result(con)?; }
         NetCmd::Quit => {}
     }
     let _ = emit;

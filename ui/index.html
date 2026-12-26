@@ -6,12 +6,12 @@
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="artech.css">
 <link rel="stylesheet" href="light.css">
+<link rel="stylesheet" href="themes.css">
 </head>
 <body data-view="hello">
 <svg id="lines" aria-hidden="true"></svg>
 <header id="bar" data-tauri-drag-region>
   <span id="barTitle" data-tauri-drag-region>Vox I/O</span>
-  <nav id="servers" aria-label="سرورهای تو"></nav>
   <span id="net" data-tauri-drag-region></span>
   <button id="update" hidden></button>
   <div id="winbtns" dir="ltr">
@@ -20,6 +20,8 @@
     <button data-win="close" aria-label="بستن"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7m0-7l-7 7"/></svg></button>
   </div>
 </header>
+
+<nav id="rail" aria-label="سرورهای تو"></nav>
 
 <main id="hello">
   <form id="connect" class="box" autocomplete="off">
@@ -43,7 +45,6 @@
       <button data-panel="chat"><s></s>چت<i id="unread" hidden></i></button>
       <button data-panel="fx"><s></s>ساندبورد</button>
       <button data-panel="music"><s></s>موزیک<i id="musicOn" hidden></i></button>
-      <button id="leave"><s></s>خروج</button>
     </div>
     </div>
     <div id="tiles"></div>
@@ -52,7 +53,7 @@
     <section id="pChat">
       <div id="chatTabs" role="tablist"></div>
       <div id="log" aria-live="polite"></div>
-      <form id="say"><input id="sayIn" dir="auto" maxlength="1024" autocomplete="off" aria-label="پیام"></form>
+      <form id="say"><textarea id="sayIn" dir="auto" rows="1" autocomplete="off" aria-label="پیام"></textarea></form>
     </section>
     <section id="pFx">
       <div class="phead"><h2>ساندبورد</h2><button id="fxAdd" class="text">افزودن صدا</button></div>
@@ -66,6 +67,8 @@
     <button id="mic" aria-label="میکروفون"><i></i></button>
     <div id="micText" role="status"></div>
     <button id="cfgBtn"><s></s>تنظیمات</button>
+    <button id="leave"><s></s>قطع اتصال از سرور</button>
+    <label id="vol" title="بلندی صدای بقیه"><s></s><input type="range" min="0" max="2" step=".05" aria-label="بلندی صدای بقیه"><output></output></label>
   </footer>
 </main>
 
@@ -76,6 +79,7 @@
 <dialog id="dlg"></dialog>
 <dialog id="cfg"></dialog>
 <script src="en.js"></script>
+<script src="extra.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -5470,7 +5470,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "voxio"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "open",
  "serde",
@@ -5506,6 +5506,7 @@ dependencies = [
  "tsproto-packets",
  "tsproto-types",
  "ureq",
+ "wasapi",
 ]
 
 [[package]]
@@ -5545,6 +5546,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ec4cdd0dd910afe868b7ef477227d8d538b46b3075031afee8a9f2acb0a2ed0b"
 dependencies = [
  "try-lock",
+]
+
+[[package]]
+name = "wasapi"
+version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32e4ed60842571ae526fc0acb9b6fdba517eb22d32611ab1f5b7bec128e12425"
+dependencies = [
+ "log",
+ "num-integer",
+ "thiserror 2.0.24",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

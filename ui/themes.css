@@ -1,0 +1,70 @@
+/* Three more looks on the same bones. Each one has a single idea; app.css does the rest.
+   Light ones also get light.css through data-mode=light. */
+
+/* Amber: an old phosphor terminal. One colour; whatever is on is shown in reverse video. */
+[data-theme=amber]{
+  --bg:#0b0702;--cell:#0f0a03;--cell2:#171005;--cell3:#2a1c06;--hair:#ffb0002e;--rim:inset 0 0 0 1px #ffb00033;--mark:#ffb000;
+  --text:#ffc95c;--dim:#c98f1f;--faint:#a57820;--blue:#ffb000;--blue2:#4a3000;--green:#ffb000;--green2:#4a3000;--amber:#ff6a3c;--amber2:#4a1405;--no:#ff8a63;
+  --hatch:repeating-linear-gradient(0deg,#0000 0 2px,#ffb0000d 2px 3px);--mono:"Cascadia Mono",Consolas,Estedad,monospace;
+  font-family:var(--mono);font-size:13.5px;
+
+  *{clip-path:none!important}
+  body{background:repeating-linear-gradient(0deg,#0000 0 2px,#ffb0000a 2px 3px),#0b0702}
+  :is(h1,.step h2,.tile.big b,.show b){background:none;color:#ffd98f;text-shadow:0 0 18px #ffb00066}
+  .led{font-weight:600}#lines line{stroke:#ffb0002e}#lines circle{fill:#ffb000}
+  :is(.cell,.box,.srv,#rooms,#side,#roomHead,fieldset,.pad,.cmd,.idn){background:var(--hatch),var(--cell)}dialog,#pop{background:#120c04;box-shadow:0 0 0 1px #ffb00080,0 30px 80px #000}
+  :is(.room.here,.seg button[aria-pressed=true],#panels button[aria-pressed=true],#chatTabs button[aria-selected=true],#cfg .tabs button[aria-selected=true],.sv[aria-current=true],.q.cur,.fxw button.on,.pad.on){background:#ffb000;color:#120b00;font-weight:600}
+  .room.here em,.pad.on kbd{color:#120b00}.who.on{color:#ffe2a3}.sv::before{background:#ffb000}
+  .tile .av{background:linear-gradient(195deg,#ffb000,#ffb00014 85%);background-clip:text}.tile.on .av{background-image:linear-gradient(195deg,#ffe2a3,#ffb00066 85%)}
+  .tile::before{background:radial-gradient(120% 90% at 50% 110%,#ffb00080,#4a3000cc 55%,#4a300066)}.tile.on .st{color:#ffd98f}
+  #dock[data-s=tx] #micText{color:#120b00;background:#ffb000;border-color:#ffb000}#dock[data-s=tx] small{color:#3a2600}#dock[data-s=no] #micText{color:#ff9a78;border-color:#ff6a3c80}#mic.no,#ears.no{color:#ff8a63}
+  .msg p{color:#f0bb55}:is(.msg a,.note a,#chatTabs button.new,#dlg li .text,.ctl button[aria-pressed=true]){color:#ffe2a3;text-decoration:underline}
+  .go::after{content:none!important}#dock[data-s=tx] #micText::before{opacity:.14}.go{background:#ffb000;color:#120b00}.go:hover{background:#ffd98f}.play{color:#ffe2a3}.pad:hover,.mini button:hover,.fxw button:hover{background:var(--cell3)}
+  .sw:checked::after,.bar i,.prog i,.dots i.y{background:#ffb000}.sw:checked{border-color:#ffb00099}.cmd.has small,.show .led{color:#ffd98f}.cmd.live,.lang[aria-pressed=true]{background:#4a3000}.toast,#tip{background:#ffb000;color:#120b00}#tip .text{color:#3a2600}
+  .eq i{background-color:#ffb00026}
+}
+
+/* Blueprint: white lines on deep blue drafting paper, yellow pencil for whoever is speaking. */
+[data-theme=blueprint]{
+  --bg:#0b2f6b;--cell:#0c3373;--cell2:#103b82;--cell3:#1a4a99;--hair:#dfeaff4d;--rim:inset 0 0 0 1px #dfeaff73;--mark:#fff;
+  --text:#f2f7ff;--dim:#b7cdf3;--faint:#9db8e6;--blue:#ffd84d;--blue2:#2458ab;--green:#ffd84d;--green2:#2458ab;--amber:#ffa26b;--amber2:#5a3040;--no:#ffb48a;
+  --hatch:linear-gradient(#0000,#0000);
+
+  *{clip-path:none!important}
+  body{background:linear-gradient(#ffffff12 1px,#0000 1px) 0 0/100% 80px,linear-gradient(90deg,#ffffff12 1px,#0000 1px) 0 0/80px 100%,linear-gradient(#ffffff08 1px,#0000 1px) 0 0/100% 16px,linear-gradient(90deg,#ffffff08 1px,#0000 1px) 0 0/16px 100%,#0b2f6b}
+  :is(h1,.step h2,.tile.big b){background:none;color:#fff;font-weight:350}.show b{background:none;color:#0000;-webkit-text-stroke:1.5px #fff}
+  #lines line{stroke:#ffffff59;stroke-dasharray:14 5 3 5}#lines circle{fill:#ffd84d}
+  :is(.cell,.box,.srv,#rooms,#side,#roomHead,fieldset,.pad,.cmd,.idn,.lang,#wave,.tile.big,.sv){background:#0c337399}dialog,#pop{background:#0c3373;box-shadow:0 0 0 1px #fff,0 0 0 5px #0c3373,0 0 0 6px #ffffff80,0 40px 90px #021638}
+  /* Outlined letters, like the numbers on a plan. */
+  .tile .av,.tile.on .av{background:none;color:#0000;-webkit-text-stroke:1.2px #cfe0ff}.tile.on .av{-webkit-text-stroke-color:#ffd84d}
+  .tile::before{background:repeating-linear-gradient(45deg,#ffd84d59 0 1px,#0000 1px 8px)}.tile.on{box-shadow:inset 0 0 0 2px #ffd84d}.tile.on b,.tile.big.on b,.who.on{color:#ffe68a}.tile.on .st{color:#fff}
+  :is(.room.here,#panels button[aria-pressed=true],#chatTabs button[aria-selected=true],#cfg .tabs button[aria-selected=true],.sv[aria-current=true],.q.cur){background:#f2f7ff;color:#0b2f6b;font-weight:600}.room.here em{color:#0b2f6b}
+  :is(.room,.who):hover:not(.here){background:#ffffff14}input:not([type=range],[type=checkbox]),select,textarea{background-color:#0a2b62;border-color:#dfeaff66}
+  .go::after{content:none!important}#micText::before{opacity:.12!important}.go{background:#ffd84d;color:#0b2f6b}.go:hover{background:#ffe68a}.play{color:#fff}.play:hover,.fxw button.on,.pad.on,.pad.on kbd{background:#ffd84d;color:#0b2f6b}
+  #micText{background:#0a2b62;border-color:#dfeaff66}#dock[data-s=tx] #micText{color:#0b2f6b;background:#ffd84d;border-color:#ffd84d}#dock[data-s=tx] small{color:#33476f}#dock[data-s=no] #micText{color:#ffc09c;background:#5a3040;border-color:#ffa26b80}#dock[data-s=no] small{color:#f3cdb8}#mic.no,#ears.no{color:#ffb48a}
+  .msg p{color:#e3edff}:is(.msg a,.note a,#chatTabs button.new,#dlg li .text,.ctl button[aria-pressed=true]){color:#ffe07a}
+  .pad:hover,.mini button:hover,.fxw button:hover{background:var(--cell3)}.sw:checked::after,.bar i,.prog i{background:#ffd84d}.sw:checked{border-color:#ffd84d}.cmd.has small,.show .led{color:#ffe07a}.cmd.live,.lang[aria-pressed=true]{background:#2458ab}.cmd.live small{color:#fff}
+  .badge{color:inherit}.sv em{background:#ffd84d}dialog::backdrop{background:#031a42b3}
+}
+
+/* Ink: a printed page. Solid black rules, no greys that pretend, one red stamp. */
+[data-theme=ink]{
+  --bg:#f1ede3;--cell:#f1ede3;--cell2:#f8f5ee;--cell3:#e2dccd;--hair:#15130f;--rim:inset 0 0 0 1.5px #15130f;--mark:#15130f;
+  --text:#15130f;--dim:#4b473f;--faint:#686256;--blue:#b8280f;--blue2:#15130f;--green:#b8280f;--green2:#f8f5ee;--amber:#b8280f;--amber2:#f8f5ee;--no:#b8280f;
+  --hatch:radial-gradient(#15130f26 .8px,#0000 1px) 0 0/5px 5px;
+
+  *{clip-path:none!important}
+  body{background:#f1ede3}#lines{display:none}
+  :is(.go,.box,.srv,#connect label,.key,.tile,.pad,#say,#now,dialog,#pop,.ctl .main)::after{content:none!important}
+  :is(h1,.step h2,.tile.big b){background:none;color:#15130f;font-weight:800;letter-spacing:-.015em}.show b{background:none;color:#15130f;font-weight:900}
+  :is(.box,#rooms,#side,#roomHead,fieldset,.srv,.cell,.tile.big,.pad,.cmd,.idn,.lang,#wave){background:#f8f5ee;box-shadow:var(--rim)}#wave,.show{background:var(--hatch),#f8f5ee}
+  .tile .av{background:radial-gradient(#15130f 32%,#0000 36%) 0 0/4px 4px;background-clip:text;font-weight:900}
+  /* Whoever speaks is printed in negative. */
+  .tile::before{background:#15130f;transition-duration:.18s}.tile.on b,.tile.big.on b,.tile.on .st{color:#f8f5ee}.tile.on .av{background:#ff5a3c;background-clip:text}.who.on{color:#b8280f}.who.on .av{background:#b8280f}.tile.on::before{opacity:1}
+  :is(.room.here,.seg button[aria-pressed=true],#panels button[aria-pressed=true],#chatTabs button[aria-selected=true],#cfg .tabs button[aria-selected=true],.sv[aria-current=true],.q.cur,.fxw button.on,.pad.on){background:#15130f;color:#f8f5ee;font-weight:650}.room.here em,.pad.on kbd{color:#f8f5ee}.sv::before{background:#b8280f}.sv em{background:#b8280f;color:#fff}
+  #dock[data-s=tx] #micText::before{opacity:.14}.seg{gap:0}.go{background:#15130f;color:#f8f5ee}.go:hover{background:#b8280f}.key{background:none;box-shadow:var(--rim)}.key:hover{background:#e2dccd}.play{color:#f8f5ee}.play:hover{color:#fff}
+  #dock button{box-shadow:var(--rim)}#dock[data-s=tx] #micText{color:#fff;background:#b8280f;border-color:#b8280f}#dock[data-s=tx] small{color:#ffe1d8}#dock[data-s=no] #micText{color:#b8280f;background:#f8f5ee;border-color:#b8280f}#dock[data-s=no] small{color:#4b473f}#mic.no,#ears.no{color:#b8280f}
+  .msg p{color:#15130f}:is(.msg a,.note a,#chatTabs button.new,#dlg li .text,.ctl button[aria-pressed=true]){color:#b8280f}.msg a{text-decoration:underline}
+  .pad:hover,.mini button:hover,.fxw button:hover{background:#e2dccd}.sw:checked{background:#15130f;border-color:#15130f}.sw:checked::after{background:#f8f5ee}.cmd.has small,.show .led{color:#b8280f}.bar i{background:#b8280f}.cmd.live,.lang[aria-pressed=true]{background:var(--hatch),#e2dccd}.cmd.live small{color:#15130f}
+  .theme[aria-pressed=true] i{outline-color:#b8280f}:is(.toast,#tip){background:#15130f}dialog,#pop{background:#f8f5ee;box-shadow:0 0 0 2px #15130f,8px 8px 0 #15130f40}
+}

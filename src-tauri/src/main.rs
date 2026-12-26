@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod sys;
 
-use voxio_core::{voicecmd::{Job, Voice}, audio::{self, AudioCfg}, music::MusicCmd, net::{ConnectReq, NetCmd}, update, game, Emit, Engine};
+use voxio_core::{voicecmd::{Job, Voice}, audio::{self, AudioCfg}, music::MusicCmd, net::{ConnectReq, NetCmd}, update, game, ids::Ids, report, apps, Emit, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{fs, path::PathBuf, sync::{atomic::{AtomicBool, Ordering::Relaxed}, Arc, Mutex}, time::Duration};
@@ -11,7 +11,7 @@ use tauri_plugin_dialog::DialogExt;
 #[derive(Clone, Deserialize)]
 struct Key { action: String, vk: i32, #[serde(default)] ctrl: bool, #[serde(default)] alt: bool, #[serde(default)] shift: bool }
 
-struct App { eng: Arc<Engine>, dir: PathBuf, keys: Arc<Mutex<Vec<Key>>>, show_game: Arc<AtomicBool> }
+struct App { eng: Arc<Engine>, dir: PathBuf, keys: Arc<Mutex<Vec<Key>>>, show_game: Arc<AtomicBool>, ids: Mutex<Ids> }
 
 /// Write beside, then swap, so a crash never leaves half a file.
 fn save(p: PathBuf, s: &str) -> Result<(), String> {
@@ -33,19 +33,69 @@ fn set_audio(a: State<App>, cfg: AudioCfg) { a.eng.set_cfg(cfg) }
 #[tauri::command]
 fn protect(text: String) -> String { sys::protect(&text) }
 #[tauri::command(async)]
-fn connect(a: State<App>, mut req: ConnectReq) -> Result<(), String> {
+fn connect(a: State<App>, mut req: ConnectReq, id: Option<String>) -> Result<(), String> {
     req.password = sys::unprotect(&req.password);
-    let p = a.dir.join("identity.json");
-    let old = fs::read_to_string(&p).unwrap_or_default();
-    req.identity = old.clone();
-    let id = a.eng.connect(req);
-    if id != old { save(p, &id)?; }
+    req.identity = a.ids.lock().unwrap().get(id.as_deref()).map(|i| i.data.clone()).unwrap_or_default();
+    a.eng.connect(req);
     Ok(())
+}
+/// Keys are kept so that only this Windows account can read them.
+fn save_ids(a: &App, i: &Ids) -> Result<(), String> {
+    let s = serde_json::to_string(i).map_err(|e| e.to_string())?;
+    let p = sys::protect(&s);
+    save(a.dir.join("identities.json"), if p.is_empty() { &s } else { &p })
+}
+fn load_ids(dir: &PathBuf) -> Ids {
+    let read = |n: &str| fs::read_to_string(dir.join(n)).unwrap_or_default();
+    let text = read("identities.json");
+    // A file that is there but cannot be read holds somebody's rights: put it aside, never write over it.
+    let open = sys::unprotect(&text);
+    if !text.is_empty() && serde_json::from_str::<Ids>(&open).is_err() { let _ = fs::rename(dir.join("identities.json"), dir.join("identities.bad.json")); }
+    Ids::load(&open, &read("identity.json"))
+}
+/// act: "list" | "create" | "rename" | "default" | "remove"
+#[tauri::command(async)]
+fn identity(a: State<App>, act: String, id: String, name: String) -> Result<Value, String> {
+    let mut i = a.ids.lock().unwrap();
+    match act.as_str() { "create" => i.create(&name), "rename" => i.rename(&id, &name), "default" => i.set_default(&id), "remove" => i.remove(&id), _ => return Ok(i.view()) }
+    save_ids(&a, &i)?;
+    Ok(i.view())
+}
+#[tauri::command(async)]
+fn identity_import(a: State<App>, app: tauri::AppHandle, window: Window) -> Result<Value, String> {
+    let f = app.dialog().file().set_parent(&window).add_filter("Identity", &["ini", "txt"]).blocking_pick_file().and_then(|f| f.into_path().ok());
+    let mut i = a.ids.lock().unwrap();
+    if let Some(p) = f {
+        let b = fs::read(&p).map_err(|e| e.to_string())?;
+        i.import(&String::from_utf8_lossy(&b[..b.len().min(1 << 16)]), &p.file_stem().unwrap_or_default().to_string_lossy())?;
+        save_ids(&a, &i)?;
+    }
+    Ok(i.view())
+}
+#[tauri::command(async)]
+fn identity_export(a: State<App>, app: tauri::AppHandle, window: Window, id: String) -> Result<bool, String> {
+    let Some(text) = a.ids.lock().unwrap().export(&id) else { return Ok(false) };
+    let Some(p) = app.dialog().file().set_parent(&window).add_filter("Identity", &["ini"]).set_file_name("identity.ini").blocking_save_file().and_then(|f| f.into_path().ok()) else { return Ok(false) };
+    fs::write(p, text).map(|_| true).map_err(|e| e.to_string())
+}
+/// The log of this run without addresses and names, for a bug report.
+#[tauri::command(async)]
+fn read_log(a: State<App>, secrets: Vec<String>) -> String { report::clean(&fs::read_to_string(a.dir.join("log.txt")).unwrap_or_default(), &secrets) }
+#[tauri::command]
+fn notify(a: State<App>, name: String, volume: f32) { a.eng.notify(&name, volume) }
+/// Programs that can be heard right now: [{ pid, name }].
+#[tauri::command(async)]
+fn audio_apps() -> Vec<Value> {
+    apps::sessions().into_iter().filter_map(|pid| {
+        let p = PathBuf::from(sys::path(pid)?);
+        let n = p.file_stem()?.to_string_lossy().into_owned();
+        Some(json!({ "pid": pid, "name": match n.to_lowercase().as_str() { "msedge" => "Edge".into(), "chrome" => "Chrome".into(), "firefox" => "Firefox".into(), "opera" => "Opera".into(), "vlc" => "VLC".into(), _ => n } }))
+    }).collect()
 }
 #[tauri::command]
 fn disconnect(a: State<App>) { a.eng.disconnect() }
 #[tauri::command]
-fn net(a: State<App>, cmd: NetCmd) { a.eng.cmd(cmd) }
+fn net(a: State<App>, mut cmd: NetCmd) { if let NetCmd::Join { password, .. } = &mut cmd { *password = sys::unprotect(password); } a.eng.cmd(cmd) }
 #[tauri::command]
 fn mutes(a: State<App>, muted: bool, deaf: bool) { a.eng.set_mutes(muted, deaf) }
 #[tauri::command]
@@ -76,9 +126,9 @@ fn pick(app: tauri::AppHandle, window: Window) -> Vec<String> {
 #[tauri::command]
 fn set_keys(a: State<App>, keys: Vec<Key>) { *a.keys.lock().unwrap() = keys; a.eng.sh.ptt.store(false, Relaxed); }
 #[tauri::command]
-fn show_game(a: State<App>, on: bool) { a.show_game.store(on, Relaxed); if !on { a.eng.set_game(""); } }
+fn show_game(a: State<App>, on: bool) { a.show_game.store(on, Relaxed); if !on { a.eng.set_game(None); } }
 #[tauri::command]
-fn open_link(url: String) { if url.starts_with("https://") || url.starts_with("http://") { let _ = open::that_detached(url); } }
+fn open_link(url: String) { if url.starts_with("https://") || url.starts_with("http://") || game::steam_link(&url) { let _ = open::that_detached(url); } }
 #[tauri::command]
 fn open_log(a: State<App>) { let _ = open::that_detached(a.dir.join("log.txt")); }
 #[tauri::command]
@@ -168,16 +218,19 @@ fn watch(eng: Arc<Engine>, keys: Arc<Mutex<Vec<Key>>>, emit: Emit, dir: PathBuf)
 }
 
 /// Every five seconds: is the program in front a game? It counts until it is closed, also while you are in another window.
-fn watch_game(eng: Arc<Engine>, show: Arc<AtomicBool>) {
+fn watch_game(eng: Arc<Engine>, show: Arc<AtomicBool>, emit: Emit) {
     std::thread::spawn(move || {
-        let mut cur: Option<(u32, String)> = None;
+        let mut cur: Option<(u32, String, game::Game)> = None;
+        let mut told = None;
         loop {
             std::thread::sleep(Duration::from_secs(5));
-            if !show.load(Relaxed) { cur = None; eng.set_game(""); continue; }
             let pid = sys::front();
-            if cur.as_ref().map(|c| c.0) != Some(pid) { if let Some(n) = sys::path(pid).and_then(|p| game::name(&p)) { cur = Some((pid, n)); } }
-            if let Some((p, n)) = &cur { if sys::path(*p).and_then(|p| game::name(&p)).as_ref() != Some(n) { cur = None; } }
-            eng.set_game(cur.as_ref().map_or("", |c| &c.1));
+            if cur.as_ref().map(|c| c.0) != Some(pid) { if let Some((p, g)) = sys::path(pid).and_then(|p| game::find(&p).map(|g| (p, g))) { cur = Some((pid, p, g)); } }
+            if let Some((pid, p, _)) = &cur { if sys::path(*pid).as_ref() != Some(p) { cur = None; } }
+            let g = cur.as_ref().map(|c| c.2.clone());
+            // Our own page always knows, for invitations; the others only if that is switched on.
+            if g != told { emit("game", json!(g)); told = g.clone(); }
+            eng.set_game(g.filter(|_| show.load(Relaxed)));
         }
     });
 }
@@ -196,7 +249,7 @@ fn main() {
             let _ = fs::remove_file(dir.join("update.exe")); // left by the update that just ran
             // Warnings of this run only; it never holds passwords or chat.
             if let Ok(f) = fs::File::create(dir.join("log.txt")) {
-                let _ = tracing_subscriber::fmt().with_ansi(false).with_max_level(tracing::Level::WARN).with_writer(Mutex::new(f)).try_init();
+                let _ = tracing_subscriber::fmt().with_ansi(false).with_max_level(tracing::Level::WARN).with_writer(Mutex::new(report::Short::new(f))).try_init();
                 tracing::warn!("Vox I/O {} started", env!("CARGO_PKG_VERSION"));
             }
             let cfg = fs::read_to_string(dir.join("prefs.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok())
@@ -205,10 +258,13 @@ fn main() {
             let emit: Emit = Arc::new(move |n, v| { let _ = h.emit(n, v); });
             let eng = Engine::new(cfg, load_voice(&dir), emit.clone());
             let keys = Arc::new(Mutex::new(vec![]));
-            watch(eng.clone(), keys.clone(), emit, dir.clone());
+            watch(eng.clone(), keys.clone(), emit.clone(), dir.clone());
             let show_game = Arc::new(AtomicBool::new(false)); // the page switches it on when the settings are read
-            watch_game(eng.clone(), show_game.clone());
-            app.manage(App { eng, dir, keys, show_game });
+            watch_game(eng.clone(), show_game.clone(), emit);
+            let ids = load_ids(&dir);
+            let app_ = App { eng, dir, keys, show_game, ids: Mutex::new(ids) };
+            { let i = app_.ids.lock().unwrap(); if let Err(e) = save_ids(&app_, &i) { tracing::warn!("identities not saved: {e}"); } }
+            app.manage(app_);
             Ok(())
         })
         .on_window_event(|w, e| if let tauri::WindowEvent::CloseRequested { api, .. } = e {
@@ -221,7 +277,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, set_audio, protect, connect, disconnect, net, mutes, monitor, fx, fx_stop, fx_playing,
             bot_start, bot_stop, bot, pick, set_keys, open_link, win,
-            voice_job, voice_state, voice_forget, latch, chirp, open_log, update_check, update_install, show_game])
+            voice_job, voice_state, voice_forget, latch, chirp, open_log, update_check, update_install, show_game, identity, identity_import, identity_export, read_log, notify, audio_apps])
         .run(tauri::generate_context!())
         .expect("could not start");
 }

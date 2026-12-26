@@ -51,7 +51,7 @@ Section
   CreateShortcut "$DESKTOP\Vox IO.lnk" "$INSTDIR\VoxIO.exe"
   WriteRegStr HKCU "${UN}" DisplayName "Vox I/O"
   WriteRegStr HKCU "${UN}" DisplayIcon "$INSTDIR\VoxIO.exe"
-  WriteRegStr HKCU "${UN}" DisplayVersion "0.9.0"
+  WriteRegStr HKCU "${UN}" DisplayVersion "0.10.0"
   WriteRegStr HKCU "${UN}" UninstallString '"$INSTDIR\uninstall.exe"'
   ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\${WV}" pv
   StrCmp $0 "" 0 done

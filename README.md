@@ -9,8 +9,13 @@ A light, modern voice client for Windows that works with TS3 servers.
 - Voice commands and push-to-talk
 - Noise removal for the people you listen to, whatever client they use
 - Shows others on Vox I/O which game you are in; can be switched off
-- Saved servers as tabs, one click to switch; a server without an icon gets its own sign
-- Chat, soundboard and a music bot
+- Every server you have been on stays at the right edge, one click to switch; a server without an icon gets its own sign
+- Chat, soundboard and a music bot. The bot plays files, web streams, or the sound of a running program such as Spotify or a browser with SoundCloud (Windows 10 2004 or newer)
+- Invite people to a Steam game
+- For admins: kick, ban, move, groups, talk permission, admin keys. The server decides who may do what
+- Several identities; import yours from the official client and your rights come along
+- Notifications as sounds or spoken
+- Six themes: LED, Light, Artech, Amber, Blueprint, Ink
 - English first, Persian as a second language
 
 It is early software. Voice on real servers is still being tested.
@@ -29,6 +34,9 @@ winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 The result is `dist\VoxIO-Setup.exe`.
+
+## Something wrong?
+Settings → Report a bug opens an issue with the log, without addresses and names. See [CONTRIBUTING](CONTRIBUTING.md) and [SECURITY](SECURITY.md).
 
 ## Folders
 - `core`: connection, audio, speaker recognition, voice commands, soundboard, music bot

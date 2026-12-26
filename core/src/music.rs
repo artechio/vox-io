@@ -1,10 +1,10 @@
 //! The music bot: a second, separate client that sits in a channel and plays a queue.
-use crate::{audio::opus, decode::{is_url, Source}, dsp::soft_clip, net::{self, err_code, ConnectReq}, Emit};
+use crate::{apps, audio::opus, decode::{is_url, Source}, dsp::soft_clip, net::{self, err_code, ConnectReq}, Emit};
 use audiopus::{Application, Channels};
 use serde::Deserialize;
 use serde_json::json;
 use std::path::Path;
-use std::sync::{atomic::{AtomicBool, Ordering::Relaxed}, mpsc::{sync_channel, Receiver, TryRecvError}, Arc};
+use std::sync::{atomic::{AtomicBool, Ordering::Relaxed}, mpsc::{sync_channel, Receiver, TryRecvError, TrySendError}, Arc};
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tsclientlib::{events::Event, ChannelId, Identity, MessageTarget, OutCommandExt, StreamItem};
@@ -26,7 +26,19 @@ pub enum MusicCmd {
 
 enum Msg { Meta(Option<f32>), Pcm(Vec<f32>), End, Fail(String) }
 
+/// A running program instead of a file. It is live: when nobody takes the sound, it is dropped and not kept for later.
+fn listen(pid: u32, stop: Arc<AtomicBool>) -> Receiver<Msg> {
+    let (tx, rx) = sync_channel(8);
+    std::thread::spawn(move || {
+        let _ = tx.send(Msg::Meta(None));
+        let r = apps::capture(pid, |f| !stop.load(Relaxed) && match f { Some(f) => !matches!(tx.try_send(Msg::Pcm(f)), Err(TrySendError::Disconnected(_))), None => true });
+        if let Err(e) = r { let _ = tx.send(Msg::Fail(e.to_string())); }
+    });
+    rx
+}
+
 fn decode(loc: String, stop: Arc<AtomicBool>) -> Receiver<Msg> {
+    if let Some((pid, _)) = apps::parse(&loc) { return listen(pid, stop); }
     let (tx, rx) = sync_channel(75); // 1.5 s ahead
     std::thread::spawn(move || {
         let mut s = match Source::open(&loc) { Ok(s) => s, Err(e) => { let _ = tx.send(Msg::Fail(e.to_string())); return; } };
@@ -45,6 +57,7 @@ fn decode(loc: String, stop: Arc<AtomicBool>) -> Receiver<Msg> {
 }
 
 pub fn title(loc: &str) -> String {
+    if let Some((_, n)) = apps::parse(loc) { return n.into(); }
     if is_url(loc) { return loc.split("://").nth(1).unwrap_or(loc).trim_end_matches('/').to_string(); }
     Path::new(loc).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| loc.into())
 }
@@ -118,7 +131,7 @@ impl Player {
         }
     }
     pub fn view(&self, state: &str, channel: Option<u64>) -> serde_json::Value {
-        json!({ "state": state, "queue": self.queue.iter().map(|q| title(q)).collect::<Vec<_>>(), "cur": self.cur, "playing": self.playing, "repeat": self.repeat,
+        json!({ "state": state, "queue": self.queue.iter().map(|q| title(q)).collect::<Vec<_>>(), "cur": self.cur, "playing": self.playing, "live": self.cur.is_some_and(|c| apps::parse(&self.queue[c]).is_some()), "repeat": self.repeat,
             "volume": self.volume, "pos": self.pos, "dur": self.dur, "channel": channel.map(|c| c.to_string()) })
     }
     /// What people in the channel may do. Deliberately no way to add files or links from chat.

@@ -6,7 +6,7 @@ CHAT = '''()=>{fire('mic',{db:-30,tx:false,inOk:true,outOk:true,who:3});fire('ne
 async def tour_all(only=None):
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files']); errs = []
-        for theme in ('panel', 'light', 'artech'):
+        for theme in ('panel', 'light', 'artech', 'amber', 'blueprint', 'ink'):
             for lang in ('en', 'fa'):
                 T = f'{theme}-{lang}-'; pf = '{"guided":true,"toured":true,"lang":"fa","theme":"panel","lang":"%s","theme":"%s","led":true,"servers":[{"address":"ts.x.ir","nickname":"Sajjad","title":"Night LAN"}]}' % (lang, theme)
                 g = await b.new_page(viewport={'width': 1120, 'height': 720}); g.on('pageerror', lambda e: errs.append(str(e))); g.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
@@ -37,7 +37,7 @@ async def main():
         await g.click('#panels [data-panel=fx]'); await g.evaluate("()=>{window.fxOn=['horn']}"); await g.click('.pad'); await g.wait_for_timeout(300); await g.screenshot(path=O/'3fx.png'); await g.evaluate("()=>{window.fxOn=[]}")
         await g.click('#panels [data-panel=music]'); await g.evaluate("()=>fire('music',{state:'on',queue:['Homayoun - Chera Rafti','شب‌های تهران','radio.example.com/live'],cur:1,playing:true,repeat:false,volume:.5,pos:74,dur:215,channel:'3'})"); await g.evaluate("()=>fire('mic',{db:-18,tx:true,inOk:true,outOk:true,who:3})"); await g.wait_for_timeout(700); await g.screenshot(path=O/'4music.png')
         await g.click('#cfgBtn'); await g.wait_for_timeout(200); await g.screenshot(path=O/'5cfg.png')
-        await g.locator('.cmd button >> nth=0').click(); await g.evaluate("()=>fire('voice',{what:'take',action:'mute',n:1})"); await g.evaluate("()=>fire('voice',{what:'different',action:'mute'})"); await g.screenshot(path=O/'6diff.png')
+        await g.click('#cfg [data-tab=voice] >> nth=0'); await g.locator('.cmd button >> nth=0').click(); await g.evaluate("()=>fire('voice',{what:'take',action:'mute',n:1})"); await g.evaluate("()=>fire('voice',{what:'different',action:'mute'})"); await g.screenshot(path=O/'6diff.png')
         await g.locator('.cmd.live button').nth(0).click(); assert await g.locator('.cmd.live .dots .y').count()==0 and await g.evaluate("()=>calls.filter(c=>c[0]==='voice_job'&&c[1].kind==='record').length")==2
         await g.evaluate("()=>fire('voice',{what:'take',action:'mute',n:2})"); await g.screenshot(path=O/'6cmds.png')
         await g.evaluate("()=>fire('voice',{what:'take',action:'mute',n:3})"); assert await g.evaluate("()=>prefs.audio.commands===true"); await g.click('#cfg .phead .go')
@@ -53,4 +53,4 @@ async def main():
         g = await page(720, 500, '?n=14'); await enter(g); await g.screenshot(path=O/'10small.png')
         await g.evaluate("()=>{fire('talk',{});fire('mic',{db:-90,tx:false,inOk:true,outOk:true,who:3})}"); await g.wait_for_timeout(16000); assert await g.evaluate("()=>{const a=document.querySelector('#stage').getBoundingClientRect(),b=document.querySelector('#side').getBoundingClientRect(),h=document.querySelector('#roomHead');return a.left>=b.right&&h.scrollWidth<=h.clientWidth}"); print('idle loop stopped:', await g.evaluate('()=>raf===0'))
         print('errors', errs); await b.close()
-asyncio.run(main())
+if __name__ == '__main__': asyncio.run(main())

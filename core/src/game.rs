@@ -32,11 +32,48 @@ pub fn tidy(s: &str) -> Option<String> {
     (!t.is_empty()).then(|| t.to_string())
 }
 
+/// `app` is the number Steam knows the game by, which lets others start it.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Game { pub name: String, pub app: Option<u32> }
+
+/// Name of a running program's game, and its Steam number if it came from there.
+pub fn find(path: &str) -> Option<Game> {
+    let name = name(path)?;
+    let app = steam(path);
+    Some(Game { name: app.as_ref().and_then(|a| tidy(&a.1)).unwrap_or(name), app: app.map(|a| a.0) })
+}
+/// Steam keeps a small text file per game beside the folder of the games.
+fn steam(path: &str) -> Option<(u32, String)> {
+    const H: &str = "\\steamapps\\common\\";
+    let at = path.to_ascii_lowercase().find(H)?;
+    let dir = path[at + H.len()..].split('\\').next()?;
+    std::fs::read_dir(&path[..at + 10]).ok()?.flatten().filter(|f| { let n = f.file_name().to_string_lossy().to_lowercase(); n.starts_with("appmanifest_") && n.ends_with(".acf") })
+        .find_map(|f| manifest(&std::fs::read_to_string(f.path()).ok()?, dir))
+}
+fn manifest(text: &str, dir: &str) -> Option<(u32, String)> {
+    let get = |k: &str| text.lines().find_map(|l| { let mut p = l.split('"').skip(1).step_by(2); (p.next()?.eq_ignore_ascii_case(k)).then(|| p.next().map(str::to_string))? });
+    get("installdir").filter(|d| d.eq_ignore_ascii_case(dir))?;
+    Some((get("appid")?.parse().ok()?, get("name").unwrap_or_default()))
+}
+/// The only Steam links ever opened: start a game, or join a lobby. No start options, no other commands.
+pub fn steam_link(u: &str) -> bool {
+    let num = |s: &str| !s.is_empty() && s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit());
+    let p: Vec<&str> = u.split('/').collect();
+    matches!(p[..], ["steam:", "", "run", a] if num(a)) || matches!(p[..], ["steam:", "", "joinlobby", a, b, c] if num(a) && num(b) && num(c))
+}
+
 const ME: &str = "vox-io";
 /// What a Vox I/O client tells about itself. Other clients never show this field.
-pub fn tag(game: &str) -> String { if game.is_empty() { ME.into() } else { format!("{ME} game={game}") } }
+pub fn tag(g: Option<&Game>) -> String {
+    let Some(g) = g else { return ME.into() };
+    match g.app { Some(a) => format!("{ME} app={a} game={}", g.name), None => format!("{ME} game={}", g.name) }
+}
 pub fn is_vox(meta: &str) -> bool { meta == ME || meta.starts_with("vox-io ") }
-pub fn read(meta: &str) -> Option<String> { tidy(meta.strip_prefix("vox-io game=")?) }
+pub fn read(meta: &str) -> Option<Game> {
+    let r = meta.strip_prefix("vox-io ")?;
+    let (app, r) = match r.strip_prefix("app=") { Some(x) => { let (a, r) = x.split_once(' ')?; (a.parse().ok(), r) } None => (None, r) };
+    Some(Game { name: tidy(r.strip_prefix("game=")?)?, app })
+}
 
 #[cfg(test)]
 mod tests {
@@ -53,9 +90,18 @@ mod tests {
     }
     #[test]
     fn the_tag_survives_and_strangers_are_not_vox() {
-        assert_eq!(read(&tag("Dota 2")).unwrap(), "Dota 2");
-        assert!(is_vox(&tag("")) && is_vox(&tag("Dota 2")) && read(&tag("")).is_none());
+        let g = |n: &str, app| Game { name: n.into(), app };
+        for x in [g("Dota 2", Some(570)), g("Minecraft", None)] { assert_eq!(read(&tag(Some(&x))).unwrap(), x); assert!(is_vox(&tag(Some(&x)))); }
+        assert!(is_vox(&tag(None)) && read(&tag(None)).is_none());
         assert!(!is_vox("") && !is_vox("vox-iox") && read("game=x").is_none());
-        assert_eq!(read(&tag(&"a\n".repeat(90))).unwrap().len(), 40);
+        assert_eq!(read(&tag(Some(&g(&"a\n".repeat(90), None)))).unwrap().name.len(), 40);
+    }
+    #[test]
+    fn steam_number_and_links() {
+        let m = "\"AppState\"\n{\n\t\"appid\"\t\t\"730\"\n\t\"name\"\t\t\"Counter-Strike 2\"\n\t\"installdir\"\t\t\"Counter-Strike Global Offensive\"\n}";
+        assert_eq!(manifest(m, "counter-strike global offensive").unwrap(), (730, "Counter-Strike 2".into()));
+        assert!(manifest(m, "Dota 2").is_none());
+        assert!(steam_link("steam://run/730") && steam_link("steam://joinlobby/730/109775240/7656119"));
+        for u in ["steam://run/730//-evil", "steam://run/", "steam://run/7a", "steam://install/730", "steam://run/730?x", "steam://joinlobby/730/1", "file:///c:/x"] { assert!(!steam_link(u), "{u}"); }
     }
 }

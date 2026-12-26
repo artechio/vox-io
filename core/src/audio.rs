@@ -113,7 +113,7 @@ pub struct Shared {
     pub mic_db: AtomicU32,
     pub mix: Mutex<Mix>,
     pub far: Mutex<VecDeque<f32>>,
-    pub game: Mutex<String>,
+    pub game: Mutex<Option<crate::game::Game>>,
     pub sink: Mutex<Option<mpsc::Sender<OutPacket>>>,
 }
 impl Shared {
@@ -348,7 +348,9 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
         for v in out.iter_mut() { *v *= gain; }
         for s in m.fx.iter_mut() {
             let n = (s.data.len() - s.local).min(out.len());
-            if !deaf { for i in 0..n { out[i] += s.data[s.local + i] * s.vol * fx_local; } }
+            // "~": the app's own sounds. They have their own volume and play even when the others are off.
+            let own = s.id.starts_with('~');
+            if !deaf || own { let k = s.vol * if own { 1.0 } else { fx_local }; for i in 0..n { out[i] += s.data[s.local + i] * k; } }
             s.local += n;
         }
         if sh.monitor.load(Relaxed) {
