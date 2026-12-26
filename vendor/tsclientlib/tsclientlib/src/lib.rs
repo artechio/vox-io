@@ -543,7 +543,8 @@ impl Connection {
 			default_channel: Cow::Borrowed(options.channel.as_deref().unwrap_or_default()),
 			default_channel_password: Cow::Borrowed(default_channel_password.as_ref()),
 			password: Cow::Borrowed(password.as_ref()),
-			metadata: "".into(),
+			// Tells other Vox I/O clients that this voice was cleaned before it was sent.
+			metadata: "vox-io".into(),
 			version_sign: Cow::Borrowed(client_version_sign.as_ref()),
 			client_key_offset: counter,
 			phonetic_name: "".into(),

@@ -54,6 +54,8 @@
   /* Frame: one hairline between neighbours, none doubled */
   #bar{border-bottom:1px solid var(--line)}#barTitle{font-weight:500}#net{font:12px var(--mono);color:var(--faint)}
   #winbtns button:hover{background:#141715}
+  #servers button{border-radius:999px;border:1px solid transparent}#servers button:hover{background:none;border-color:#ffffff40}#servers button[aria-current=true]{border-color:#00c49a80;background:#00c49a14;color:var(--hi);box-shadow:none}
+  #update{border-radius:999px;background:var(--green);color:var(--on-green);font-weight:600}#dlg li .text{color:var(--hi)}
   #app{gap:1px!important;padding:1px 0 0!important;grid-template-rows:minmax(0,1fr) 124px}
   :is(#rooms,#side,#roomHead,#dock){background:#000;border-radius:0;box-shadow:var(--rim)}
   #stage{gap:1px}

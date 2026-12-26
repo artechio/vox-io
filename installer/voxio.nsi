@@ -1,5 +1,6 @@
 Unicode true
 !include MUI2.nsh
+!include FileFunc.nsh
 Name "Vox I/O"
 OutFile "..\dist\VoxIO-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\VoxIO"
@@ -16,6 +17,25 @@ SetCompressor /SOLID lzma
 !define WV "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 !define OLD "$LOCALAPPDATA\Programs\Hamseda"
 Section
+  ; Started by the app itself: wait until it has closed, then open the new one at the end.
+  StrCpy $2 0
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/UPDATE" $1
+  IfErrors ready
+  StrCpy $2 1
+  StrCpy $3 0
+  wait:
+    IfFileExists "$INSTDIR\VoxIO.exe" 0 ready
+    ClearErrors
+    Delete "$INSTDIR\VoxIO.exe"
+    IfErrors 0 ready
+    IntOp $3 $3 + 1
+    Sleep 250
+    IntCmp $3 80 0 wait 0
+  ; Still in use after 20 seconds. Leave the old version as it is.
+  Quit
+  ready:
   ; Up to 0.7 the app was called Hamseda. Its uninstaller leaves the settings, which the app picks up itself.
   IfFileExists "${OLD}\uninstall.exe" 0 +2
   ExecWait '"${OLD}\uninstall.exe" /S _?=${OLD}'
@@ -31,7 +51,7 @@ Section
   CreateShortcut "$DESKTOP\Vox IO.lnk" "$INSTDIR\VoxIO.exe"
   WriteRegStr HKCU "${UN}" DisplayName "Vox I/O"
   WriteRegStr HKCU "${UN}" DisplayIcon "$INSTDIR\VoxIO.exe"
-  WriteRegStr HKCU "${UN}" DisplayVersion "0.8.1"
+  WriteRegStr HKCU "${UN}" DisplayVersion "0.9.0"
   WriteRegStr HKCU "${UN}" UninstallString '"$INSTDIR\uninstall.exe"'
   ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\${WV}" pv
   StrCmp $0 "" 0 done
@@ -40,6 +60,8 @@ Section
   MessageBox MB_OK "Vox I/O needs Microsoft WebView2. Its download page will open now."
   ExecShell open "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
   done:
+  StrCmp $2 1 0 +2
+  Exec '"$INSTDIR\VoxIO.exe"'
 SectionEnd
 Section Uninstall
   Delete "$INSTDIR\VoxIO.exe"

@@ -7,6 +7,8 @@ A light, modern voice client for Windows that works with TS3 servers.
 - Echo cancelling and noise removal
 - Only your own voice passes, once it has learned it
 - Voice commands and push-to-talk
+- Noise removal for the people you listen to, whatever client they use
+- Saved servers as tabs, one click to switch
 - Chat, soundboard and a music bot
 - English first, Persian as a second language
 
@@ -14,6 +16,8 @@ It is early software. Voice on real servers is still being tested.
 
 ## Get an installer
 Download the zip from [Releases](https://github.com/artechio/vox-io/releases) and run the setup inside it.
+
+The app asks GitHub for a newer release when it starts and every six hours, and installs it only when you say so.
 
 For a build of the latest code: Actions → Build → Run workflow. When it finishes, download `VoxIO-Setup` from that run. It is kept for 7 days.
 

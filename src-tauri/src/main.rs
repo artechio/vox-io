@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod sys;
 
-use voxio_core::{voicecmd::{Job, Voice}, audio::{self, AudioCfg}, music::MusicCmd, net::{ConnectReq, NetCmd}, Emit, Engine};
+use voxio_core::{voicecmd::{Job, Voice}, audio::{self, AudioCfg}, music::MusicCmd, net::{ConnectReq, NetCmd}, update, Emit, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{fs, path::PathBuf, sync::{atomic::Ordering::Relaxed, Arc, Mutex}, time::Duration};
@@ -88,6 +88,28 @@ fn win(window: Window, act: String) {
     };
 }
 
+/// The version waiting to be installed, if any. A copy that was built by hand is left alone.
+#[tauri::command(async)]
+fn update_check() -> Option<String> {
+    if cfg!(debug_assertions) { return None; }
+    update::check(env!("CARGO_PKG_VERSION")).map_err(|e| tracing::warn!("update check: {e}")).ok().flatten().map(|u| u.version)
+}
+/// Downloads and checks the installer, starts it and leaves. It waits for us to close, then opens the new version.
+#[tauri::command(async)]
+fn update_install(a: State<App>, app: tauri::AppHandle) -> Result<(), String> {
+    let run = || -> Result<(), String> {
+        let u = update::check(env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())?.ok_or("none")?;
+        let to = a.dir.join("update.exe");
+        update::download(&u, &to).map_err(|e| e.to_string())?;
+        std::process::Command::new(&to).args(["/S", "/UPDATE"]).spawn().map_err(|e| e.to_string())?;
+        Ok(())
+    };
+    run().map_err(|e| { tracing::warn!("update: {e}"); e })?;
+    a.eng.disconnect();
+    std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(700)); app.exit(0); });
+    Ok(())
+}
+
 /// kind: "enrol" | "record" | "stop"
 #[tauri::command]
 fn voice_job(a: State<App>, kind: String, action: String) {
@@ -154,6 +176,7 @@ fn main() {
                 for f in std::fs::read_dir(old).into_iter().flatten().flatten().filter(|f| f.path().is_file()) { let _ = std::fs::copy(f.path(), dir.join(f.file_name())); }
             }
             fs::create_dir_all(&dir)?;
+            let _ = fs::remove_file(dir.join("update.exe")); // left by the update that just ran
             // Warnings of this run only; it never holds passwords or chat.
             if let Ok(f) = fs::File::create(dir.join("log.txt")) {
                 let _ = tracing_subscriber::fmt().with_ansi(false).with_max_level(tracing::Level::WARN).with_writer(Mutex::new(f)).try_init();
@@ -179,7 +202,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, set_audio, protect, connect, disconnect, net, mutes, monitor, fx, fx_stop, fx_playing,
             bot_start, bot_stop, bot, pick, set_keys, open_link, win,
-            voice_job, voice_state, voice_forget, latch, chirp, open_log])
+            voice_job, voice_state, voice_forget, latch, chirp, open_log, update_check, update_install])
         .run(tauri::generate_context!())
         .expect("could not start");
 }

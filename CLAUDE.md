@@ -5,7 +5,7 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 ## His decisions
 - English is the main language everywhere: app default, installer, docs. Persian is only a second language inside the app.
 - Very light. No frameworks, no idle animation; drawing stops when nothing moves.
-- Theme 1 (default) is `artech`, from his own design system (github.com/artechio/design-system). Theme 2 is `panel` (LED look). He likes theme 1 **as it is in this repo**. Futuristic, terminal, modern.
+- The default theme is `panel` (LED look) for now; he will design the next one with Stitch. `light` (`ui/light.css`) is the LED look in daylight. `artech` comes from his own design system (github.com/artechio/design-system) and he likes it **as it is in this repo**. Futuristic, terminal, modern.
 - Rejected: too minimal; a green/rainbow Discord look; 3D voxel emblems in place of avatars. Do not bring these back.
 - The repository is public and the licence is GPL-3.0-or-later, so nobody can turn it into a closed product. Everything committed here is visible to the world: no server addresses, no private chat, no secrets. New dependencies must be GPL-compatible.
 - Build only when he wants an installer.
@@ -14,19 +14,23 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - The in-app downloads of the chat block .exe files, so hand over an installer as a zip.
 
 ## Checks (local)
-- `cargo test -p voxio-core --lib` (14 tests)
-- `python3 test/shots.py` runs the interface flows, `python3 test/shots.py themes` takes both themes in both languages. Needs Playwright; writes to /tmp/shots.
+- `cargo test -p voxio-core --lib` (17 tests)
+- `python3 test/shots.py` runs the interface flows, `python3 test/shots.py themes` takes all themes in both languages. Needs Playwright; writes to /tmp/shots.
 - Examples in `core/examples`: gate_eval, cmd_eval, worker_eval, spk_eval need sample recordings; parse feeds odd server messages to the library.
 
 ## How things work
 - Audio: cpal → echo cancel/noise/gain (sonora) → RNNoise → speaker gate (GE2E LSTM in `voiceid.rs`) → Opus. Voice commands: MFCC templates + DTW (`voicecmd.rs`).
+- The gate keeps the 160 ms before it opened (not with push-to-talk) and catches up through `Held`.
+- Noise of others: `Clean` in `audio.rs`, one RNNoise per speaker. Skipped for OpusMusic and for Vox I/O clients, which announce themselves with the metadata `vox-io`; one person can be switched by hand.
+- Updates: `core/src/update.rs` reads GitHub releases. A release must have the asset `VoxIO-Setup.exe` (exact name) and a tag like `v0.9.0`; the checksum comes from GitHub. The installer gets `/S /UPDATE`, waits for the app to close and opens it again. Pre-releases count.
+- A cloud session may not create releases; he publishes them himself.
 - Text: the Persian string is the key, English is in `ui/en.js`. A new string needs an entry there.
 - `ui/artech.css` sits on top of `ui/app.css`.
 - Version is in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `installer/voxio.nsi`.
 - `vendor/tsclientlib` is patched: unreadable or missing values become defaults instead of dropping the whole message, and a move into an unknown channel still counts (`utils/ts-bookkeeping`).
 
 ## Open problem: voice on a real server
-An older version sent and played no voice. It still thought he was in the default channel, which needs talk power, after the server had moved the user. Fixed in the code, **not confirmed on a real server yet; ask how 0.8.1 behaves**:
+An older version sent and played no voice. It still thought he was in the default channel, which needs talk power, after the server had moved the user. Fixed in the code, **not confirmed on a real server yet; ask how 0.9.0 behaves**:
 - Vendored library: unreadable values no longer drop a message, so the channel stays current. Incoming voice is judged by our own mute setting, and unencrypted voice is refused only when the server is ForcedOn.
 - `core/src/net.rs` sends unless muted or away; talk power is left to the server. A mute pressed while connecting is sent once connected.
 - The strip says so when talk power is missing or he is away.

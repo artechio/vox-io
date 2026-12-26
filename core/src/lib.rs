@@ -4,6 +4,7 @@ pub mod dsp;
 pub mod music;
 pub mod net;
 pub mod sounds;
+pub mod update;
 pub mod voicecmd;
 pub mod voiceid;
 
@@ -38,6 +39,7 @@ impl Engine {
         let sh = Shared::new(cfg);
         let _ = sh.emit.set(emit.clone());
         *sh.voice.lock().unwrap() = voice;
+        { let on = sh.cfg.lock().unwrap().clean_in; sh.mix.lock().unwrap().clean.on = on; }
         let (tx, rx) = std::sync::mpsc::sync_channel(64);
         { let s = sh.clone(); std::thread::spawn(move || audio::mic_worker(s, rx)); }
         { let s = sh.clone(); std::thread::spawn(move || audio::device_thread(s, tx)); }
@@ -55,17 +57,19 @@ impl Engine {
         Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Mutex::new(None), last: Default::default(), here: Default::default(), clips: Default::default() })
     }
 
-    pub fn set_cfg(&self, c: AudioCfg) { *self.sh.cfg.lock().unwrap() = c; self.sh.cfg_ver.fetch_add(1, Relaxed); }
+    pub fn set_cfg(&self, c: AudioCfg) { self.sh.mix.lock().unwrap().clean.on = c.clean_in; *self.sh.cfg.lock().unwrap() = c; self.sh.cfg_ver.fetch_add(1, Relaxed); }
 
     /// Returns the identity to save.
     pub fn connect(&self, mut req: ConnectReq) -> String {
+        // First the number, then goodbye: the old connection falls silent at once.
+        let gen = self.sh.gen.fetch_add(1, Relaxed) + 1;
         self.disconnect();
+        *self.sh.sink.lock().unwrap() = None;
         let (id, saved) = net::identity(&req.identity);
         req.identity = saved.clone();
         *self.last.lock().unwrap() = req.clone();
-        let gen = self.sh.gen.fetch_add(1, Relaxed) + 1;
         *self.here.lock().unwrap() = None;
-        { let mut m = self.sh.mix.lock().unwrap(); m.handler.reset(); m.volumes.clear(); m.levels.clear(); }
+        { let mut m = self.sh.mix.lock().unwrap(); m.handler.reset(); m.volumes.clear(); m.levels.clear(); m.clean.clear(); }
         let (tx, rx) = unbounded_channel();
         *self.net.lock().unwrap() = Some(tx);
         let (sh, e, here) = (self.sh.clone(), self.emit.clone(), self.here.clone());

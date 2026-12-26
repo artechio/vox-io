@@ -9,7 +9,7 @@ use cpal::{FromSample, SampleFormat, SizedSample};
 use nnnoiseless::DenoiseState;
 use serde::{Deserialize, Serialize};
 use sonora::{config as sc, AudioProcessing, Config, StreamConfig};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
@@ -19,6 +19,8 @@ use tsclientlib::{audio::AudioHandler, ClientId};
 use tsproto_packets::packets::{AudioData, CodecType, OutAudio, OutPacket};
 
 pub const FRAME: usize = 480;
+/// Kept from before the gate opened: 160 ms.
+const PRE: usize = 48 * 160;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -41,10 +43,12 @@ pub struct AudioCfg {
     pub only_me: bool,
     /// Listen for spoken commands.
     pub commands: bool,
+    /// Remove noise from people whose client did not do it.
+    pub clean_in: bool,
 }
 impl Default for AudioCfg {
     fn default() -> Self {
-        Self { input: None, output: None, noise: "strong".into(), echo: true, agc: true, mode: "voice".into(), threshold: -48.0, mic_gain: 1.0, out_gain: 1.0, fx_local: 0.6, only_me: false, commands: false }
+        Self { input: None, output: None, noise: "strong".into(), echo: true, agc: true, mode: "voice".into(), threshold: -48.0, mic_gain: 1.0, out_gain: 1.0, fx_local: 0.6, only_me: false, commands: false, clean_in: true }
     }
 }
 
@@ -57,6 +61,33 @@ pub struct Mix {
     pub levels: HashMap<ClientId, f32>,
     pub fx: Vec<Fx>,
     pub monitor: VecDeque<f32>,
+    pub clean: Clean,
+}
+
+/// Noise removal for what others send. Music would be destroyed by it, and Vox I/O has cleaned its own voice already.
+#[derive(Default)]
+pub struct Clean {
+    pub on: bool,
+    /// What the user picked for one person.
+    pub pick: HashMap<ClientId, bool>,
+    pub vox: HashSet<ClientId>,
+    pub music: HashSet<ClientId>,
+    den: HashMap<ClientId, Box<DenoiseState<'static>>>,
+}
+impl Clean {
+    pub fn wants(&self, id: &ClientId) -> bool { !self.music.contains(id) && self.pick.get(id).copied().unwrap_or(self.on && !self.vox.contains(id)) }
+    pub fn forget(&mut self, id: &ClientId) { self.pick.remove(id); self.vox.remove(id); self.music.remove(id); self.den.remove(id); }
+    pub fn clear(&mut self) { *self = Self { on: self.on, ..Default::default() }; }
+    /// 10 ms of 48 kHz stereo, in place.
+    fn run(&mut self, id: &ClientId, x: &mut [f32]) {
+        if x.len() != FRAME * 2 || !self.wants(id) { return; }
+        let d = self.den.entry(*id).or_insert_with(DenoiseState::new);
+        let (mut i, mut o) = ([0f32; FRAME], [0f32; FRAME]);
+        for (m, s) in i.iter_mut().zip(x.chunks_exact(2)) { *m = (s[0] + s[1]) * 0.5 * 32768.0; }
+        d.process_frame(&mut o, &i);
+        // A little of the original stays, so soft first and last sounds are not swallowed.
+        for (s, (o, i)) in x.chunks_exact_mut(2).zip(o.iter().zip(&i)) { let v = (o * 0.9 + i * 0.1) / 32768.0; s[0] = v; s[1] = v; }
+    }
 }
 
 pub struct Shared {
@@ -155,6 +186,9 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
     let mut fifo: Vec<f32> = Vec::new();
     let mut pcm: Vec<f32> = Vec::with_capacity(960);
     let mut hold = 0u32;
+    // The gate needs a moment to recognise speech; this is what was said meanwhile.
+    let mut pre: VecDeque<f32> = VecDeque::with_capacity(PRE + FRAME);
+    let mut flow = false;
     let mut sending = false;
     let mut clock = Instant::now();
     let mut buf = [0u8; 480];
@@ -221,8 +255,15 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
             let mut open = job == Job::None && !muted && match cfg.mode.as_str() {
                 "ptt" => sh.ptt.load(Relaxed) || sh.latch.load(Relaxed),
                 "open" => true,
-                _ => { if db > cfg.threshold && vad > 0.45 { hold = 35; } else { hold = hold.saturating_sub(1); } hold > 0 }
+                // Once open, quieter speech keeps it open, so the end of a sentence is not lost.
+                _ => { if (db > cfg.threshold && vad > 0.45) || (hold > 0 && db > cfg.threshold - 12.0 && vad > 0.3) { hold = 45; } else { hold = hold.saturating_sub(1); } hold > 0 }
             };
+            let auto = !matches!(cfg.mode.as_str(), "ptt" | "open");
+            if muted || job != Job::None { pre.clear(); }
+            // Never with a key: nothing said before the press may go out.
+            if open && !flow && auto && held.len() == 0 { let (a, b) = pre.as_slices(); held.push(a); held.push(b); }
+            if open { pre.clear(); } else if auto && !muted && job == Job::None { pre.extend(&f); while pre.len() > PRE { pre.pop_front(); } }
+            flow = open;
             match voice.me.as_ref().filter(|_| cfg.only_me) {
                 Some(me) => {
                     let who = gate.push(me, &cl.clean, db, vad);
@@ -239,7 +280,12 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
                         if passing { held.pull(&mut f); open = true; } else { held.clear(); }
                     } else { passing = false; }
                 }
-                None => sh.who.store(3, Relaxed),
+                None => {
+                    sh.who.store(3, Relaxed);
+                    if muted { held.clear(); }
+                    else if open && auto { held.push(&f); held.pull(&mut f); }
+                    else if held.len() > 0 { held.pull(&mut f); open = true; }
+                }
             }
             if !open { f = [0.0; FRAME]; }
             let fx = {
@@ -288,14 +334,15 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
         let mut g = sh.mix.lock().unwrap();
         let m = &mut *g;
         for (id, q) in m.handler.get_mut_queues().iter_mut() { q.volume = m.volumes.get(id).copied().unwrap_or(1.0); }
-        let levels = &mut m.levels;
+        let (levels, clean) = (&mut m.levels, &mut m.clean);
         for l in levels.values_mut() { *l *= 0.9; }
         let gone = m.handler.fill_buffer_with_proc(out, |id, x| {
+            clean.run(id, x);
             let l = (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt();
             let e = levels.entry(*id).or_insert(0.0);
             *e = e.max(l);
         });
-        for id in gone { levels.remove(&id); }
+        for id in gone { levels.remove(&id); clean.den.remove(&id); }
         if deaf { out.fill(0.0); }
         for v in out.iter_mut() { *v *= gain; }
         for s in m.fx.iter_mut() {
@@ -493,6 +540,52 @@ mod tests {
         let (a, b) = (rms_db(&v), rms_db(&heard));
         println!("{} packets, largest {largest} bytes, spoken {a:.1} dB, heard {b:.1} dB", pk.len());
         assert!((a - b).abs() < 2.0 && largest < 480);
+    }
+    /// Speech after silence must arrive with its soft first and last sounds.
+    #[test]
+    fn gate_keeps_the_edges() {
+        use tsproto_packets::packets::{Direction, InAudioBuf};
+        let sh = Shared::new(AudioCfg { echo: false, agc: false, ..Default::default() });
+        let (tx, rx) = std::sync::mpsc::sync_channel(8);
+        let (otx, mut orx) = mpsc::channel(4096);
+        *sh.sink.lock().unwrap() = Some(otx);
+        let h = { let s = sh.clone(); std::thread::spawn(move || mic_worker(s, rx)) };
+        // 2 s of near silence, 2 s of speech that fades in and out, 2 s of near silence.
+        let mut r = Rng(9);
+        let mut v: Vec<f32> = (0..96000).map(|_| r.n() * 1e-4).collect();
+        let n = 96000; let sp = voice(2, 5);
+        v.extend(sp.iter().enumerate().map(|(i, x)| x * (i.min(n - i) as f32 / 9600.0).min(1.0)));
+        v.extend((0..96000).map(|_| r.n() * 1e-4));
+        for c in v.chunks(480) { tx.send(c.to_vec()).unwrap(); }
+        drop(tx); h.join().unwrap();
+        let mut dec = audiopus::coder::Decoder::new(SampleRate::Hz48000, Channels::Mono).unwrap();
+        let mut out = vec![];
+        while let Ok(p) = orx.try_recv() {
+            let c = InAudioBuf::try_new(Direction::C2S, p.into_vec()).unwrap();
+            let AudioData::C2S { data, .. } = *c.data().data() else { panic!() };
+            if data.is_empty() { continue; }
+            let mut b = [0f32; 960]; dec.decode_float(Some(data.try_into().unwrap()), (&mut b[..]).try_into().unwrap(), false).unwrap(); out.extend(b);
+        }
+        let e = |x: &[f32]| x.iter().map(|v| v * v).sum::<f32>();
+        // The same speech, cleaned but never gated.
+        let mut cl = Cleaner::new(&AudioCfg { echo: false, agc: false, ..Default::default() });
+        let mut all = vec![]; for c in v.chunks_exact(FRAME) { let mut x: [f32; FRAME] = c.try_into().unwrap(); cl.near(&mut x); all.extend(x); }
+        let kept = e(&out) / e(&all);
+        // Loudness of the first audible 100 ms, against where the speech really starts.
+        let first = |x: &[f32]| x.chunks(480).position(|c| rms_db(c) > -60.0).unwrap();
+        let (lead, len) = (first(&out), out.len() as f32 / 48000.0);
+        println!("sent {len:.2} s, energy kept {kept:.3}, quiet lead {lead} frames");
+        assert!(kept > 0.9 && lead > 0 && (2.2..3.2).contains(&len));
+    }
+    #[test]
+    fn noise_from_others_is_removed_but_music_is_not() {
+        let noisy = |c: &mut Clean| { let mut r = Rng(3); let mut e = 0.0; for k in 0..300 { let mut x = [0f32; FRAME * 2]; for s in x.chunks_exact_mut(2) { s[0] = r.n() * 0.02; s[1] = s[0]; } c.run(&ClientId(1), &mut x); if k > 200 { e += x.iter().map(|v| v * v).sum::<f32>(); } } e };
+        let raw = noisy(&mut Clean::default());
+        println!("noise from others: {:.1} dB", 10.0 * (noisy(&mut Clean { on: true, ..Default::default() }) / raw).log10());
+        assert!(noisy(&mut Clean { on: true, ..Default::default() }) < raw * 0.1);
+        assert_eq!(noisy(&mut Clean { on: true, music: [ClientId(1)].into(), ..Default::default() }), raw);
+        assert_eq!(noisy(&mut Clean { on: true, vox: [ClientId(1)].into(), ..Default::default() }), raw);
+        assert!(noisy(&mut Clean { pick: [(ClientId(1), true)].into(), vox: [ClientId(1)].into(), ..Default::default() }) < raw * 0.1);
     }
     #[test]
     fn soundboard_reaches_channel_without_a_mic() {

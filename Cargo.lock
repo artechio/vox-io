@@ -5470,7 +5470,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "voxio"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "open",
  "serde",
@@ -5495,6 +5495,7 @@ dependencies = [
  "nnnoiseless",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sonora",
  "symphonia",
  "time",

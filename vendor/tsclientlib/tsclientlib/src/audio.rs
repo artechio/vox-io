@@ -346,7 +346,7 @@ impl AudioQueue {
 	///
 	/// Returns `true` in the second return value when the stream ended,
 	/// `false` when it continues normally.
-	pub fn get_next_data(&mut self, len: usize) -> Result<(&[f32], bool)> {
+	pub fn get_next_data(&mut self, len: usize) -> Result<(&mut [f32], bool)> {
 		let _span = self.span.clone().entered();
 		if self.buffering_samples > 0 {
 			if self.buffered_for_samples >= MAX_BUFFER_TIME {
@@ -364,7 +364,7 @@ impl AudioQueue {
 					buffering_samples = self.buffering_samples,
 					"Buffering"
 				);
-				return Ok((&[], false));
+				return Ok((&mut [], false));
 			}
 		}
 		// Need to refill buffer
@@ -377,7 +377,7 @@ impl AudioQueue {
 			if let Some(packet) = self.packet_buffer.pop_front() {
 				if packet.packet.data().data().data().len() <= 1 {
 					// End of stream
-					return Ok((&self.decoded_buffer, true));
+					return Ok((&mut self.decoded_buffer, true));
 				}
 
 				self.packet_buffer_samples -= packet.samples;
@@ -453,7 +453,7 @@ impl AudioQueue {
 		}
 
 		self.decoded_pos = len;
-		Ok((&self.decoded_buffer[..len], false))
+		Ok((&mut self.decoded_buffer[..len], false))
 	}
 }
 
@@ -480,10 +480,10 @@ impl<Id: Clone + Debug + Eq + Hash + PartialEq> AudioHandler<Id> {
 	/// `buf` is not cleared before filling it.
 	///
 	/// Same as [`fill_buffer`] but before merging a queue into the output buffer, a preprocessor
-	/// function is called. The queue volume is applied after calling the preprocessor.
+	/// function is called, which may change the samples. The queue volume is applied after calling the preprocessor.
 	///
 	/// Returns the clients that are not talking anymore.
-	pub fn fill_buffer_with_proc<F: FnMut(&Id, &[f32])>(
+	pub fn fill_buffer_with_proc<F: FnMut(&Id, &mut [f32])>(
 		&mut self, buf: &mut [f32], mut handle: F,
 	) -> Vec<Id> {
 		trace!(len = buf.len(), "Filling audio buffer");

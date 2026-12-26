@@ -13,6 +13,7 @@ sonora = "0.3"
 nnnoiseless = { version = "0.5", default-features = false }
 symphonia = { version = "0.5", features = ["mp3", "aac", "isomp4", "flac", "ogg", "vorbis", "wav", "pcm"] }
 ureq = "2"
+sha2 = "0.10"
 anyhow = "1"
 futures = "0.3"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros"] }

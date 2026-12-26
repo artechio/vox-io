@@ -6,9 +6,9 @@ CHAT = '''()=>{fire('mic',{db:-30,tx:false,inOk:true,outOk:true,who:3});fire('ne
 async def tour_all(only=None):
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files']); errs = []
-        for theme in ('artech', 'panel'):
+        for theme in ('panel', 'light', 'artech'):
             for lang in ('en', 'fa'):
-                T = f'{theme}-{lang}-'; pf = '{"guided":true,"toured":true,"lang":"fa","theme":"panel","lang":"%s","theme":"%s","servers":[{"address":"ts.x.ir","nickname":"Sajjad","title":"Night LAN"}]}' % (lang, theme)
+                T = f'{theme}-{lang}-'; pf = '{"guided":true,"toured":true,"lang":"fa","theme":"panel","lang":"%s","theme":"%s","led":true,"servers":[{"address":"ts.x.ir","nickname":"Sajjad","title":"Night LAN"}]}' % (lang, theme)
                 g = await b.new_page(viewport={'width': 1120, 'height': 720}); g.on('pageerror', lambda e: errs.append(str(e))); g.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
                 await g.add_init_script(f'window.demoPrefs={pf}'); await g.add_init_script(path=str(R/'test/mock.js')); await g.goto(f'file://{R}/ui/index.html'); await g.wait_for_timeout(200)
                 await g.evaluate("()=>{let n=0;setInterval(()=>{fire('mic',{db:-56+44*Math.abs(Math.sin(n*.3)*Math.sin(n++*.07+.6)),tx:n%60>25,inOk:true,outOk:true,who:3})},60)}"); await g.wait_for_timeout(4500); await g.screenshot(path=O/(T+'1.png'))

@@ -12,7 +12,7 @@ use tsclientlib::{
     audio::Error as AudioError, data, events::{Event, PropertyId, PropertyValue}, prelude::*, ChannelId, ClientId, ClientType, Connection, DisconnectOptions, Error,
     Identity, MessageTarget, OutCommandExt, StreamItem,
 };
-use tsproto_packets::packets::AudioData;
+use tsproto_packets::packets::{AudioData, CodecType};
 
 #[derive(Clone, Debug, Deserialize, Serialize, Default)]
 #[serde(default)]
@@ -27,6 +27,8 @@ pub enum NetCmd {
     Away { on: bool, #[serde(default)] text: String },
     Rename { name: String },
     Volume { id: u16, volume: f32 },
+    /// Noise removal for one person; none means the general setting.
+    Clean { id: u16, on: Option<bool> },
     #[serde(skip)] Mutes,
     #[serde(skip)] Quit,
 }
@@ -86,6 +88,9 @@ pub fn ordered(chs: &HashMap<ChannelId, data::Channel>) -> Vec<(ChannelId, u32)>
     out
 }
 
+/// Vox I/O says so when it connects; other clients leave the field empty.
+fn is_vox(c: &data::Client) -> bool { c.metadata == "vox-io" }
+
 fn snapshot(con: &Connection) -> Option<Value> {
     let s = con.get_state().ok()?;
     let channels: Vec<Value> = ordered(&s.channels).into_iter().filter_map(|(id, depth)| {
@@ -97,7 +102,7 @@ fn snapshot(con: &Connection) -> Option<Value> {
         let groups: Vec<&str> = c.server_groups.iter().filter_map(|g| s.server_groups.get(g)).filter(|g| g.name != "Guest" && g.name != "Normal").map(|g| g.name.as_str()).collect();
         json!({ "id": c.id.0, "name": c.name, "channel": c.channel.0.to_string(), "uid": c.uid.as_ref().map(|u| u.to_string()),
             "mic": !c.input_muted && c.input_hardware_enabled, "ears": !c.output_muted && c.output_hardware_enabled,
-            "away": c.away_message, "rec": c.is_recording, "groups": groups, "power": c.talk_power, "granted": c.talk_power_granted })
+            "away": c.away_message, "rec": c.is_recording, "groups": groups, "power": c.talk_power, "granted": c.talk_power_granted, "vox": is_vox(c) })
     }).collect();
     clients.sort_by_key(|c| c["name"].as_str().unwrap_or("").to_lowercase());
     Some(json!({ "server": s.server.name, "me": s.own_client.0, "channels": channels, "clients": clients }))
@@ -142,6 +147,8 @@ pub async fn say_goodbye(con: &mut Connection) {
 }
 
 pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut rx: mpsc::UnboundedReceiver<NetCmd>, me: Arc<std::sync::Mutex<Option<(u64, String)>>>, gen: u32) {
+    // Whatever an old connection still has to say must not reach the screen of the next one.
+    let emit: Emit = { let (e, s) = (emit, sh.clone()); Arc::new(move |n, v| if s.gen.load(Relaxed) == gen { e(n, v) }) };
     emit("status", json!({ "state": "connecting" }));
     let mutes = || (sh.muted.load(Relaxed), sh.deaf.load(Relaxed));
     // What the server last heard from us. The local copy of the server is not asked: it can be stale.
@@ -170,7 +177,8 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                     let from = match p.data().data() { AudioData::S2C { from, .. } | AudioData::S2CWhisper { from, .. } => ClientId(*from), _ => continue };
                     if voice.got == 0 { tracing::warn!("first voice packet received"); }
                     voice.got += 1;
-                    let r = sh.mix.lock().unwrap().handler.handle_packet(from, p);
+                    let music = p.data().data().codec() == CodecType::OpusMusic;
+                    let r = { let mut m = sh.mix.lock().unwrap(); if music { m.clean.music.insert(from); } else { m.clean.music.remove(&from); } m.handler.handle_packet(from, p) };
                     // Late or doubled packets are normal on a network; the rest would mean silence.
                     if let Err(e) = r { voice.bad += 1; if matches!(e, AudioError::UnsupportedCodec(_) | AudioError::CreateDecoder(_) | AudioError::GetPacketSample(_)) { voice.fail(e.to_string()); } }
                 }
@@ -221,7 +229,9 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
             _ = log.tick() => voice.report(&sh),
             _ = tick.tick() => {
                 voice.peak = voice.peak.max(f32::from_bits(sh.mic_db.load(Relaxed)));
-                if dirty && up { voice.room(&con); if let Some(s) = snapshot(&con) {
+                if dirty && up { voice.room(&con);
+                    if let Ok(s) = con.get_state() { sh.mix.lock().unwrap().clean.vox = s.clients.values().filter(|c| is_vox(c)).map(|c| c.id).collect(); }
+                    if let Some(s) = snapshot(&con) {
                     let own = s["me"].as_u64();
                     if let Some(c) = s["clients"].as_array().and_then(|a| a.iter().find(|c| c["id"].as_u64() == own)) {
                         *me.lock().unwrap() = c["channel"].as_str().and_then(|c| c.parse().ok()).map(|c| (c, s["server"].as_str().unwrap_or("").to_string()));
@@ -241,7 +251,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
     if sh.gen.load(Relaxed) != gen { return; }
     *sh.sink.lock().unwrap() = None;
     *me.lock().unwrap() = None;
-    { let mut m = sh.mix.lock().unwrap(); m.handler.reset(); m.volumes.clear(); m.levels.clear(); }
+    { let mut m = sh.mix.lock().unwrap(); m.handler.reset(); m.volumes.clear(); m.levels.clear(); m.clean.clear(); }
     emit("status", bye.unwrap_or(json!({ "state": "off" })));
 }
 
@@ -262,7 +272,7 @@ fn on_event(con: &Connection, e: Event, sh: &Shared, emit: &Emit, bye: &mut Opti
         }
         Event::PropertyRemoved { id: PropertyId::Client(id), old, invoker, extra } => {
             let mut m = sh.mix.lock().unwrap();
-            m.volumes.remove(&id); m.levels.remove(&id); m.handler.get_mut_queues().remove(&id);
+            m.volumes.remove(&id); m.levels.remove(&id); m.clean.forget(&id); m.handler.get_mut_queues().remove(&id);
             if id == me {
                 *bye = Some(json!({ "state": "off", "code": format!("{:?}", extra.reason), "by": invoker.map(|i| i.name) }));
             } else if let PropertyValue::Client(c) = old { emit("people", json!({ "what": "left", "why": extra.reason.map(|r| format!("{r:?}")), "id": id.0, "name": c.name, "by": invoker.map(|i| i.name), "channel": c.channel.0.to_string() })); }
@@ -292,6 +302,7 @@ fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(
         NetCmd::Away { on, text } => { let u = s.client_update().set_away(on.then_some(text.as_str())); u.send_with_result(con)?; }
         NetCmd::Rename { name } => { let u = s.client_update().set_name(&name); u.send_with_result(con)?; }
         NetCmd::Volume { id, volume } => { sh.mix.lock().unwrap().volumes.insert(ClientId(id), volume.clamp(0.0, 3.0)); }
+        NetCmd::Clean { id, on } => { let p = &mut sh.mix.lock().unwrap().clean.pick; match on { Some(v) => { p.insert(ClientId(id), v); } None => { p.remove(&ClientId(id)); } } }
         NetCmd::Mutes => { let u = s.client_update().set_input_muted(sh.muted.load(Relaxed)).set_output_muted(sh.deaf.load(Relaxed)); u.send_with_result(con)?; }
         NetCmd::Quit => {}
     }

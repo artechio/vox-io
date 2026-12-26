@@ -1,0 +1,40 @@
+/* Theme "Light": the LED panel in daylight. Same shapes, dark lamps on a pale board. */
+[data-theme=light]{
+  --bg:#e6e8eb;--cell:#f1f2f4;--cell2:#fafbfc;--cell3:#dfe2e7;--hair:#0e131a24;--rim:inset 0 0 0 1px #0e131a1c;--mark:#0e131ab0;
+  --text:#14181e;--dim:#505761;--faint:#666d77;--blue:#2f66b8;--blue2:#c9dbf5;--green:#137a50;--green2:#cdeedd;--amber:#b3520a;--amber2:#fbe0c8;--no:#ac4c08;
+  --hatch:repeating-linear-gradient(115deg,#0000 0 7px,#0e131a08 7px 14px);color-scheme:light;
+
+  body{background:radial-gradient(90vw 70vh at 70% -10%,#f6f7f8,#e0e3e7 70%)}
+  :is(h1,.step h2,.tile.big b){background:linear-gradient(var(--to),#14181e 45%,#14181e8c);background-clip:text;color:transparent}
+  .show b{background:linear-gradient(195deg,#14181e,#14181e30 85%);background-clip:text;color:transparent}
+  :is(#connect label,.key)::after{border-color:#0e131a80}
+  input:not([type=range],[type=checkbox]):focus,select:focus{border-color:#0e131a80}
+  input[type=range]{background-image:repeating-linear-gradient(90deg,#0e131a4d 0 1px,#0000 1px 6px)}
+  ::-webkit-scrollbar-thumb{background:#0e131a33}
+  #lines line{stroke:#0e131a1f}#lines circle{fill:#14181e}
+  #winbtns button[data-win=close]:hover{color:#fff}#update{color:#fff}
+
+  .room.here{background:linear-gradient(var(--to),var(--blue2),#c9dbf566);color:#12325f}.room.here em{color:#2a5593}
+  .who.on{color:var(--blue)}.who.on .av{color:#fff}
+  .tile .av{background-image:linear-gradient(195deg,#14181ea6,#14181e17 82%)}.tile.on .av{background-image:linear-gradient(195deg,#12325f,#12325f4d 85%)}
+  .tile::before{background:radial-gradient(120% 90% at 50% 110%,#7ea6dfb3,#c9dbf5cc 55%,#c9dbf566)}.tile.on .st{color:#24426f}
+  .mini button:hover,.fxw button:hover{background:#d2d6dc}.wid .go2:hover{background:#0e131a08}
+  .eq i{background-color:#0e131a24}.fxw button.on{color:#fff}
+
+  #dock[data-s=tx] #micText{color:#0c6340;border-color:#137a5066}#dock[data-s=no] #micText{color:#96420a;border-color:#b3520a66}
+  #dock[data-s=tx] small{color:#1b6a49}#dock[data-s=no] small{color:#854313}#mic.no,#ears.no{color:#ac4c08}
+
+  .msg p{color:#2a3038}:is(.msg a,.note a,#chatTabs button.new,.ctl button[aria-pressed=true],#dlg li .text){color:#2159ab}
+  .pad{background:linear-gradient(170deg,#fafbfc,#eceef1);box-shadow:var(--rim)}.pad:hover{background:#dfe2e7}.pad.on{background:radial-gradient(120% 100% at 50% 110%,#8db1e6,var(--blue2))}
+  .prog,.gate i,.bar{background:#0e131a26}.prog i{background:#14181e}.q.cur{color:#12325f;background:linear-gradient(var(--to),var(--blue2),#c9dbf500)}
+
+  :is(.toast,#tip){color:#f4f5f7}#tip .text{color:#cfd3d9}#tip .text:hover{background:#2b313a}#tip .go{background:#f4f5f7;color:#14181e}
+  #pop{background:#fcfcfd;box-shadow:0 0 0 1px #0e131a26,0 24px 60px -14px #0e131a80}
+  dialog{background:linear-gradient(170deg,#fafbfc,#eff1f3);box-shadow:0 40px 100px -20px #0e131a99}dialog::backdrop{background:#2b313a80}#hole{box-shadow:0 0 0 200vmax #2b313a99}
+  fieldset{background:linear-gradient(170deg,#fff,#ffffff80)}.seg button[aria-pressed=true]{color:#f7f8f9}
+  .sw{border-color:#0e131a59}.sw:checked{border-color:#137a5099}.sw:checked::after{background:#137a50}
+  .gate i::before{background:var(--c,#0e131a70)}
+  .cmd.live{background:radial-gradient(130% 150% at 100% 120%,#8db1e6,var(--blue2) 70%)}.cmd.live small{color:#24426f}.cmd.has small{color:#137a50}
+  .dots i{background:#0e131a2e}.dots i.y{background:#14181e}.lang[aria-pressed=true]{background:radial-gradient(130% 120% at 50% 120%,#8db1e6,var(--blue2) 70%)}
+  .show .led{color:#137a50}.bar i{background:#137a50}
+}
