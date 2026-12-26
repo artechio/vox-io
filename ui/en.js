@@ -381,7 +381,7 @@ const EN = {
  "{0} بره کجا؟": "Move {0} where?",
  "ببرش": "Move",
  "مایکت زیادی بلنده": "Your mic is too loud",
- "توی ویندوز کمش کن": "Turn it down in Windows",
+ "توی ویندوز کمش کن": "Lower it in Windows",
  "چی بشنوی؟": "What you hear",
  "موزیک بات‌ها": "Music bots",
  "ساندبورد بقیه": "Soundboards of others",

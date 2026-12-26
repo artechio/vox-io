@@ -135,6 +135,22 @@ async def over(b):
     await o.evaluate("()=>fire('talk',{2:.1,3:.1,5:.1})"); assert await o.locator('.p b').count() == 2 and '2 more' in await o.locator('.more').inner_text()
     await o.evaluate("()=>{fire('talk',{});fire('mic',{db:-90,tx:false})}"); assert await o.locator('.p.on').count() == 0 and await o.locator('.p b').count() == 2, 'they linger'; await o.wait_for_timeout(1500); assert await o.evaluate(rows) == []
     assert await o.evaluate("()=>['fa','en'].map(lang=>{set({...v,lang,lines:[{name:'',text:'\u2068'+(lang==='fa'?'masih':'علی')+'\u2069 x',until:Date.now()+9e4}]});return document.querySelector('.l span').dir})") == ['rtl', 'ltr']; await o.close(); return g
+async def dock(b):
+    # the strip at the bottom: words, meter and slider never lie on each other or leave their place, however narrow the window
+    async def one(theme, lang):
+        g = await page(b, theme=theme, lang=lang); await join(g); await g.evaluate("()=>{drawDock=()=>{}}")
+        for w in (720, 861, 960, 1120, 1400):
+            await g.set_viewport_size({'width': w, 'height': 600}); await g.wait_for_timeout(350)
+            bad = await g.evaluate("""()=>{const b=$('#micText'),B=b.getBoundingClientRect(),D=$('#dock').getBoundingClientRect(),out=[];
+             for(const [t,s] of [['اجازه‌ی حرف زدن نداری',''],['مایکت زیادی بلنده','توی ویندوز کمش کن'],['میکروفون بسته','فرمان‌ها رو می‌شنوه'],['کلید نگه داشته شده','']]){b.replaceChildren(el('span.led',{},tr(t)),s?el('small',{dir:'auto'},tr(s)):'');
+              const p=getComputedStyle(b,'::before'),c=getComputedStyle(b),pad=parseFloat(c.paddingLeft),mw=artech()&&p.content!=='none'?parseFloat(p.width):0,m0=c.direction==='rtl'?B.left+pad:B.right-pad-mw;
+              for(const e of b.children){if(!e.getClientRects().length)continue;const r=document.createRange();r.selectNodeContents(e);const T=r.getBoundingClientRect();if(T.left<B.left||T.right>B.right||T.top<B.top||T.bottom>B.bottom||e.scrollHeight>e.clientHeight+2&&e.matches('small')||mw>1&&T.left<m0+mw-1&&T.right>m0+1)out.push(e.textContent)}}
+             for(const e of $('#dock').querySelectorAll('button,input,output')){const r=e.getBoundingClientRect();if(r.width&&(r.left<D.left||r.right>D.right||e.matches('input')&&r.width<50))out.push(e.id||e.tagName)}return out}"""); assert not bad, (theme, lang, w, bad)
+        return g
+    gs = [await one(t, l) for t, l in (('artech', 'en'), ('artech', 'fa'), ('panel', 'en'))]; g = gs[0]
+    await g.set_viewport_size({'width': 720, 'height': 600}); await g.wait_for_timeout(300); assert not await g.locator('#vol input').is_visible(); await g.click('#outBtn'); await g.locator('#pop input[type=range]').fill('0.5'); assert await g.evaluate("()=>prefs.audio.out_gain===.5&&$('#vol input').value==='0.5'"); await g.screenshot(path='/tmp/dock-pop.png')
+    for x in gs[1:]: g.errs += x.errs
+    return g
 async def default(b):
     # a new install and settings from before 0.9 open in Artech; a theme somebody picked stays
     async def theme(prefs):
@@ -147,5 +163,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (chat, rail, rooms, admin, settings, logo, hear, over, default))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (chat, rail, rooms, admin, settings, logo, hear, over, dock, default))))); await b.close()
 asyncio.run(main())
