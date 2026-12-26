@@ -60,6 +60,8 @@ async def admin(b):
     assert await g.evaluate("()=>net_().text") == 'Come play Dota 2: steam://joinlobby/570/1/2'; return g
 async def settings(b):
     g = await page(b); await join(g); await g.evaluate("()=>{$('#vol input').value=.5;$('#vol input').dispatchEvent(new Event('input'))}"); assert await g.evaluate("()=>prefs.audio.out_gain===.5&&$('#vol output').textContent==='50%'")
+    await g.click('#outBtn'); await g.locator('#pop .dev', has_text='Realtek').click(); assert await g.evaluate("()=>prefs.audio.output==="+"'b'")
+    await g.click('#outBtn'); assert await g.locator('#pop .dev[aria-pressed=true]').inner_text() == 'Headphones (Realtek Audio)'; await g.locator('#pop .dev').first.click(); assert await g.evaluate("()=>prefs.audio.output===null")
     await g.click('#cfgBtn')
     for k in ('voice', 'notify', 'look', 'safe', 'keys', 'sound'): await g.click(f'#cfg [data-tab={k}] >> nth=0'); assert await g.locator('#cfg fieldset').count() > 0
     await g.click('#cfg [data-tab=notify] >> nth=0'); n = "()=>calls.filter(c=>c[0]==='notify').length"; a = await g.evaluate(n); await g.locator('.note-row .sw').nth(4).click(); await g.evaluate(f"()=>({PM})(2,'x','y')"); assert await g.evaluate(n) == a

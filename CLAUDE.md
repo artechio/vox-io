@@ -37,6 +37,7 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - A cloud session may not create releases; he publishes them himself.
 - Text: the Persian string is the key, English is in `ui/en.js`. A new string needs an entry there.
 - `ui/artech.css` sits on top of `ui/app.css`.
+- Logo and icon: `brand/logo.py` holds the equations and writes the SVG files, `brand/icons.py` makes `src-tauri/icons` from them. Icons under 48 px have five bars instead of seven.
 - Version is in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `installer/voxio.nsi`.
 - `vendor/tsclientlib` is patched: unreadable or missing values become defaults instead of dropping the whole message, and a move into an unknown channel still counts (`utils/ts-bookkeeping`).
 

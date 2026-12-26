@@ -490,6 +490,11 @@ const sendMutes = () => { call('mutes', { muted, deaf }); drawDock(); };
 let wasMuted = false;
 /** How loud everybody is, always at hand under the microphone. */
 function drawVol() { const v = prefs.audio.out_gain, i = $('#vol input'); i.value = v; fill(i); $('#vol output').textContent = pct(Math.round(v * 100)); }
+$('#outBtn').onclick = async e => {
+  const at = e.currentTarget, p = $('#pop'), { output } = await call('devices'), cur = output.some(d => d.id === prefs.audio.output) ? prefs.audio.output : null;
+  p.replaceChildren(el('h2', {}, tr('خروجی صدا')), ...[{ id: null, name: tr('پیش‌فرض ویندوز') }, ...output].map(d => el('button.text.dev', { dir: 'auto', ariaPressed: String(d.id === cur), onclick: () => { p.hidePopover(); setAudio({ output: d.id }); } }, d.name)));
+  place(p, at);
+};
 $('#vol input').oninput = e => { setAudio({ out_gain: +e.target.value }); drawVol(); };
 function setMute(v, quiet) { if (v !== muted && !quiet) ring(v ? 'mute' : 'unmute', v ? tr('میکروفون بسته') : tr('میکروفون باز')); muted = v; if (v && latched) { latched = false; call('latch', { on: false }); } if (!v && deaf) deaf = false; sendMutes(); }
 function setDeaf(v) { if (v) wasMuted = muted; deaf = v; muted = v ? true : wasMuted; sendMutes(); }

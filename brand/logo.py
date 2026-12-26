@@ -40,11 +40,20 @@ def segments(n):
     for a, b in zip(KNOTS, KNOTS[1:]):
         p, q, u, v, d = edge(n, a), edge(n, b), slope(n, a), slope(n, b), (b - a)/3
         yield p, (p[0] + u[0]*d, p[1] + u[1]*d), (q[0] - v[0]*d, q[1] - v[1]*d), q
-def bar_path(n, cx):
-    seg = list(segments(n)); at = lambda k, p: f'{f(cx + k*p[0])} {f(p[1])}'
+def bar_path(n, cx, wide=1):
+    seg = list(segments(n)); at = lambda k, p: f'{f(cx + k*wide*p[0])} {f(p[1])}'
     d = 'M' + at(1, seg[0][0]) + ''.join('C' + ' '.join(at(1, p) for p in s[1:]) for s in seg)
     return d + ''.join('C' + ' '.join(at(-1, p) for p in (s[2], s[1], s[0])) for s in reversed(seg)) + 'Z'
 def bars(): return [bar_path(abs(n), C + (1 if n > 0 else -1)*bar(abs(n))[0]) for n in range(-3, 4)]
+
+def few():
+    """Five bars for tiny sizes: the same laws at n = 0, 1.5 and 3, drawn wider so they do not melt together."""
+    return [bar_path(abs(n), C + (1 if n > 0 else -1)*bar(abs(n))[0], 1.32) for n in (-3, -1.5, 0, 1.5, 3)]
+def icon(small):
+    side = 446 if small else 452; x, y = C - side/2, 142 - side/2; r = side*.225
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{f(x)} {f(y)} {side} {side}"><title>Vox I/O</title><rect x="{f(x)}" y="{f(y)}" width="{side}" height="{side}" rx="{f(r)}" fill="#0b0c0e"/>'
+            + ('' if small else f'<rect x="{f(x + 2)}" y="{f(y + 2)}" width="{side - 4}" height="{side - 4}" rx="{f(r - 2)}" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="4"/>')
+            + '<g fill="#fff">' + ''.join(f'<path d="{p}"/>' for p in (few() if small else bars())) + '</g></svg>\n')
 
 def poly(*p): return 'M' + 'L'.join(f'{f(x)} {f(y)}' for x, y in p) + 'Z'
 def ring(cx):
@@ -64,6 +73,7 @@ def svg(paths, box, fill, title='Vox I/O'):
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{box}" fill="{fill}" fill-rule="evenodd"><title>{title}</title>' + ''.join(f'<path d="{p}"/>' for p in paths) + '</svg>\n'
 if __name__ == '__main__':
     out = Path(__file__).parent; full = f'0 -1 {W} 393'; side = 376
+    (out/'voxio-icon.svg').write_text(icon(False)); (out/'voxio-icon-small.svg').write_text(icon(True))
     for name, colour in (('', '#111'), ('-white', '#fff')):
         (out/f'voxio-logo{name}.svg').write_text(svg(bars() + letters(), full, colour))
         (out/f'voxio-mark{name}.svg').write_text(svg(bars(), f'{f(C - side/2)} {f(142 - side/2)} {side} {side}', colour))

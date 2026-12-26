@@ -145,7 +145,7 @@ body.noside #app{grid-template-columns:242px minmax(0,1fr) 0px;padding-inline-en
 
 /* The status strip. */
 #dock{grid-area:dock;display:grid;grid-template:52px minmax(0,1fr) 26px/repeat(4,1fr);gap:8px}
-#vol{grid-column:1/-1;display:flex;align-items:center;gap:10px;color:var(--dim);padding:0 4px}#vol svg{width:16px;height:16px}#vol input{flex:1;min-width:0}#vol output{min-width:40px;text-align:end;font-size:12.5px;font-variant-numeric:tabular-nums}#vol.off{opacity:.45}
+#vol{grid-column:1/-1;display:flex;align-items:center;gap:10px;color:var(--dim);padding:0 4px}#dock #outBtn{flex:none;width:30px;height:26px;background:none;border:0;box-shadow:none;color:inherit}#dock #outBtn:hover{color:var(--text)}#vol svg{width:16px;height:16px}#pop .dev{overflow:hidden;text-overflow:ellipsis;color:var(--dim)}#pop .dev[aria-pressed=true]{background:var(--cell3);color:var(--text);font-weight:600}#vol input{flex:1;min-width:0}#vol output{min-width:40px;text-align:end;font-size:12.5px;font-variant-numeric:tabular-nums}#vol.off{opacity:.45}
 #dock hr{display:none}
 #micText{grid-column:1/-1;order:-1;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 15px;border-radius:3px;background:var(--hatch),var(--cell2);border:1px solid var(--hair);isolation:isolate}
 #micText::before{content:"";position:absolute;inset:0;z-index:-1;background:currentColor;opacity:.08;transform:scaleX(var(--m,0));transform-origin:var(--al);transition:transform .08s linear}
