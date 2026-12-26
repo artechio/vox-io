@@ -6,21 +6,22 @@ A light, modern voice client for Windows that works with TS3 servers.
 
 > Unofficial. Not made by, affiliated with or endorsed by TeamSpeak Systems GmbH. "TeamSpeak" is their trademark.
 
-- Echo cancelling and noise removal
+- Noise removal, and echo cancelling that only steps in when there is an echo
 - Only your own voice passes, once it has learned it
 - Voice commands and push-to-talk
 - Noise removal for the people you listen to, whatever client they use
 - Shows others on Vox I/O which game you are in; can be switched off
-- Every server you have been on stays at the right edge, one click to switch; a server without an icon gets its own sign
+- Every server you have been on stays at the edge, right or left, one click to switch; a server without an icon gets its own sign
 - Chat, soundboard and a music bot. The bot plays files, web streams, or the sound of a running program such as Spotify or a browser with SoundCloud (Windows 10 2004 or newer)
+- Switch off music bots and soundboards for yourself, all of them or one person's
 - Invite people to a Steam game
 - For admins: kick, ban, move, groups, talk permission, admin keys. The server decides who may do what
 - Several identities; import yours from the official client and your rights come along
-- Notifications as sounds or spoken
+- Notifications as sounds, spoken, or from Windows
 - Six themes: LED, Light, Artech, Amber, Blueprint, Ink
 - English first, Persian as a second language
 
-It is early software. Voice on real servers is still being tested.
+It is early software. Voice works on a real server; many other parts have not been tried widely yet.
 
 Sponsored by [Artech I/O Studio](https://artechio.com).
 
