@@ -13,7 +13,9 @@ A light, modern voice client for Windows that works with TS3 servers.
 It is early software. Voice on real servers is still being tested.
 
 ## Get an installer
-Actions → Build → Run workflow. When it finishes, download `VoxIO-Setup` from that run. It is kept for 7 days.
+Download the zip from [Releases](https://github.com/artechio/vox-io/releases) and run the setup inside it.
+
+For a build of the latest code: Actions → Build → Run workflow. When it finishes, download `VoxIO-Setup` from that run. It is kept for 7 days.
 
 ## Build on Windows
 ```

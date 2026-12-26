@@ -26,7 +26,7 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - `vendor/tsclientlib` is patched: unreadable or missing values become defaults instead of dropping the whole message, and a move into an unknown channel still counts (`utils/ts-bookkeeping`).
 
 ## Open problem: voice on a real server
-An older version sent and played no voice. It still thought he was in the default channel, which needs talk power, after the server had moved the user. Fixed in the code, **not confirmed on a real server yet; ask how the first build after 0.8.0 behaves**:
+An older version sent and played no voice. It still thought he was in the default channel, which needs talk power, after the server had moved the user. Fixed in the code, **not confirmed on a real server yet; ask how 0.8.1 behaves**:
 - Vendored library: unreadable values no longer drop a message, so the channel stays current. Incoming voice is judged by our own mute setting, and unencrypted voice is refused only when the server is ForcedOn.
 - `core/src/net.rs` sends unless muted or away; talk power is left to the server. A mute pressed while connecting is sent once connected.
 - The strip says so when talk power is missing or he is away.
