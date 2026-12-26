@@ -1,6 +1,6 @@
 //! Microphone pipeline (echo cancel, denoise, level, gate, opus) and playback mixer.
 use crate::dsp::{rms_db, soft_clip, Resampler};
-use crate::voicecmd::{matches, Enrol, Gate, Held, Job, Spotter, Takes, Voice, Who};
+use crate::voicecmd::{matches, pack, Enrol, Gate, Held, Job, Spotter, Takes, Voice, Who};
 use serde_json::json;
 use anyhow::{anyhow, Result};
 use audiopus::{coder::Encoder, Application, Bitrate, Channels, SampleRate};
@@ -45,10 +45,13 @@ pub struct AudioCfg {
     pub commands: bool,
     /// Remove noise from people whose client did not do it.
     pub clean_in: bool,
+    /// Music bots and the soundboards of others, for these ears only.
+    pub hear_music: bool,
+    pub hear_fx: bool,
 }
 impl Default for AudioCfg {
     fn default() -> Self {
-        Self { input: None, output: None, noise: "strong".into(), echo: true, agc: true, mode: "voice".into(), threshold: -48.0, mic_gain: 1.0, out_gain: 1.0, fx_local: 0.6, only_me: false, commands: false, clean_in: true }
+        Self { input: None, output: None, noise: "strong".into(), echo: true, agc: true, mode: "voice".into(), threshold: -48.0, mic_gain: 1.0, out_gain: 1.0, fx_local: 0.6, only_me: false, commands: false, clean_in: true, hear_music: true, hear_fx: true }
     }
 }
 
@@ -68,6 +71,10 @@ pub struct Mix {
 #[derive(Default)]
 pub struct Clean {
     pub on: bool,
+    pub no_music: bool,
+    pub no_fx: bool,
+    /// People whose soundboard is off here.
+    pub board_off: HashSet<ClientId>,
     /// What the user picked for one person.
     pub pick: HashMap<ClientId, bool>,
     pub vox: HashSet<ClientId>,
@@ -76,8 +83,10 @@ pub struct Clean {
 }
 impl Clean {
     pub fn wants(&self, id: &ClientId) -> bool { !self.music.contains(id) && self.pick.get(id).copied().unwrap_or(self.on && !self.vox.contains(id)) }
-    pub fn forget(&mut self, id: &ClientId) { self.pick.remove(id); self.vox.remove(id); self.music.remove(id); self.den.remove(id); }
-    pub fn clear(&mut self) { *self = Self { on: self.on, ..Default::default() }; }
+    /// Vox I/O marks its voice as music while a soundboard plays into it. Anybody else who sends music is a bot.
+    fn hushed(&self, id: &ClientId) -> bool { self.music.contains(id) && if self.vox.contains(id) { self.no_fx || self.board_off.contains(id) } else { self.no_music } }
+    pub fn forget(&mut self, id: &ClientId) { self.board_off.remove(id); self.pick.remove(id); self.vox.remove(id); self.music.remove(id); self.den.remove(id); }
+    pub fn clear(&mut self) { *self = Self { on: self.on, no_music: self.no_music, no_fx: self.no_fx, ..Default::default() }; }
     /// 10 ms of 48 kHz stereo, in place.
     fn run(&mut self, id: &ClientId, x: &mut [f32]) {
         if x.len() != FRAME * 2 || !self.wants(id) { return; }
@@ -103,6 +112,8 @@ pub struct Shared {
     pub voice: Mutex<Voice>,
     pub voice_ver: AtomicU32,
     pub job: Mutex<Job>,
+    /// A recorded command is being played back; these 10 ms pieces are not listened to.
+    pub replay: AtomicU32,
     /// 0 unsure, 1 me, 2 somebody else, 3 not in use.
     pub who: AtomicU32,
     pub emit: std::sync::OnceLock<crate::Emit>,
@@ -120,7 +131,7 @@ impl Shared {
     fn tell(&self, n: &str, v: serde_json::Value) { if let Some(e) = self.emit.get() { e(n, v) } }
     pub fn new(cfg: AudioCfg) -> Arc<Self> {
         Arc::new(Self {
-            cfg: Mutex::new(cfg), cfg_ver: AtomicU32::new(1), gen: AtomicU32::new(0), muted: false.into(), deaf: false.into(), ptt: false.into(), latch: false.into(), voice: Default::default(), voice_ver: AtomicU32::new(1), job: Default::default(), who: AtomicU32::new(3), emit: Default::default(),
+            cfg: Mutex::new(cfg), cfg_ver: AtomicU32::new(1), gen: AtomicU32::new(0), muted: false.into(), deaf: false.into(), ptt: false.into(), latch: false.into(), voice: Default::default(), voice_ver: AtomicU32::new(1), job: Default::default(), replay: AtomicU32::new(0), who: AtomicU32::new(3), emit: Default::default(),
             monitor: false.into(), tx: false.into(), out_ok: false.into(), in_ok: false.into(), mic_db: AtomicU32::new((-100f32).to_bits()),
             mix: Default::default(), far: Default::default(), game: Default::default(), sink: Mutex::new(None),
         })
@@ -191,6 +202,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
     let mut pre: VecDeque<f32> = VecDeque::with_capacity(PRE + FRAME);
     let mut flow = false;
     let mut sending = false;
+    let mut board = false;
     let mut clock = Instant::now();
     let mut buf = [0u8; 480];
     let (mut voice, mut vver) = (Voice::default(), 0);
@@ -243,13 +255,14 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
                 Job::Record(a, _) => if let Some(t) = spot.push(&cl.clean, db, vad) {
                     let r = takes.add(&mut sh.voice.lock().unwrap(), a, t);
                     match r {
-                        Ok(n) => { sh.tell("voice", json!({ "what": "take", "action": a, "n": n })); if n >= 3 { sh.voice_ver.fetch_add(1, Relaxed); *sh.job.lock().unwrap() = Job::None; } }
+                        Ok(n) => { sh.tell("voice", json!({ "what": "take", "action": a, "n": n })); if n >= 3 { sh.voice.lock().unwrap().clips.insert(a.clone(), pack(&spot.clip)); sh.voice_ver.fetch_add(1, Relaxed); *sh.job.lock().unwrap() = Job::None; } }
                         Err(why) => sh.tell("voice", json!({ "what": why, "action": a })),
                     }
                 },
+                Job::None if sh.replay.load(Relaxed) > 0 => if sh.replay.fetch_sub(1, Relaxed) == 1 { spot = Spotter::new(); },
                 Job::None => if cfg.commands && !voice.cmds.is_empty() {
                     if let Some(t) = spot.push(&cl.clean, db, vad) {
-                        if !(cfg.only_me && voice.me.is_some() && gate.who == Who::Other) { if let Some(a) = matches(&voice.cmds, &t) { sh.tell("command", json!(a)); } }
+                        if !(cfg.only_me && voice.me.is_some() && gate.who == Who::Other) { match matches(&voice.cmds, &t) { Some(a) => sh.tell("command", json!(a)), None => sh.tell("voice", json!({ "what": "missed" })) } }
                     }
                 },
             }
@@ -308,12 +321,14 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
             };
             let want = open || (fx && !muted);
             sending |= want;
+            board |= fx && !muted;
             sh.tx.store(want, Relaxed);
             if sending {
                 pcm.extend(f.iter().map(|v| soft_clip(*v)));
                 if pcm.len() >= 960 {
-                    if let Ok(len) = enc.encode_float(&pcm[..960], &mut buf[..]) { send(&sh, &buf[..len], CodecType::OpusVoice); }
+                    if let Ok(len) = enc.encode_float(&pcm[..960], &mut buf[..]) { send(&sh, &buf[..len], if board { CodecType::OpusMusic } else { CodecType::OpusVoice }); }
                     pcm.clear();
+                    board = false;
                     // An empty packet tells the server and everyone listening that we stopped.
                     if !want { sending = false; send(&sh, &[], CodecType::OpusVoice); }
                 }
@@ -334,7 +349,7 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
     {
         let mut g = sh.mix.lock().unwrap();
         let m = &mut *g;
-        for (id, q) in m.handler.get_mut_queues().iter_mut() { q.volume = m.volumes.get(id).copied().unwrap_or(1.0); }
+        for (id, q) in m.handler.get_mut_queues().iter_mut() { q.volume = if m.clean.hushed(id) { 0.0 } else { m.volumes.get(id).copied().unwrap_or(1.0) }; }
         let (levels, clean) = (&mut m.levels, &mut m.clean);
         for l in levels.values_mut() { *l *= 0.9; }
         let gone = m.handler.fill_buffer_with_proc(out, |id, x| {
@@ -589,6 +604,14 @@ mod tests {
         assert_eq!(noisy(&mut Clean { on: true, music: [ClientId(1)].into(), ..Default::default() }), raw);
         assert_eq!(noisy(&mut Clean { on: true, vox: [ClientId(1)].into(), ..Default::default() }), raw);
         assert!(noisy(&mut Clean { pick: [(ClientId(1), true)].into(), vox: [ClientId(1)].into(), ..Default::default() }) < raw * 0.1);
+    }
+    #[test]
+    fn music_and_soundboards_can_be_hushed() {
+        let (bot, vox) = (ClientId(1), ClientId(2)); let c = |no_music, no_fx, music: &[ClientId]| { let c = Clean { no_music, no_fx, vox: [vox].into(), music: music.iter().copied().collect(), ..Default::default() }; (c.hushed(&bot), c.hushed(&vox)) };
+        assert_eq!(c(true, true, &[]), (false, false)); assert_eq!(c(true, false, &[bot, vox]), (true, false)); assert_eq!(c(false, true, &[bot, vox]), (false, true));
+        // One person's soundboard, not what the others play and not that person's voice.
+        let mut c = Clean { board_off: [vox].into(), vox: [vox, ClientId(3)].into(), music: [vox, ClientId(3)].into(), ..Default::default() };
+        assert!(c.hushed(&vox) && !c.hushed(&ClientId(3))); c.music.remove(&vox); assert!(!c.hushed(&vox));
     }
     #[test]
     fn soundboard_reaches_channel_without_a_mic() {

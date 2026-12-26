@@ -93,7 +93,7 @@ mod tests {
         let g = |n: &str, app| Game { name: n.into(), app };
         for x in [g("Dota 2", Some(570)), g("Minecraft", None)] { assert_eq!(read(&tag(Some(&x))).unwrap(), x); assert!(is_vox(&tag(Some(&x)))); }
         assert!(is_vox(&tag(None)) && read(&tag(None)).is_none());
-        assert!(!is_vox("") && !is_vox("vox-iox") && read("game=x").is_none());
+        assert!(!is_vox("") && !is_vox("vox-iox") && !is_vox("vox-io-bot") && read("game=x").is_none());
         assert_eq!(read(&tag(Some(&g(&"a\n".repeat(90), None)))).unwrap().name.len(), 40);
     }
     #[test]

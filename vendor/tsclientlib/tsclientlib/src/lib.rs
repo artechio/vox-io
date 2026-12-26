@@ -385,6 +385,7 @@ impl Connection {
 			password: None,
 			input_muted: false,
 			output_muted: false,
+			metadata: "vox-io",
 			input_hardware_enabled: true,
 			output_hardware_enabled: true,
 			away: None,
@@ -544,7 +545,7 @@ impl Connection {
 			default_channel_password: Cow::Borrowed(default_channel_password.as_ref()),
 			password: Cow::Borrowed(password.as_ref()),
 			// Tells other Vox I/O clients that this voice was cleaned before it was sent.
-			metadata: "vox-io".into(),
+			metadata: Cow::Borrowed(options.metadata),
 			version_sign: Cow::Borrowed(client_version_sign.as_ref()),
 			client_key_offset: counter,
 			phonetic_name: "".into(),
@@ -1694,12 +1695,16 @@ pub struct ConnectOptions {
 	input_hardware_enabled: bool,
 	output_hardware_enabled: bool,
 	away: Option<Cow<'static, str>>,
+	metadata: &'static str,
 	log_commands: bool,
 	log_packets: bool,
 	log_udp_packets: bool,
 }
 
 impl ConnectOptions {
+	/// What other clients can read about this one.
+	pub fn metadata(mut self, metadata: &'static str) -> Self { self.metadata = metadata; self }
+
 	/// Start creating the configuration of a new connection.
 	///
 	/// # Arguments

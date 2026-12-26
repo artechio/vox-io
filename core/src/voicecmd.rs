@@ -8,7 +8,7 @@ pub type Template = Vec<Vec<f32>>;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Voice { pub me: Option<Me>, pub cmds: BTreeMap<String, Vec<Template>> }
+pub struct Voice { pub me: Option<Me>, pub cmds: BTreeMap<String, Vec<Template>>, /** The last take of each command, to listen to: 16 kHz, one byte a sample, base64. */ pub clips: BTreeMap<String, String> }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Me { pub embed: Vec<f32>, pub db: f32, pub thr: f32 }
 
@@ -98,31 +98,36 @@ impl Held {
 }
 
 /* ---------- commands ---------- */
-pub struct Spotter { mel: Mel, rs: crate::dsp::Resampler, buf: Vec<f32>, utt: Vec<[f32; 40]>, gap: u32, voiced: u32, pre: VecDeque<[f32; 40]> }
+pub struct Spotter { mel: Mel, rs: crate::dsp::Resampler, buf: Vec<f32>, utt: Vec<[f32; 40]>, gap: u32, voiced: u32, pre: VecDeque<[f32; 40]>, raw: Vec<f32>, praw: VecDeque<f32>, /** Sound of the utterance `push` returned last. */ pub clip: Vec<f32> }
 impl Spotter {
-    pub fn new() -> Self { Self { mel: Mel::new(), rs: crate::dsp::Resampler::new(48000, 16000, 1), buf: vec![], utt: vec![], gap: 0, voiced: 0, pre: Default::default() } }
+    pub fn new() -> Self { Self { mel: Mel::new(), rs: crate::dsp::Resampler::new(48000, 16000, 1), buf: vec![], utt: vec![], gap: 0, voiced: 0, pre: Default::default(), raw: vec![], praw: Default::default(), clip: vec![] } }
     /// Returns the features of a finished, short utterance.
     pub fn push(&mut self, x: &[f32], db: f32, vad: f32) -> Option<Template> {
         self.rs.push(x, &mut self.buf);
         while self.buf.len() >= 400 {
-            let m = self.mel.run(&self.buf[..400]); self.buf.drain(..160);
-            if self.utt.is_empty() { self.pre.push_back(m); if self.pre.len() > 8 { self.pre.pop_front(); } } else if self.utt.len() < 400 { self.utt.push(m); }
+            let m = self.mel.run(&self.buf[..400]); let hop = self.buf.drain(..160);
+            if self.utt.is_empty() { self.pre.push_back(m); self.praw.extend(hop); if self.pre.len() > 8 { self.pre.pop_front(); self.praw.drain(..160); } } else if self.utt.len() < 400 { self.utt.push(m); self.raw.extend(hop); }
         }
         if vad > 0.5 && db > -60.0 {
-            if self.utt.is_empty() { self.utt.extend(self.pre.drain(..)); }
+            if self.utt.is_empty() { self.utt.extend(self.pre.drain(..)); self.raw.extend(self.praw.drain(..)); }
             self.voiced += 1; self.gap = 0;
         } else if !self.utt.is_empty() {
             self.gap += 1;
             if self.gap >= 35 {
                 let (v, mut u) = (std::mem::take(&mut self.voiced), std::mem::take(&mut self.utt));
+                self.clip = std::mem::take(&mut self.raw);
                 self.gap = 0;
-                u.truncate(u.len().saturating_sub(28));
+                u.truncate(u.len().saturating_sub(28)); self.clip.truncate(u.len() * 160);
                 if (25..=250).contains(&u.len()) && v >= 18 { return Some(features(&u)); }
             }
         }
         None
     }
 }
+
+/// 16 kHz sound to text and back; one byte a sample is plenty for hearing what was said.
+pub fn pack(x: &[f32]) -> String { use base64::Engine; base64::engine::general_purpose::STANDARD.encode(x.iter().map(|v| ((1.0 + 255.0 * v.abs().min(1.0)).ln() / 256f32.ln() * 127.0 * v.signum()).round() as i8 as u8).collect::<Vec<u8>>()) }
+pub fn unpack(s: &str) -> Vec<f32> { use base64::Engine; base64::engine::general_purpose::STANDARD.decode(s).unwrap_or_default().into_iter().map(|b| { let v = b as i8 as f32 / 127.0; (256f32.powf(v.abs()) - 1.0) / 255.0 * v.signum() }).collect() }
 
 /// Mel-cepstra plus their slope, normalised so loudness and microphone colour drop out.
 pub fn features(m: &[[f32; 40]]) -> Template {
@@ -177,11 +182,13 @@ pub fn score(t: &[Template], u: &Template) -> f32 {
 }
 /// Higher hears more, and mishears more. Measured in examples/cmd_eval.rs.
 const STRICT: f32 = 1.25;
+/// Three takes in a row sound more alike than the same words an hour later, so the limit never gets tighter than this.
+const FLOOR: f32 = 2.8;
 pub fn matches(cmds: &BTreeMap<String, Vec<Template>>, u: &Template) -> Option<String> {
     let mut s: Vec<(f32, &String, f32)> = cmds.iter().filter(|(_, t)| t.len() >= 3).map(|(k, t)| (score(t, u), k, spread(t))).collect();
     s.sort_by(|a, b| a.0.total_cmp(&b.0));
     let (d, k, sp) = s.first()?;
-    if *d > (sp * STRICT).min(3.4) { return None; }
+    if *d > (sp * STRICT).clamp(FLOOR, 3.4) { return None; }
     if s.get(1).is_some_and(|n| n.0 < d * 1.08) { return None; }
     Some((*k).clone())
 }
@@ -229,6 +236,15 @@ mod tests {
         let jump = out.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
         assert!(jump < 0.03, "click {jump}");
     }
+    #[test]
+    fn a_take_can_be_heard_again() {
+        let x: Vec<f32> = (0..1600).map(|i| (i as f32 * 0.2).sin() * 0.3).collect();
+        assert!(unpack(&pack(&x)).iter().zip(&x).all(|(a, b)| (a - b).abs() < 0.02) && unpack("?").is_empty());
+        // The sound belongs to the utterance: as long as its features, and not silent.
+        let mut s = Spotter::new(); let mut t = None;
+        for i in 0..200 { let on = (40..120).contains(&i); let f: Vec<f32> = (0..480).map(|k| if on { ((i * 480 + k) as f32 * 0.03).sin() * 0.2 } else { 0.0 }).collect(); if let Some(u) = s.push(&f, if on { -20.0 } else { -100.0 }, on as u32 as f32) { t = Some(u); } }
+        let t = t.unwrap(); assert_eq!(s.clip.len(), t.len() * 160); assert!(s.clip.iter().map(|v| v * v).sum::<f32>() / s.clip.len() as f32 > 0.01);
+    }
     fn phrase(seed: u32, wobble: u32) -> Template {
         let n = |r: &mut u32| { *r ^= *r << 13; *r ^= *r >> 17; *r ^= *r << 5; *r as f32 / u32::MAX as f32 * 2.0 - 1.0 };
         let (mut r, mut w) = (seed, wobble);
@@ -244,6 +260,12 @@ mod tests {
         assert_eq!(t.add(&mut v, "mute", phrase(77123, 4)), Ok(3));
         assert_eq!(matches(&v.cmds, &phrase(77123, 9)).as_deref(), Some("mute"));
         assert_eq!(matches(&v.cmds, &phrase(5, 9)), None);
+    }
+    #[test]
+    fn very_even_takes_do_not_make_it_deaf() {
+        let (mut v, mut t) = (Voice::default(), Takes::default());
+        for _ in 0..3 { t.add(&mut v, "mute", phrase(5, 1)).unwrap(); }
+        assert_eq!(matches(&v.cmds, &phrase(5, 9)).as_deref(), Some("mute")); assert_eq!(matches(&v.cmds, &phrase(77123, 9)), None);
     }
     #[test]
     fn an_abandoned_recording_keeps_the_old_command() {

@@ -31,11 +31,15 @@ fn listen(pid: u32, stop: Arc<AtomicBool>) -> Receiver<Msg> {
     let (tx, rx) = sync_channel(8);
     std::thread::spawn(move || {
         let _ = tx.send(Msg::Meta(None));
-        let r = apps::capture(pid, |f| !stop.load(Relaxed) && match f { Some(f) => !matches!(tx.try_send(Msg::Pcm(f)), Err(TrySendError::Disconnected(_))), None => true });
-        if let Err(e) = r { let _ = tx.send(Msg::Fail(e.to_string())); }
+        let mut heard = false;
+        tracing::warn!("program sound: listening");
+        let r = apps::capture(pid, |f| !stop.load(Relaxed) && match f { Some(f) => { if !heard && loud(&f) { heard = true; tracing::warn!("program sound: first sound"); } !matches!(tx.try_send(Msg::Pcm(f)), Err(TrySendError::Disconnected(_))) } None => true });
+        if let Err(e) = r { tracing::warn!("program sound: {e}"); let _ = tx.send(Msg::Fail(e.to_string())); }
     });
     rx
 }
+
+fn loud(f: &[f32]) -> bool { f.iter().any(|v| v.abs() > 1e-3) }
 
 fn decode(loc: String, stop: Arc<AtomicBool>) -> Receiver<Msg> {
     if let Some((pid, _)) = apps::parse(&loc) { return listen(pid, stop); }
@@ -73,17 +77,19 @@ pub struct Player {
     rx: Option<Receiver<Msg>>,
     stop: Arc<AtomicBool>,
     fails: usize,
+    /// 20 ms pieces without a sound, while a program is played.
+    still: u32,
     pub dirty: bool,
     pub error: Option<String>,
 }
 
 impl Player {
     pub fn new(volume: f32) -> Self {
-        Self { queue: vec![], cur: None, playing: false, repeat: false, volume, pos: 0.0, dur: None, rx: None, stop: Default::default(), fails: 0, dirty: true, error: None }
+        Self { queue: vec![], cur: None, playing: false, repeat: false, volume, pos: 0.0, dur: None, rx: None, stop: Default::default(), fails: 0, still: 0, dirty: true, error: None }
     }
     pub fn start(&mut self, i: usize) {
         self.stop.store(true, Relaxed);
-        self.rx = None; self.pos = 0.0; self.dur = None; self.dirty = true;
+        self.rx = None; self.still = 0; self.pos = 0.0; self.dur = None; self.dirty = true;
         if i >= self.queue.len() { self.cur = None; self.playing = false; return; }
         self.stop = Default::default();
         self.rx = Some(decode(self.queue[i].clone(), self.stop.clone()));
@@ -114,11 +120,13 @@ impl Player {
     /// The next 20 ms, if there is something to play.
     pub fn frame(&mut self) -> Option<Vec<f32>> {
         if !self.playing { return None; }
+        self.still += 1;
         loop {
             match self.rx.as_ref()?.try_recv() {
                 Ok(Msg::Meta(d)) => { self.dur = d; self.dirty = true; }
                 Ok(Msg::Pcm(mut p)) => {
                     self.fails = 0; self.pos += 0.02;
+                    if loud(&p) { self.still = 0; }
                     let g = self.volume * self.volume;
                     for v in p.iter_mut() { *v = soft_clip(*v * g); }
                     return Some(p);
@@ -131,7 +139,7 @@ impl Player {
         }
     }
     pub fn view(&self, state: &str, channel: Option<u64>) -> serde_json::Value {
-        json!({ "state": state, "queue": self.queue.iter().map(|q| title(q)).collect::<Vec<_>>(), "cur": self.cur, "playing": self.playing, "live": self.cur.is_some_and(|c| apps::parse(&self.queue[c]).is_some()), "repeat": self.repeat,
+        json!({ "state": state, "queue": self.queue.iter().map(|q| title(q)).collect::<Vec<_>>(), "cur": self.cur, "playing": self.playing, "live": self.cur.is_some_and(|c| apps::parse(&self.queue[c]).is_some()), "quiet": self.still > 150, "repeat": self.repeat,
             "volume": self.volume, "pos": self.pos, "dur": self.dur, "channel": channel.map(|c| c.to_string()) })
     }
     /// What people in the channel may do. Deliberately no way to add files or links from chat.
@@ -155,7 +163,7 @@ pub async fn run(req: ConnectReq, id: Identity, channel: Option<u64>, volume: f3
     let mut p = Player::new(volume);
     emit("music", p.view("connecting", None));
     // Not output-muted: the server drops everything a muted client sends, in either direction.
-    let mut o = net::options(&req, id);
+    let mut o = net::options(&req, id).metadata("vox-io-bot"); // not a person: its music can be hushed apart from soundboards
     if let Some(c) = channel { o = o.channel_id(ChannelId(c)); }
     let fail = |e: &tsclientlib::Error| { let (code, detail) = err_code(e); json!({ "state": "off", "code": code, "detail": detail }) };
     let mut con = match o.connect() { Ok(c) => c, Err(e) => { emit("music", fail(&e)); return; } };

@@ -42,7 +42,7 @@ async def main():
         await g.evaluate("()=>fire('voice',{what:'take',action:'mute',n:2})"); await g.screenshot(path=O/'6cmds.png')
         await g.evaluate("()=>fire('voice',{what:'take',action:'mute',n:3})"); assert await g.evaluate("()=>prefs.audio.commands===true"); await g.click('#cfg .phead .go')
         await g.evaluate("()=>fire('command','mute')"); assert await g.evaluate('()=>muted'); await g.evaluate("()=>fire('command','talk')"); assert await g.evaluate("()=>!muted&&latched&&prefs.audio.mode==='ptt'"); await g.evaluate("()=>fire('command','over')"); assert await g.evaluate("()=>!latched"); await g.evaluate("()=>fire('command','voice')")
-        await g.wait_for_timeout(900); await g.click('.tile >> nth=1'); await g.wait_for_timeout(100); await g.screenshot(path=O/'7pop.png'); await g.keyboard.press('Escape')
+        await g.wait_for_timeout(900); await g.click('.tile >> nth=1', button='right'); await g.wait_for_timeout(100); await g.screenshot(path=O/'7pop.png'); await g.keyboard.press('Escape')
         await g.wait_for_timeout(200); await g.click('.room:has-text("اتاق مدیرها")'); await g.fill('#dlg input', 'pw'); await g.click('#dlg .go'); await g.wait_for_timeout(100); print(await g.evaluate("()=>JSON.stringify(calls.filter(c=>c[0]==='net').pop())"))
         await g.evaluate("()=>setMute(true)"); await g.wait_for_timeout(300); await g.screenshot(path=O/'7muted.png')
         g = await page(prefs='{"theme":"panel"}'); await g.evaluate("()=>{let n=0;clearInterval(window.mi);window.mi=setInterval(()=>fire('mic',{db:-56+44*Math.abs(Math.sin(n*.3)*Math.sin(n++*.07+.6)),tx:true,inOk:true,outOk:true,who:3}),60)}"); await g.wait_for_timeout(3800); await g.screenshot(path=O/'8g1.png')

@@ -38,12 +38,13 @@ fn on_thread<F: std::future::Future<Output = ()>>(name: &str, f: impl FnOnce() -
     });
 }
 
+fn hear(sh: &Shared, c: &AudioCfg) { let m = &mut sh.mix.lock().unwrap().clean; m.on = c.clean_in; m.no_music = !c.hear_music; m.no_fx = !c.hear_fx; }
 impl Engine {
     pub fn new(cfg: AudioCfg, voice: voicecmd::Voice, emit: Emit) -> Arc<Self> {
         let sh = Shared::new(cfg);
         let _ = sh.emit.set(emit.clone());
         *sh.voice.lock().unwrap() = voice;
-        { let on = sh.cfg.lock().unwrap().clean_in; sh.mix.lock().unwrap().clean.on = on; }
+        { let c = sh.cfg.lock().unwrap().clone(); hear(&sh, &c); }
         let (tx, rx) = std::sync::mpsc::sync_channel(64);
         { let s = sh.clone(); std::thread::spawn(move || audio::mic_worker(s, rx)); }
         { let s = sh.clone(); std::thread::spawn(move || audio::device_thread(s, tx)); }
@@ -61,7 +62,7 @@ impl Engine {
         Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Mutex::new(None), last: Default::default(), here: Default::default(), clips: Default::default() })
     }
 
-    pub fn set_cfg(&self, c: AudioCfg) { self.sh.mix.lock().unwrap().clean.on = c.clean_in; *self.sh.cfg.lock().unwrap() = c; self.sh.cfg_ver.fetch_add(1, Relaxed); }
+    pub fn set_cfg(&self, c: AudioCfg) { hear(&self.sh, &c); *self.sh.cfg.lock().unwrap() = c; self.sh.cfg_ver.fetch_add(1, Relaxed); }
 
     /// Returns the identity to save.
     pub fn connect(&self, mut req: ConnectReq) -> String {
@@ -104,6 +105,15 @@ impl Engine {
         let d: Vec<f32> = (0..7200).flat_map(|i| { let t = i as f32 / 48000.0; let f = if (t < 0.07) == up { 660.0 } else { 990.0 }; let u = t % 0.07; let v = (t * f * std::f32::consts::TAU).sin() * 0.22 * (u / 0.004).min(1.0) * (1.0 - u / 0.08); [v, v] }).collect();
         let n = d.len();
         self.sh.mix.lock().unwrap().fx.push(Fx { id: "~".into(), data: Arc::new(d), local: 0, mic: n, vol: 0.6 });
+    }
+    /// What was recorded for a command, for your ears only.
+    pub fn play_command(&self, action: &str) -> bool {
+        let x = { let v = self.sh.voice.lock().unwrap(); v.clips.get(action).map(|s| voicecmd::unpack(s)).unwrap_or_default() };
+        let mut y = vec![]; dsp::Resampler::new(16000, 48000, 1).push(&x, &mut y);
+        let top = y.iter().fold(0f32, |a, v| a.max(v.abs())); if top < 1e-4 { return false; }
+        let d: Vec<f32> = y.iter().flat_map(|v| [v * 0.5 / top; 2]).collect(); let n = d.len();
+        self.sh.replay.store(y.len() as u32 / 480 + 100, Relaxed); // it must not hear itself and act on it
+        let mut m = self.sh.mix.lock().unwrap(); m.fx.retain(|f| f.id != "~v"); m.fx.push(Fx { id: "~v".into(), data: Arc::new(d), local: 0, mic: n, vol: 1.0 }); true
     }
     /// A sound for something that happened. Only you hear it, also with the others switched off.
     pub fn notify(&self, name: &str, vol: f32) {

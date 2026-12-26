@@ -5481,6 +5481,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "voxio-core",
+ "windows",
  "windows-sys 0.61.2",
 ]
 
@@ -5507,6 +5508,7 @@ dependencies = [
  "tsproto-types",
  "ureq",
  "wasapi",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

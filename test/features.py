@@ -23,12 +23,12 @@ async def chat(b):
     assert await g.evaluate("()=>tab===77&&chats.get(77).length===1&&!chats.has(5)")
     # writing: Enter sends, Shift+Enter does not; long text goes out in pieces
     await g.fill('#sayIn', 'line'); await g.press('#sayIn', 'Shift+Enter'); assert (await g.input_value('#sayIn')).count('\n') == 1
-    await g.press('#sayIn', 'Enter'); await g.wait_for_timeout(50); assert await g.evaluate("()=>{const n=net_();return n.op==='say'&&n.target==='private'&&n.id===77&&n.text==='line'}")
+    await g.press('#sayIn', 'Enter'); await until(g, "()=>{const n=net_();return n.op==='say'&&n.target==='private'&&n.id===77&&n.text==='line'}")
     p = await g.evaluate("()=>[pieces('سلام دنیا '.repeat(200)),pieces('x'.repeat(2500)),pieces('ab')]"); assert all(len(x.encode()) <= 1000 for l in p for x in l) and [len(l) for l in p][1:] == [3, 1] and ' '.join(p[0]) == ('سلام دنیا ' * 200).strip()
     # a selection survives a new message; copy by menu and by hand; paste
     await g.click('#chatTabs button >> nth=0'); say = "t=>fire('chat',{kind:'channel',from:2,name:'Arman_x',text:t})"; await g.evaluate(say, 'pick me https://example.com/x')
     await g.evaluate("()=>getSelection().selectAllChildren(document.querySelector('.msg p'))"); await g.evaluate(say, 'next'); assert 'pick me' in await g.evaluate("()=>String(getSelection())")
-    await g.evaluate("()=>getSelection().removeAllRanges()"); await ctx(g, '.msg p >> nth=0'); await g.locator('#pop .text', has_text='Copy message').click(); await g.wait_for_timeout(50); assert await g.evaluate("()=>navigator.clipboard.readText()") == 'pick me https://example.com/x'
+    await g.evaluate("()=>getSelection().removeAllRanges()"); await ctx(g, '.msg p >> nth=0'); await g.locator('#pop .text', has_text='Copy message').click(); await until(g, "()=>navigator.clipboard.readText()") == 'pick me https://example.com/x'
     await g.focus('#sayIn'); await g.keyboard.press('Control+V'); assert 'pick me' in await g.input_value('#sayIn')
     assert await g.evaluate("()=>{const go=e=>e.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));return go($('#sayIn'))&&!go($('#tiles'))}")
     await g.evaluate(say, 'steam://run/570 and steam://run/570//-x'); await g.click('.play >> nth=0'); assert await g.evaluate("()=>last('open_link').url") == 'steam://run/570'
@@ -41,22 +41,30 @@ async def rail(b):
     await g.click('.sv.add'); await g.fill('#dlg [name=address]', 'c.example'); await g.fill('#dlg [name=password]', 'pw'); await g.click('#dlg .go'); await g.wait_for_timeout(300)
     assert await g.evaluate("()=>prefs.servers.map(s=>s.address).join()==='a,c.example'&&prefs.servers[1].password.startsWith('dpapi:')")
     await g.click('#dock #leave'); assert await g.evaluate("()=>calls.some(c=>c[0]==='disconnect')"); return g
+async def until(g, js, *a):
+    # The answer of the stand-in takes a moment, longer on a busy machine.
+    for _ in range(80):
+        try:
+            if await g.evaluate(js, *a): return True
+        except Exception: pass
+        await g.wait_for_timeout(25)
+    raise AssertionError('never true: ' + js[:120])
 async def rooms(b):
     g = await page(b); await join(g); L = "()=>demoState.channels.find(c=>c.locked).id"
-    ch = await g.evaluate(L); room = '.room >> nth=-1'; await g.click(room); await g.fill('#dlg input', 'pw'); await g.click('#dlg .go'); await g.wait_for_timeout(60); assert await g.evaluate("()=>net_().password==='pw'&&!current.rooms")
+    ch = await g.evaluate(L); room = '.room >> nth=-1'; await g.click(room); await g.fill('#dlg input', 'pw'); await g.click('#dlg .go'); await until(g, "()=>net_().password==='pw'&&!current.rooms")
     move = "ch=>{const s=structuredClone(demoState);s.clients[0].channel=ch;fire('state',s)}"; await g.evaluate(move, ch); assert await g.evaluate("ch=>current.rooms[ch].startsWith('dpapi:')", ch)
-    await g.evaluate(move, '3'); await g.click(room); await g.wait_for_timeout(60); assert await g.evaluate("()=>net_().password.startsWith('dpapi:')&&!$('#dlg').open")
+    await g.evaluate(move, '3'); await g.click(room); await until(g, "()=>net_().password.startsWith('dpapi:')&&!$('#dlg').open")
     await g.evaluate("()=>fire('error',{code:'ChannelInvalidPassword'})"); await g.wait_for_timeout(60); assert await g.evaluate("ch=>$('#dlg').open&&!current.rooms[ch]", ch); return g
 async def admin(b):
     g = await page(b); await g.evaluate("()=>{demoState.sgroups=[{id:6,name:'Server Admin'},{id:7,name:'Normal'}];demoState.cgroups=[{id:5,name:'Channel Admin'},{id:8,name:'Guest'}];for(const c of demoState.clients){c.gids=[7];c.cg=8;c.desc=''}}"); await join(g); await g.wait_for_timeout(700)
-    async def menu(): await g.evaluate("()=>$('#pop').hidePopover()"); await g.locator('.who', has_text='Arman_x').click(); await g.locator('#pop .text', has_text='Manage').click()
+    async def menu(): await g.evaluate("()=>$('#pop').hidePopover()"); await g.locator('.who', has_text='Arman_x').click(button='right'); await g.locator('#pop .text', has_text='Manage').click()
     async def pick(t): await g.locator('#pop .text', has_text=t).click()
-    await g.locator('.who', has_text='Arman_x').click(); await g.locator('#pop .text', has_text='Manage').click(); await g.evaluate("()=>fire('info',{id:2,ping:31.6,time:3700,idle:5,ip:null})"); assert 'Ping 32' in await g.inner_text('#cinfo') and '1 h 1 min' in await g.inner_text('#cinfo')
-    await pick('Kick from server'); await g.fill('#dlg input', 'spam'); await g.click('#dlg .go'); await g.wait_for_timeout(50); assert await g.evaluate("()=>JSON.stringify(net_())") == '{"op":"kick","id":2,"server":true,"text":"spam"}'
+    await g.locator('.who', has_text='Arman_x').click(button='right'); await g.locator('#pop .text', has_text='Manage').click(); await g.evaluate("()=>fire('info',{id:2,ping:31.6,time:3700,idle:5,ip:null})"); assert 'Ping 32' in await g.inner_text('#cinfo') and '1 h 1 min' in await g.inner_text('#cinfo')
+    await pick('Kick from server'); await g.fill('#dlg input', 'spam'); await g.click('#dlg .go'); await until(g, "()=>JSON.stringify(net_())") == '{"op":"kick","id":2,"server":true,"text":"spam"}'
     await menu(); await pick('Ban…'); await pick('1 hour'); await g.click('#dlg .text'); assert await g.evaluate("()=>net_().op") == 'info', 'cancelled but banned'
-    await menu(); await pick('Ban…'); await pick('1 hour'); await g.click('#dlg .go'); await g.wait_for_timeout(50); assert await g.evaluate("()=>JSON.stringify(net_())") == '{"op":"ban","id":2,"secs":3600,"text":""}'
+    await menu(); await pick('Ban…'); await pick('1 hour'); await g.click('#dlg .go'); await until(g, "()=>JSON.stringify(net_())") == '{"op":"ban","id":2,"secs":3600,"text":""}'
     await menu(); await pick('Server groups'); await g.click('#pop .sw >> nth=0'); assert await g.evaluate("()=>JSON.stringify(net_())") == '{"op":"group","id":2,"group":6,"on":true}'
-    await g.evaluate("()=>{$('#pop').hidePopover();fire('game',{name:'Dota 2',app:570})}"); await g.locator('.who', has_text='Arman_x').click(); await pick('Invite to Dota 2'); await g.fill('#dlg input', 'steam://joinlobby/570/1/2'); await g.click('#dlg .go'); await g.wait_for_timeout(50)
+    await g.evaluate("()=>{$('#pop').hidePopover();fire('game',{name:'Dota 2',app:570})}"); await g.locator('.who', has_text='Arman_x').click(button='right'); await pick('Invite to Dota 2'); await g.fill('#dlg input', 'steam://joinlobby/570/1/2'); await g.click('#dlg .go'); await g.wait_for_timeout(50)
     assert await g.evaluate("()=>net_().text") == 'Come play Dota 2: steam://joinlobby/570/1/2'; return g
 async def settings(b):
     g = await page(b); await join(g); await g.evaluate("()=>{$('#vol input').value=.5;$('#vol input').dispatchEvent(new Event('input'))}"); assert await g.evaluate("()=>prefs.audio.out_gain===.5&&$('#vol output').textContent==='50%'")
@@ -74,6 +82,23 @@ async def logo(b):
     for t, c in (('amber', 'rgb(255, 176, 0)'), ('artech', 'rgb(0, 196, 154)'), ('blueprint', 'rgb(255, 216, 77)')):
         await g.evaluate("t=>setTheme(t)", t); assert await g.evaluate(col) == c and await g.evaluate(mid) == 64*64*4
     await g.click('#cfgBtn'); await g.click('#cfg .sponsor'); assert await g.evaluate("()=>last('open_link').url") == 'https://artechio.com'; assert 'Artech I/O Studio' in await g.inner_text('#cfg .sponsor'); return g
+async def hear(b):
+    g = await page(b); await join(g); box = lambda: g.evaluate("()=>[$('#rail').getBoundingClientRect().left,$('#app').getBoundingClientRect().left]")
+    r, a = await box(); assert r > a; await g.click('#cfgBtn'); await g.click('#cfg [data-tab=look] >> nth=0'); await g.locator('#cfg .seg button', has_text='Left').click(); r, a = await box(); assert r == 0 and a == 64 and await g.evaluate("()=>prefs.rail") == 'left'
+    await g.evaluate("()=>setLang('fa')"); r, a = await box(); assert r == 0 and a == 64, 'left in Persian'; await g.evaluate("()=>setLang('en')"); await g.keyboard.press('Escape')
+    await g.click('#outBtn'); await g.locator('#pop .row', has_text='Music bots').locator('.sw').click(); assert await g.evaluate("()=>prefs.audio.hear_music===false"); await g.keyboard.press('Escape')
+    await g.locator('.tile', has_text='Arman_x').click(); assert await g.evaluate("()=>tab===2&&!$('#pop').matches(':popover-open')"), 'a click writes'; await g.locator('.tile', has_text='Arman_x').click(button='right'); assert 'Their soundboard' in await g.inner_text('#pop'); await g.keyboard.press('Escape')
+    await g.locator('.who.me').click(); assert await g.evaluate("()=>muted&&!$('#pop').matches(':popover-open')"); await g.locator('.who.me').click(button='right'); assert 'Change' in await g.inner_text('#pop') or 'name' in await g.inner_text('#pop'); await g.keyboard.press('Escape'); await g.locator('.who.me').click(); assert await g.evaluate('()=>!muted')
+    # one person's soundboard, moving somebody by menu and by hand, playing a recorded command
+    await g.locator('.who', has_text='Arman_x').click(button='right'); await g.locator('#pop .row', has_text='Their soundboard').locator('.sw').click(); assert await g.evaluate("()=>JSON.stringify(net_())==='{\"op\":\"board\",\"id\":2,\"on\":false}'&&prefs.boards.u2Arman_x===false")
+    await g.locator('#pop .text', has_text='Manage').click(); await g.locator('#pop .text', has_text='Move to a channel').click(); await g.locator('#pop .text', has_text='Dota 2').click(); assert await until(g, "()=>{const n=net_();return n.op==='move'&&n.id===2&&n.channel===4}")
+    await g.locator('.who', has_text='KianBoy').drag_to(g.locator('.room', has_text='AFK')); assert await until(g, "()=>{const n=net_();return n.op==='move'&&n.id===5&&n.channel===7}")
+    await g.evaluate("()=>{window.vs={me:false,cmds:['mute'],clips:['mute']}}"); await g.click('#cfgBtn'); await g.click('#cfg [data-tab=voice] >> nth=0'); await g.locator('#cfg .cmd .text', has_text='▶').click(); assert await g.evaluate("()=>last('voice_play').action==='mute'")
+    await g.evaluate("()=>fire('voice',{what:'missed'})"); assert 'did not match' in await g.inner_text('#cfg'); await g.keyboard.press('Escape')
+    await g.evaluate("()=>fire('music',{state:'on',queue:['Spotify'],cur:0,playing:true,live:true,quiet:true,repeat:false,volume:.5,pos:1,dur:null,channel:'3'})"); await g.click('#panels [data-panel=music]'); assert 'No sound from this program' in await g.inner_text('#pMusic')
+    await g.evaluate("()=>{document.hasFocus=()=>false;fire('chat',{kind:'private',from:2,peer:2,name:'Arman_x',text:'[b]hi[/b]'})}"); assert await g.evaluate("()=>{const t=last('toast');return t.text==='hi'&&t.title.includes('Arman_x')&&t.chat===2}")
+    await g.evaluate("()=>fire('toast',2)"); assert await g.evaluate("()=>tab===2")
+    n = await g.evaluate("()=>calls.filter(c=>c[0]==='toast').length"); await g.evaluate("()=>{prefs.notify.win=false;fire('chat',{kind:'private',from:2,peer:2,name:'Arman_x',text:'x'})}"); assert n == await g.evaluate("()=>calls.filter(c=>c[0]==='toast').length"); return g
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files'])
@@ -81,5 +106,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (chat, rail, rooms, admin, settings, logo))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (chat, rail, rooms, admin, settings, logo, hear))))); await b.close()
 asyncio.run(main())

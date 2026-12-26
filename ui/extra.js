@@ -4,9 +4,12 @@
 /* ---------- notifications ---------- */
 /** id, name, whether it is important enough to be heard with the sound of others off. */
 const NOTES = [['on', 'وصل شدن'], ['off', 'قطع شدن', 1], ['join', 'کسی اومد توی کانالت'], ['leave', 'کسی از کانالت رفت'], ['pm', 'پیام خصوصی', 1], ['poke', 'سیخونک', 1], ['chat', 'پیام کانال'], ['mute', 'باز و بسته شدن میکروفون']];
+const winNote = (title, text, chat) => call('toast', { title: title.replace(/[\u2066-\u2069]/g, ''), text, chat });
 function voices() { const all = window.speechSynthesis?.getVoices() || [], own = all.filter(v => v.lang.toLowerCase().startsWith(lang)); return own.length ? own : all.filter(v => v.lang.startsWith('en')); }
-function ring(id, text) {
-  const n = prefs.notify, key = id === 'unmute' ? 'mute' : id; if (n.mode === 'off' || n.off.includes(key)) return;
+function ring(id, text, body = '', chat = null) {
+  const n = prefs.notify, key = id === 'unmute' ? 'mute' : id;
+  if (n.win && key !== 'mute' && !n.off.includes(key) && !document.hasFocus()) winNote(text, body, chat);
+  if (n.mode === 'off' || n.off.includes(key)) return;
   if (deaf && key !== 'mute' && !n.deaf && !NOTES.find(x => x[0] === key)?.[2]) return;
   if (n.mode === 'sound') return call('notify', { name: id, volume: n.volume });
   const v = voices().find(v => v.name === n.voice) || voices()[0]; if (!v) return call('notify', { name: id, volume: n.volume });
@@ -39,7 +42,7 @@ async function appSound() {
   const d = $('#dlg'), draw = async () => {
     const list = await call('audio_apps');
     d.replaceChildren(el('h2', {}, tr('صدای یه برنامه')), el('p.hint', {}, tr('اسپاتیفای، ساندکلاد یا هرچی رو خودت پخش کن؛ بات همون صدا رو به کانال می‌رسونه.')),
-      list.length ? el('.pick', {}, list.map(a => el('button', { type: 'button', dir: 'auto', onclick: () => { d.close(); bot({ op: 'add', items: [`app:${a.pid}:${a.name}`] }); if (music.cur != null) bot({ op: 'jump', index: music.queue.length }); toast(tr('بات برای خودت بی‌صداست، چون صدای اصلی رو می‌شنوی')); } }, a.name))) : el('p', {}, tr('هیچ برنامه‌ای صدا نداره. اول آهنگ رو پخش کن.')),
+      list.length ? el('.pick', {}, list.map(a => el('button', { type: 'button', dir: 'auto', onclick: () => { d.close(); bot({ op: 'add', items: [`app:${a.pid}:${a.name}`] }); if (music.cur != null) bot({ op: 'jump', index: music.queue.length }); toast(tr('بات برای خودت بی‌صداست، چون صدای اصلی رو می‌شنوی')); } }, a.name, a.on ? el('small', {}, tr('داره پخش می‌کنه')) : ''))) : el('p', {}, tr('هیچ برنامه‌ای صدا نداره. اول آهنگ رو پخش کن.')),
       el('.acts', {}, el('button.go', { type: 'button', onclick: draw }, tr('دوباره بگرد')), el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال'))));
   };
   await draw(); d.onclose = null; if (!d.open) d.showModal();
@@ -59,7 +62,8 @@ function moderate(c, at) {
   const groups = (title, list, on, f) => { p.replaceChildren(el('h2', { dir: 'auto' }, c.name), el('p', {}, title), el('.groups', {}, list.map(g => el('label.row', {}, el('span', { dir: 'auto' }, g.name), el('input.sw', { type: 'checkbox', checked: on(g), onchange: e => f(g, e.target.checked, e.target) }))))); place(p, at); };
   infoOf = id; net({ op: 'info', id });
   p.replaceChildren(...[el('h2', { dir: 'auto' }, c.name), c.desc && el('p', { dir: 'auto' }, c.desc), el('p', { id: 'cinfo' }, c.country || ''),
-    c.channel !== mine()?.channel && b(tr('بیارش پیش من'), () => { close(); net({ op: 'fetch', id }); }),
+    c.channel !== mine()?.channel && b(tr('بیارش پیش من'), () => { close(); net({ op: 'move', id, channel: Number(mine().channel) }); }),
+    b(tr('ببرش به کانال…'), () => { p.replaceChildren(el('h2', { dir: 'auto' }, tr('{0} بره کجا؟', c.name)), el('.groups', {}, S.channels.filter(x => x.id !== c.channel && !(x.depth === 0 && spacer(x.name))).map(x => b(x.name, () => { close(); carry(id, x); })))); place(p, at); }),
     b(c.granted ? tr('اجازه‌ی حرف زدنش رو بگیر') : tr('اجازه‌ی حرف زدن بده'), () => { close(); net({ op: 'grant', id, on: !c.granted }); }),
     b(tr('گروه سرور…'), () => groups(tr('گروه سرور'), S.sgroups || [], g => (peers.get(id)?.gids || []).includes(g.id), (g, on) => net({ op: 'group', id, group: g.id, on }))),
     b(tr('گروه کانال…'), () => groups(tr('گروه کانال'), S.cgroups || [], g => peers.get(id)?.cg === g.id, (g, on, box) => { for (const x of p.querySelectorAll('.sw')) x.checked = x === box; net({ op: 'channelGroup', id, group: g.id }); })),
@@ -69,6 +73,18 @@ function moderate(c, at) {
     b(tr('بیرون از سرور'), async () => { close(); const t = await why(tr('{0} از سرور بره بیرون؟', c.name), tr('بندازش بیرون')); if (t != null) net({ op: 'kick', id, server: true, text: t.trim() }); }, '.del'),
     b(tr('بن…'), () => { p.replaceChildren(el('h2', { dir: 'auto' }, tr('بن کردن {0}', c.name)), ...BANS.map(([t, secs]) => b(tr(t), async () => { close(); const r = await why(tr('{0} بن شه؟', c.name) + ' ' + tr(t), tr('بنش کن')); if (r != null) net({ op: 'ban', id, secs, text: r.trim() }); }, '.del'))); place(p, at); }, '.del')].filter(Boolean));
   place(p, at);
+}
+/** Somebody else into another channel, by menu or by dragging the name. The server decides whether you may. */
+async function carry(id, ch) {
+  const c = peers.get(id); if (!c || c.channel === ch.id) return; if (id === state.me) return enter(ch);
+  let password = ch.locked && current?.rooms?.[ch.id] || ''; if (ch.locked && !password) { password = await ask(tr('رمز {0}', ch.name), { type: 'password', ok: tr('ببرش') }); if (password == null) return; }
+  net({ op: 'move', id, channel: Number(ch.id), password });
+}
+let dragged = null;
+function dropOn(e, ch) {
+  const mark = on => e.classList.toggle('drop', on);
+  e.ondragover = v => { if (dragged != null) { v.preventDefault(); mark(true); } }; e.ondragleave = () => mark(false);
+  e.ondrop = v => { v.preventDefault(); mark(false); const id = dragged; dragged = null; if (id != null) carry(id, ch); };
 }
 function onInfo(i) { const e = $('#cinfo'); if (e && i.id === infoOf) e.textContent = [i.ping != null && tr('پینگ {0}', fa(Math.round(i.ping))), i.time != null && tr('{0} اینجاست', span(i.time)), i.idle > 60 && tr('{0} ساکته', span(i.idle)), i.ip].filter(Boolean).join(' · '); }
 
@@ -102,11 +118,11 @@ async function openSettings() {
   const test = btn(tr('صدای خودم رو بشنوم'), () => { testing = !testing; call('monitor', { on: testing }); test.textContent = testing ? tr('بسه') : tr('صدای خودم رو بشنوم'); });
   const TABS = {
     sound: ['صدا و میکروفون', () => [[group(tr('میکروفون'), el('canvas', { id: 'gwave', ariaHidden: 'true' }), field(tr('دستگاه'), list('input', dev.input)), field(tr('بلندی'), gain('mic_gain', 2)), el('.f', {}, el('span', {}, tr('کی باز بشه')), modeSeg()), gateRow(), el('div', {}, test))],
-      [group(tr('خروجی صدا'), field(tr('دستگاه'), list('output', dev.output)), field(tr('بلندی بقیه'), gain('out_gain', 2, drawVol)), field(tr('حذف نویز بقیه'), sw('clean_in'))),
+      [group(tr('خروجی صدا'), field(tr('دستگاه'), list('output', dev.output)), field(tr('بلندی بقیه'), gain('out_gain', 2, drawVol)), field(tr('حذف نویز بقیه'), sw('clean_in')), field(tr('موزیک بات‌ها'), sw('hear_music')), field(tr('ساندبورد بقیه'), sw('hear_fx'))),
         group(tr('تمیز کردن صدا'), el('.f', {}, el('span', {}, tr('حذف نویز')), seg(a.noise, [['off', tr('خاموش')], ['normal', tr('معمولی')], ['strong', tr('قوی')]], v => setAudio({ noise: v }))), field(tr('حذف اکو'), sw('echo')), field(tr('یکسان کردن بلندی'), sw('agc')))]]],
     voice: ['صدای من', () => [[cmdGroup(vs, sw)], [voiceGroup(vs, sw)]]],
-    notify: ['اعلان‌ها', () => [[noteList()], [noteMode()]]],
-    look: ['ظاهر و زبان', () => [[themeGroup()], [group(tr('زبان'), seg(lang, [['en', 'English'], ['fa', 'فارسی']], v => { setLang(v); again(); }))]]],
+    notify: ['اعلان‌ها', () => [[noteList()], [noteMode(), group(tr('اعلان ویندوز'), field(tr('نشون بده'), own(prefs.notify, 'win')), el('p.hint', {}, tr('وقتی توی یه برنامه‌ی دیگه‌ای، گوشه‌ی صفحه میاد. متن پیام هم توشه.')), el('div', {}, btn(tr('امتحانش کن'), () => winNote('Vox I/O', tr('اعلان‌ها این شکلی میان.'), null))))]]],
+    look: ['ظاهر و زبان', () => [[themeGroup()], [group(tr('زبان'), seg(lang, [['en', 'English'], ['fa', 'فارسی']], v => { setLang(v); again(); })), group(tr('جای سرورها'), seg(prefs.rail, [['left', tr('چپ')], ['right', tr('راست')]], v => { prefs.rail = root.dataset.rail = v; save(); drawTiles(false); }))]]],
     safe: ['هویت و امنیت', () => [[identityGroup(btn)], [secretGroup(own, btn)]]],
     keys: ['کلید و بازی', () => [[group(tr('کلیدها'), ...Object.entries(VK).map(([k, t]) => el('.f', {}, el('span', {}, tr(t)), el('div', {}, keyBtn(k)))), el('p.hint', {}, tr('توی بازی هم کار می‌کنن. Backspace کلید رو پاک می‌کنه.')))],
       [group(tr('بازی'), field(tr('نشون بده'), own(prefs, 'game', on => call('show_game', { on }))), el('p.hint', {}, tr('اسم بازیت رو کسایی می‌بینن که Vox I/O دارن.')))]]],

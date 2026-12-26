@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod sys;
+mod toast;
 
 use voxio_core::{voicecmd::{Job, Voice}, audio::{self, AudioCfg}, music::MusicCmd, net::{ConnectReq, NetCmd}, update, game, ids::Ids, report, apps, Emit, Engine};
 use serde::Deserialize;
@@ -86,16 +87,16 @@ fn notify(a: State<App>, name: String, volume: f32) { a.eng.notify(&name, volume
 /// Programs that can be heard right now: [{ pid, name }].
 #[tauri::command(async)]
 fn audio_apps() -> Vec<Value> {
-    apps::sessions().into_iter().filter_map(|pid| {
+    apps::sessions().into_iter().filter_map(|(pid, on)| {
         let p = PathBuf::from(sys::path(pid)?);
         let n = p.file_stem()?.to_string_lossy().into_owned();
-        Some(json!({ "pid": pid, "name": match n.to_lowercase().as_str() { "msedge" => "Edge".into(), "chrome" => "Chrome".into(), "firefox" => "Firefox".into(), "opera" => "Opera".into(), "vlc" => "VLC".into(), _ => n } }))
+        Some(json!({ "pid": pid, "on": on, "name": match n.to_lowercase().as_str() { "msedge" => "Edge".into(), "chrome" => "Chrome".into(), "firefox" => "Firefox".into(), "opera" => "Opera".into(), "vlc" => "VLC".into(), _ => n } }))
     }).collect()
 }
 #[tauri::command]
 fn disconnect(a: State<App>) { a.eng.disconnect() }
 #[tauri::command]
-fn net(a: State<App>, mut cmd: NetCmd) { if let NetCmd::Join { password, .. } = &mut cmd { *password = sys::unprotect(password); } a.eng.cmd(cmd) }
+fn net(a: State<App>, mut cmd: NetCmd) { if let NetCmd::Join { password, .. } | NetCmd::Move { password, .. } = &mut cmd { *password = sys::unprotect(password); } a.eng.cmd(cmd) }
 #[tauri::command]
 fn mutes(a: State<App>, muted: bool, deaf: bool) { a.eng.set_mutes(muted, deaf) }
 #[tauri::command]
@@ -134,6 +135,12 @@ fn set_icon(window: Window, small: Vec<u8>, big: Vec<u8>) {
     if let Ok(h) = window.hwnd() { sys::icon(h.0 as isize, &small, 32, false); sys::icon(h.0 as isize, &big, 64, true); }
     #[cfg(not(windows))]
     let _ = (window, small, big);
+}
+/// `chat` comes back to the page when the notification is clicked.
+#[tauri::command(async)]
+fn toast(window: Window, title: String, text: String, chat: Value) {
+    let w = window.clone();
+    if let Err(e) = toast::show(&title, &text, move || { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); let _ = w.emit("toast", chat.clone()); }) { tracing::warn!("notification: {e}"); }
 }
 #[tauri::command]
 fn open_link(url: String) { if url.starts_with("https://") || url.starts_with("http://") || game::steam_link(&url) { let _ = open::that_detached(url); } }
@@ -180,14 +187,16 @@ fn voice_job(a: State<App>, kind: String, action: String) {
 #[tauri::command]
 fn voice_state(a: State<App>) -> Value {
     let v = a.eng.sh.voice.lock().unwrap();
-    json!({ "me": v.me.is_some(), "cmds": v.cmds.iter().filter(|(_, t)| t.len() >= 3).map(|(k, _)| k).collect::<Vec<_>>() })
+    json!({ "me": v.me.is_some(), "cmds": v.cmds.iter().filter(|(_, t)| t.len() >= 3).map(|(k, _)| k).collect::<Vec<_>>(), "clips": v.clips.keys().collect::<Vec<_>>() })
 }
 /// An empty action forgets the voice itself.
 #[tauri::command]
 fn voice_forget(a: State<App>, action: String) {
-    { let mut v = a.eng.sh.voice.lock().unwrap(); if action.is_empty() { v.me = None; } else { v.cmds.remove(&action); } }
+    { let mut v = a.eng.sh.voice.lock().unwrap(); if action.is_empty() { v.me = None; } else { v.cmds.remove(&action); v.clips.remove(&action); } }
     a.eng.sh.voice_ver.fetch_add(1, Relaxed);
 }
+#[tauri::command]
+fn voice_play(a: State<App>, action: String) -> bool { a.eng.play_command(&action) }
 #[tauri::command]
 fn latch(a: State<App>, on: bool) { a.eng.sh.latch.store(on, Relaxed) }
 #[tauri::command]
@@ -260,6 +269,7 @@ fn main() {
                 let _ = tracing_subscriber::fmt().with_ansi(false).with_max_level(tracing::Level::WARN).with_writer(Mutex::new(report::Short::new(f))).try_init();
                 tracing::warn!("Vox I/O {} started", env!("CARGO_PKG_VERSION"));
             }
+            toast::setup(&dir);
             let cfg = fs::read_to_string(dir.join("prefs.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok())
                 .and_then(|v| serde_json::from_value(v["audio"].clone()).ok()).unwrap_or_default();
             let h = app.handle().clone();
@@ -285,7 +295,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, set_audio, protect, connect, disconnect, net, mutes, monitor, fx, fx_stop, fx_playing,
             bot_start, bot_stop, bot, pick, set_keys, open_link, win,
-            voice_job, voice_state, voice_forget, latch, chirp, open_log, update_check, update_install, show_game, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon])
+            voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, update_check, update_install, show_game, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast])
         .run(tauri::generate_context!())
         .expect("could not start");
 }

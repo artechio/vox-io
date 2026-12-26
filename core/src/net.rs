@@ -29,11 +29,13 @@ pub enum NetCmd {
     Volume { id: u16, volume: f32 },
     /// Noise removal for one person; none means the general setting.
     Clean { id: u16, on: Option<bool> },
+    /// The soundboard of one person, for these ears only.
+    Board { id: u16, on: bool },
     // Moderation. The server decides who may; a refusal comes back as an error.
     Kick { id: u16, server: bool, #[serde(default)] text: String },
     /// Zero seconds is for good.
     Ban { id: u16, secs: u32, #[serde(default)] text: String },
-    Fetch { id: u16 },
+    Move { id: u16, channel: u64, #[serde(default)] password: String },
     Group { id: u16, group: u64, on: bool },
     ChannelGroup { id: u16, group: u64 },
     Describe { id: u16, text: String },
@@ -346,6 +348,7 @@ fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(
         NetCmd::Away { on, text } => { let u = s.client_update().set_away(on.then_some(text.as_str())); u.send_with_result(con)?; }
         NetCmd::Rename { name } => { let u = s.client_update().set_name(&name); u.send_with_result(con)?; }
         NetCmd::Volume { id, volume } => { sh.mix.lock().unwrap().volumes.insert(ClientId(id), volume.clamp(0.0, 3.0)); }
+        NetCmd::Board { id, on } => { let b = &mut sh.mix.lock().unwrap().clean.board_off; if on { b.remove(&ClientId(id)); } else { b.insert(ClientId(id)); } }
         NetCmd::Clean { id, on } => { let p = &mut sh.mix.lock().unwrap().clean.pick; match on { Some(v) => { p.insert(ClientId(id), v); } None => { p.remove(&ClientId(id)); } } }
         NetCmd::Mutes => { let u = s.client_update().set_input_muted(sh.muted.load(Relaxed)).set_output_muted(sh.deaf.load(Relaxed)); u.send_with_result(con)?; }
         NetCmd::Game => {
@@ -361,7 +364,7 @@ fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(
         NetCmd::Ban { id, secs, text } => {
             c2s::OutBanClientMessage::new(&mut std::iter::once(c2s::OutBanClientPart { client_id: ClientId(id), time: Some(time::Duration::seconds(secs.into())), ban_reason: (!text.is_empty()).then(|| text.into()) })).send_with_result(con)?;
         }
-        NetCmd::Fetch { id } => { if let Some(ch) = s.clients.get(&s.own_client).map(|c| c.channel) { move_client(con, ClientId(id), ch, "")?; } }
+        NetCmd::Move { id, channel, password } => move_client(con, ClientId(id), ChannelId(channel), &password)?,
         NetCmd::Group { id, group, on } => if let Some(db) = s.clients.get(&ClientId(id)).map(|c| c.database_id) {
             let g = ServerGroupId(group);
             if on { c2s::OutServerGroupAddClientMessage::new(&mut std::iter::once(c2s::OutServerGroupAddClientPart { server_group_id: g, client_db_id: db })).send_with_result(con)?; }

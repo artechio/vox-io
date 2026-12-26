@@ -10,20 +10,45 @@ mod imp {
     use super::FRAME;
     use std::{collections::VecDeque, error::Error};
     use wasapi::*;
+    use windows_sys::Win32::{Foundation::{CloseHandle, INVALID_HANDLE_VALUE, WAIT_TIMEOUT}, System::{Diagnostics::ToolHelp::*, Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE}}};
     type Res<T> = Result<T, Box<dyn Error>>;
 
-    /// Programs that have a sound channel open right now.
-    pub fn sessions() -> Vec<u32> {
+    /// Browsers and the like play through a helper process that may be replaced at any time.
+    /// The first process of the same program stays, and the helpers are its children.
+    fn root(pid: u32) -> u32 {
+        let mut all = std::collections::HashMap::new();
+        unsafe {
+            let s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if s == INVALID_HANDLE_VALUE { return pid; }
+            let mut e: PROCESSENTRY32W = std::mem::zeroed(); e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut ok = Process32FirstW(s, &mut e);
+            while ok != 0 { all.insert(e.th32ProcessID, (e.th32ParentProcessID, e.szExeFile)); ok = Process32NextW(s, &mut e); }
+            CloseHandle(s);
+        }
+        super::climb(pid, |p| all.get(&p).copied())
+    }
+    fn gone(pid: u32) -> bool {
+        unsafe { let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid); if h.is_null() { return false; } let r = WaitForSingleObject(h, 0); CloseHandle(h); r != WAIT_TIMEOUT }
+    }
+
+    /// Programs that have a sound channel open, and whether they play right now.
+    pub fn sessions() -> Vec<(u32, bool)> {
         std::thread::spawn(|| {
             let _ = initialize_mta();
-            let mut out = vec![];
+            let mut out: Vec<(u32, bool)> = vec![];
             let Ok(all) = DeviceEnumerator::new().and_then(|e| e.get_device_collection(Direction::Render)) else { return out };
             for i in 0..all.get_nbr_devices().unwrap_or(0) {
                 let Ok(list) = all.get_device_at_index(i).and_then(|d| d.get_iaudiosessionmanager()).and_then(|m| m.get_audiosessionenumerator()) else { continue };
                 for k in 0..list.get_count().unwrap_or(0) {
-                    if let Ok(p) = list.get_session(k).and_then(|s| s.get_process_id()) { if p != 0 && p != std::process::id() && !out.contains(&p) { out.push(p); } }
+                    let Ok(s) = list.get_session(k) else { continue };
+                    let Ok(p) = s.get_process_id() else { continue };
+                    let on = match s.get_state() { Ok(SessionState::Expired) => continue, Ok(SessionState::Active) => true, _ => false };
+                    if p == 0 || p == std::process::id() { continue; }
+                    let p = root(p);
+                    match out.iter_mut().find(|o| o.0 == p) { Some(o) => o.1 |= on, None => out.push((p, on)) }
                 }
             }
+            out.sort_by_key(|o| !o.1);
             out
         }).join().unwrap_or_default()
     }
@@ -44,13 +69,33 @@ mod imp {
                 if !give(Some(b.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())) { let _ = c.stop_stream(); return Ok(()); }
             }
             // A silent program sends nothing; that is no reason to stop.
-            if ev.wait_for_event(500).is_err() && !give(None) { let _ = c.stop_stream(); return Ok(()); }
+            if ev.wait_for_event(500).is_err() && (!give(None) || gone(pid)) { let _ = c.stop_stream(); return Ok(()); }
         }
     }
 }
 #[cfg(not(windows))]
 mod imp {
-    pub fn sessions() -> Vec<u32> { vec![] }
+    pub fn sessions() -> Vec<(u32, bool)> { vec![] }
     pub fn capture(_: u32, _: impl FnMut(Option<Vec<f32>>) -> bool) -> Result<(), Box<dyn std::error::Error>> { Err("Windows only".into()) }
 }
 pub use imp::{capture, sessions};
+
+/// Up through the parents, as long as they are the same program.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn climb<N: PartialEq>(mut pid: u32, of: impl Fn(u32) -> Option<(u32, N)>) -> u32 {
+    for _ in 0..16 {
+        let Some((up, name)) = of(pid) else { break };
+        if up == 0 || up == pid || !of(up).is_some_and(|(_, n)| n == name) { break; }
+        pid = up;
+    }
+    pid
+}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_helper_leads_to_its_program() {
+        let of = |p: u32| match p { 1 => Some((0, "explorer")), 10 => Some((1, "chrome")), 12 => Some((10, "chrome")), 13 => Some((12, "chrome")), 20 => Some((21, "x")), 21 => Some((20, "x")), _ => None };
+        assert_eq!((super::climb(13, of), super::climb(10, of), super::climb(99, of)), (10, 10, 99));
+        super::climb(20, of); // a circle ends
+    }
+}

@@ -74,4 +74,5 @@ Section Uninstall
   Delete "$SMPROGRAMS\Vox IO.lnk"
   Delete "$DESKTOP\Vox IO.lnk"
   DeleteRegKey HKCU "${UN}"
+  DeleteRegKey HKCU "Software\Classes\AppUserModelId\ArtechIO.VoxIO"
 SectionEnd
