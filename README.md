@@ -11,6 +11,8 @@ A light, modern voice client for Windows that works with TS3 servers.
 - Voice commands and push-to-talk
 - Noise removal for the people you listen to, whatever client they use
 - Shows others on Vox I/O which game you are in; can be switched off
+- Mini player: a small window that stays on top, with who is talking, microphone, volume and music
+- Can keep running next to the clock when you close it
 - Game overlay: who is talking, on top of the game. Pick the place, size, opacity and what it shows; clicks go through it, and nothing is put into the game
 - Every server you have been on stays at the edge, right or left, one click to switch; a server without an icon gets its own sign
 - Chat, soundboard and a music bot. The bot plays files, web streams, or the sound of a running program such as Spotify or a browser with SoundCloud (Windows 10 2004 or newer)

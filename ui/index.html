@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="artech.css">
 <link rel="stylesheet" href="light.css">
 <link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="mini.css">
 </head>
 <body data-view="hello">
 <svg id="lines" aria-hidden="true"></svg>
@@ -16,6 +17,7 @@
   <span id="net" data-tauri-drag-region></span>
   <button id="update" hidden></button>
   <div id="winbtns" dir="ltr">
+    <button id="toMini" aria-label="پنجره‌ی کوچیک" title="پنجره‌ی کوچیک"><svg viewBox="0 0 12 12"><path d="M1.500 2.500h9v7h-9z M6 6h4.500v3.500H6z"/></svg></button>
     <button data-win="min" aria-label="کوچک کردن"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
     <button data-win="max" aria-label="بزرگ کردن"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1"/></svg></button>
     <button data-win="close" aria-label="بستن"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7m0-7l-7 7"/></svg></button>
@@ -75,6 +77,7 @@
   </footer>
 </main>
 
+<section id="mini" data-tauri-drag-region="deep" hidden></section>
 <dialog id="guide"></dialog>
 <div id="coach" hidden><div id="hole"></div><div id="tip"></div></div>
 <div id="toasts" role="status" popover="manual"></div>
@@ -85,6 +88,7 @@
 <script src="logo.js"></script>
 <script src="extra.js"></script>
 <script src="over.js"></script>
+<script src="mini.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

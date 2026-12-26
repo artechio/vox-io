@@ -37,6 +37,15 @@ Section
   ; Still in use after 20 seconds. Leave the old version as it is.
   Quit
   ready:
+  ; It may sit next to the clock without a window.
+  again:
+    ClearErrors
+    IfFileExists "$INSTDIR\VoxIO.exe" 0 free
+    Delete "$INSTDIR\VoxIO.exe"
+    IfErrors 0 free
+    MessageBox MB_RETRYCANCEL "Vox I/O is still running. Quit it from its icon next to the clock, then press Retry." /SD IDCANCEL IDRETRY again
+    Quit
+  free:
   ; Up to 0.7 the app was called Hamseda. Its uninstaller leaves the settings, which the app picks up itself.
   IfFileExists "${OLD}\uninstall.exe" 0 +2
   ExecWait '"${OLD}\uninstall.exe" /S _?=${OLD}'
@@ -65,7 +74,14 @@ Section
   Exec '"$INSTDIR\VoxIO.exe"'
 SectionEnd
 Section Uninstall
-  Delete "$INSTDIR\VoxIO.exe"
+  again:
+    ClearErrors
+    IfFileExists "$INSTDIR\VoxIO.exe" 0 free
+    Delete "$INSTDIR\VoxIO.exe"
+    IfErrors 0 free
+    MessageBox MB_RETRYCANCEL "Vox I/O is still running. Quit it from its icon next to the clock, then press Retry." /SD IDCANCEL IDRETRY again
+    Quit
+  free:
   Delete "$INSTDIR\WebView2Loader.dll"
   Delete "$INSTDIR\LICENSES.txt"
   Delete "$INSTDIR\LICENSE"

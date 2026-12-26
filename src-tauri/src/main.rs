@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod mini;
 mod overlay;
 mod sys;
+mod tray;
 mod toast;
 
 use voxio_core::{voicecmd::{Job, Voice}, audio::{self, AudioCfg}, music::MusicCmd, net::{ConnectReq, NetCmd}, update, game, ids::Ids, report, apps, Emit, Engine};
@@ -13,7 +15,7 @@ use tauri_plugin_dialog::DialogExt;
 #[derive(Clone, Deserialize, PartialEq)]
 struct Key { action: String, vk: i32, #[serde(default)] ctrl: bool, #[serde(default)] alt: bool, #[serde(default)] shift: bool }
 
-struct App { eng: Arc<Engine>, dir: PathBuf, keys: Arc<Mutex<Vec<Key>>>, show_game: Arc<AtomicBool>, ids: Mutex<Ids>, over: Arc<overlay::Overlay> }
+struct App { eng: Arc<Engine>, dir: PathBuf, keys: Arc<Mutex<Vec<Key>>>, show_game: Arc<AtomicBool>, ids: Mutex<Ids>, over: Arc<overlay::Overlay>, /** The close button hides the window. */ hide: AtomicBool, mini: mini::Mini }
 
 /// Write beside, then swap, so a crash never leaves half a file.
 fn save(p: PathBuf, s: &str) -> Result<(), String> {
@@ -146,7 +148,7 @@ fn set_icon(window: Window, small: Vec<u8>, big: Vec<u8>) {
 #[tauri::command(async)]
 fn toast(window: Window, title: String, text: String, chat: Value) {
     let w = window.clone();
-    if let Err(e) = toast::show(&title, &text, move || { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); let _ = w.emit("toast", chat.clone()); }) { tracing::warn!("notification: {e}"); }
+    if let Err(e) = toast::show(&title, &text, move || { wake(w.app_handle()); let _ = w.emit("toast", chat.clone()); }) { tracing::warn!("notification: {e}"); }
 }
 #[tauri::command]
 fn open_link(url: String) { if url.starts_with("https://") || url.starts_with("http://") || game::steam_link(&url) { let _ = open::that_detached(url); } }
@@ -159,6 +161,27 @@ fn win(window: Window, act: String) {
         "max" => if window.is_maximized().unwrap_or(false) { window.unmaximize() } else { window.maximize() },
         _ => window.close(),
     };
+}
+
+/// The small player and back. Not async on purpose: windows are moved on the main thread.
+#[tauri::command]
+fn win_mini(a: State<App>, window: tauri::WebviewWindow, on: bool, pin: bool, at: Option<(i32, i32)>) -> Result<Option<(i32, i32)>, String> { a.mini.set(&window, on, pin, at).map_err(|e| e.to_string()) }
+/// `hide`: the close button leaves us next to the clock.
+#[tauri::command(async)]
+fn tray(a: State<App>, app: tauri::AppHandle, hide: bool, look: tray::Look) { a.hide.store(hide, Relaxed); if let Err(e) = tray::look(&app, look) { tracing::warn!("tray: {e}"); } }
+/// Brings the window back from wherever it is.
+fn wake(app: &tauri::AppHandle) { if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); } }
+/// We are on our way out; and somebody has started us again meanwhile.
+static LEAVING: AtomicBool = AtomicBool::new(false);
+static AGAIN: AtomicBool = AtomicBool::new(false);
+/// Says goodbye properly, otherwise a ghost of us stays on the server for a while.
+fn leave(app: &tauri::AppHandle) {
+    if LEAVING.swap(true, Relaxed) { return; }
+    if let Some(w) = app.get_webview_window("main") { let _ = w.hide(); }
+    let h = app.clone();
+    let _ = h.emit("leaving", ()); // on purpose, so no notification about it
+    h.state::<App>().eng.disconnect();
+    std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(700)); toast::clear(); if AGAIN.load(Relaxed) { h.request_restart() } else { h.exit(0) } });
 }
 
 /// The version waiting to be installed, if any. A copy that was built by hand is left alone.
@@ -178,6 +201,7 @@ fn update_install(a: State<App>, app: tauri::AppHandle) -> Result<(), String> {
         Ok(())
     };
     run().map_err(|e| { tracing::warn!("update: {e}"); e })?;
+    LEAVING.store(true, Relaxed); // a start from now on is for the installer, which opens the new version
     let _ = app.emit("leaving", ());
     a.eng.disconnect();
     std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(700)); toast::clear(); app.exit(0); });
@@ -266,8 +290,14 @@ fn watch_game(eng: Arc<Engine>, show: Arc<AtomicBool>, emit: Emit, over: Arc<ove
 }
 
 fn main() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let b = tauri::Builder::default();
+    // Started again while we sit next to the clock: come forward instead of opening twice.
+    #[cfg(windows)]
+    let b = {
+        if sys::runs_as_admin("com.artechio.voxio-sim") { return; }
+        b.plugin(tauri_plugin_single_instance::init(|app, _, _| if LEAVING.load(Relaxed) { AGAIN.store(true, Relaxed) } else { wake(app) }))
+    };
+    b.plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             // Up to 0.7 the app had another name: bring its settings and learned voice along, once.
@@ -295,23 +325,23 @@ fn main() {
             let over = Arc::new(overlay::Overlay::default());
             watch_game(eng.clone(), show_game.clone(), emit, over.clone(), app.handle().clone());
             let ids = load_ids(&dir);
-            let app_ = App { eng, dir, keys, show_game, ids: Mutex::new(ids), over };
+            let app_ = App { eng, dir, keys, show_game, ids: Mutex::new(ids), over, hide: AtomicBool::new(false), mini: Default::default() };
             { let i = app_.ids.lock().unwrap(); if let Err(e) = save_ids(&app_, &i) { tracing::warn!("identities not saved: {e}"); } }
             app.manage(app_);
+            if let Err(e) = tray::setup(app.handle()) { tracing::warn!("tray: {e}"); }
             Ok(())
         })
-        .on_window_event(|w, e| if w.label() != "main" { } else if let tauri::WindowEvent::Focused(true) = e { std::thread::spawn(toast::clear); } else if let tauri::WindowEvent::CloseRequested { api, .. } = e {
-            // Say goodbye properly, otherwise a ghost of us stays on the server for a while.
+        .on_window_event(|w, e| if w.label() != "main" { } else if let tauri::WindowEvent::Focused(true) = e { std::thread::spawn(toast::clear); } else if let tauri::WindowEvent::Moved(at) = e {
+            let (h, w) = (w.app_handle(), w.app_handle().get_webview_window("main"));
+            if let (Some(a), Some(w)) = (h.try_state::<App>(), w) { if a.mini.moved(&w, *at) { let _ = h.emit("mini_at", (at.x, at.y)); } }
+        } else if let tauri::WindowEvent::CloseRequested { api, .. } = e {
             api.prevent_close();
-            let _ = w.hide();
-            let h = w.app_handle().clone();
-            let _ = h.emit("leaving", ()); // on purpose, so no notification about it
-            h.state::<App>().eng.disconnect();
-            std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(700)); toast::clear(); h.exit(0); });
+            let h = w.app_handle();
+            if h.state::<App>().hide.load(Relaxed) && tray::there(h) { let _ = w.hide(); } else { leave(h); }
         })
         .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, set_audio, protect, connect, disconnect, net, mutes, monitor, fx, fx_stop, fx_playing,
             bot_start, bot_stop, bot, pick, set_keys, open_link, win,
-            voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, update_check, update_install, show_game, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view])
+            voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, update_check, update_install, show_game, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray])
         .run(tauri::generate_context!())
         .expect("could not start");
 }

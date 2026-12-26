@@ -123,7 +123,7 @@ async function openSettings() {
         group(tr('تمیز کردن صدا'), el('.f', {}, el('span', {}, tr('حذف نویز')), seg(a.noise, [['off', tr('خاموش')], ['normal', tr('معمولی')], ['strong', tr('قوی')]], v => setAudio({ noise: v }))), field(tr('حذف اکو'), sw('echo')), field(tr('یکسان کردن بلندی'), sw('agc')))]]],
     voice: ['صدای من', () => [[cmdGroup(vs, sw)], [voiceGroup(vs, sw)]]],
     notify: ['اعلان‌ها', () => [[noteList()], [noteMode(), group(tr('اعلان ویندوز'), field(tr('نشون بده'), own(prefs.notify, 'win')), el('p.hint', {}, tr('وقتی توی یه برنامه‌ی دیگه‌ای، گوشه‌ی صفحه میاد. متن پیام هم توشه.')), el('div', {}, btn(tr('امتحانش کن'), () => winNote('Vox I/O', tr('اعلان‌ها این شکلی میان.'), null))))]]],
-    look: ['ظاهر و زبان', () => [[themeGroup()], [group(tr('زبان'), seg(lang, [['en', 'English'], ['fa', 'فارسی']], v => { setLang(v); again(); })), group(tr('جای سرورها'), seg(prefs.rail, [['left', tr('چپ')], ['right', tr('راست')]], v => { prefs.rail = root.dataset.rail = v; save(); drawTiles(false); }))]]],
+    look: ['ظاهر و زبان', () => [[themeGroup()], [group(tr('زبان'), seg(lang, [['en', 'English'], ['fa', 'فارسی']], v => { setLang(v); again(); })), group(tr('جای سرورها'), seg(prefs.rail, [['left', tr('چپ')], ['right', tr('راست')]], v => { prefs.rail = root.dataset.rail = v; save(); drawTiles(false); })), shutGroup()]]],
     safe: ['هویت و امنیت', () => [[identityGroup(btn)], [secretGroup(own, btn)]]],
     over: ['روی بازی', () => overTab(own)],
     keys: ['کلید و بازی', () => [[group(tr('کلیدها'), ...Object.entries(VK).map(([k, t]) => el('.f', {}, el('span', {}, tr(t)), el('div', {}, keyBtn(k)))), el('p.hint', {}, tr('توی بازی هم کار می‌کنن. Backspace کلید رو پاک می‌کنه.')))],

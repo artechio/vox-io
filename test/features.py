@@ -140,7 +140,7 @@ async def dock(b):
     async def one(theme, lang):
         g = await page(b, theme=theme, lang=lang); await join(g); await g.evaluate("()=>{drawDock=()=>{}}")
         for w in (720, 861, 960, 1120, 1400):
-            await g.set_viewport_size({'width': w, 'height': 600}); await g.wait_for_timeout(350)
+            await g.set_viewport_size({'width': w, 'height': 600}); await g.wait_for_timeout(600)
             bad = await g.evaluate("""()=>{const b=$('#micText'),B=b.getBoundingClientRect(),D=$('#dock').getBoundingClientRect(),out=[];
              for(const [t,s] of [['اجازه‌ی حرف زدن نداری',''],['مایکت زیادی بلنده','توی ویندوز کمش کن'],['میکروفون بسته','فرمان‌ها رو می‌شنوه'],['کلید نگه داشته شده','']]){b.replaceChildren(el('span.led',{},tr(t)),s?el('small',{dir:'auto'},tr(s)):'');
               const p=getComputedStyle(b,'::before'),c=getComputedStyle(b),pad=parseFloat(c.paddingLeft),mw=artech()&&p.content!=='none'?parseFloat(p.width):0,m0=c.direction==='rtl'?B.left+pad:B.right-pad-mw;
@@ -151,6 +151,29 @@ async def dock(b):
     await g.set_viewport_size({'width': 720, 'height': 600}); await g.wait_for_timeout(300); assert not await g.locator('#vol input').is_visible(); await g.click('#outBtn'); await g.locator('#pop input[type=range]').fill('0.5'); assert await g.evaluate("()=>prefs.audio.out_gain===.5&&$('#vol input').value==='0.5'"); await g.screenshot(path='/tmp/dock-pop.png')
     for x in gs[1:]: g.errs += x.errs
     return g
+async def mini(b):
+    # the small player, the icon next to the clock and the close button
+    g = await page(b, theme='artech'); await g.evaluate("()=>{window.last=n=>calls.filter(c=>c[0]===n).pop()?.[1]}"); assert await until(g, "()=>last('tray')&&!last('tray').hide&&last('tray').look.quit==='Quit'&&last('tray').look.icon.length===4096")
+    await g.evaluate("()=>fire('mini')"); assert await g.locator('#mini .mnow b').inner_text() == 'Not connected' and await g.locator('.srv').first.is_hidden(); await g.click('#mini .big'); await join(g); await g.evaluate("()=>clearInterval(window.mi)")
+    n = "()=>calls.filter(c=>c[0]==='win_mini').length"; await g.click('#toMini'); assert await until(g, "()=>last('win_mini').on&&last('win_mini').pin"); await g.set_viewport_size({'width': 340, 'height': 196})
+    now = g.locator('#mini .mnow b'); assert await now.inner_text() == 'Nobody is talking' and await g.locator('#app').is_hidden() and await g.locator('#mini .mbot').is_hidden()
+    await g.evaluate("()=>fire('talk',{2:.1})"); assert await now.inner_text() == 'Arman_x' and await g.locator('.mppl .on').count() == 1
+    # the one on it stays while they talk; somebody new counts at once although the big stage does not know them
+    await g.evaluate("()=>{const s=structuredClone(state);s.clients.push({...s.clients[1],id:77,name:'New',uid:'n'});fire('state',s);fire('talk',{2:.1,77:.3})}"); assert await now.inner_text() == 'Arman_x' and await g.locator('#mini small').inner_text() == 'New'
+    await g.evaluate("()=>fire('talk',{77:.3})"); assert await now.inner_text() == 'New'; await g.evaluate("()=>fire('talk',{})"); assert await now.inner_text() == 'Nobody is talking'
+    # others come before me, a lost connection and a missing microphone are said, a click survives a redraw
+    await g.evaluate("()=>{fire('mic',{db:-20,tx:true,inOk:true,outOk:true,who:3})}"); assert await now.inner_text() == 'سجاد'; await g.evaluate("()=>fire('talk',{2:.1})"); assert await now.inner_text() == 'Arman_x'
+    await g.locator('#mini .mic').hover(); await g.mouse.down(); await g.evaluate("()=>fire('talk',{77:.2})"); await g.mouse.up(); assert await g.evaluate("()=>muted"); await g.click('#mini .mic'); await g.evaluate("()=>{fire('talk',{});fire('mic',{db:-90,tx:false,inOk:false,outOk:true,who:3})}"); assert await g.locator('#mini small').inner_text() == 'No microphone' and await g.locator('#mini .mic.no').count() == 1
+    await g.evaluate("()=>{fire('mic',{db:-90,tx:false,inOk:true,outOk:true,who:3});fire('status',{state:'reconnecting'})}"); assert await now.inner_text() == 'Disconnected'; await g.evaluate("()=>{fire('status',{state:'on'});fire('state',state)}"); assert await now.inner_text() == 'Nobody is talking'
+    await g.evaluate("()=>fire('mini_at',[7,8])"); assert await g.evaluate("()=>prefs.mini.at[1]===8"); await g.evaluate("()=>fire('chat',{kind:'channel',from:2,name:'A',text:'hi'})"); assert await g.evaluate("()=>fresh.has('channel')")
+    await g.evaluate("()=>fire('music',{state:'on',queue:['Song','B'],cur:0,playing:true,volume:.5,pos:1,dur:9,channel:'3'})"); assert await now.inner_text() == 'Song'; await g.click('#mini .mplay'); assert (await g.evaluate("()=>last('bot')"))['cmd']['op'] == 'toggle'
+    out = await g.evaluate("()=>[...document.querySelectorAll('#mini button,#mini input,#mini b,#mini .av')].filter(e=>{const r=e.getBoundingClientRect();return r.width&&(r.left<0||r.right>340||r.top<0||r.bottom>196)}).map(e=>e.className||e.tagName)"); assert not out, out
+    await g.click('#mini .mic'); assert await g.evaluate("()=>muted") and await until(g, "()=>last('tray').look.muted&&last('tray').look.tip.includes('Mic off')"); await g.evaluate("()=>fire('hotkey','deaf')"); assert await g.locator('#mini .ears.no').count() == 1 and await until(g, "()=>last('tray').look.deafened")
+    await g.locator('#mini input').fill('1.5'); assert await g.evaluate("()=>prefs.audio.out_gain===1.5&&$('#vol input').value==='1.5'"); await g.click('#mini .pin'); assert await g.evaluate("()=>!prefs.mini.pin&&!last('win_mini').pin&&last('win_mini').on")
+    # whatever opens a dialog brings the big window back, and with a dialog open there is no small one
+    await g.evaluate("()=>{const i=__TAURI__.core.invoke;__TAURI__.core.invoke=(c,a)=>{const r=i(c,a);return c==='win_mini'&&!a.on?Promise.resolve([5,6]):r}}"); await g.evaluate("()=>{openSettings()}"); await g.set_viewport_size({'width': 1120, 'height': 720})
+    assert await until(g, "()=>!last('win_mini').on&&prefs.mini.at?.[1]===6") and await g.locator('#mini').is_hidden(); k = await g.evaluate(n); await g.evaluate("()=>fire('mini')"); assert await g.evaluate(n) == k
+    await g.click('#cfg [data-tab=look] >> nth=0'); await g.locator('#cfg .seg button', has_text='Go next to the clock').click(); assert await until(g, "()=>last('tray').hide&&prefs.shut==='tray'"); await g.locator('#cfg .phead .go').click(); return g
 async def default(b):
     # a new install and settings from before 0.9 open in Artech; a theme somebody picked stays
     async def theme(prefs):
@@ -163,5 +186,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (chat, rail, rooms, admin, settings, logo, hear, over, dock, default))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (chat, rail, rooms, admin, settings, logo, hear, over, dock, mini, default))))); await b.close()
 asyncio.run(main())

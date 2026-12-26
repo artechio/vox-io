@@ -1,13 +1,24 @@
 //! Windows bits: key state, the program in front, and per-user encryption for saved passwords.
 #[cfg(windows)]
 mod imp {
-    use windows_sys::Win32::{Foundation::{CloseHandle, LocalFree, RECT}, Security::Cryptography::*, System::Threading::*, UI::{Input::KeyboardAndMouse::GetAsyncKeyState, WindowsAndMessaging::{CreateIcon, DestroyIcon, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW, WM_SETICON}}};
+    use windows_sys::Win32::{Foundation::{CloseHandle, GetLastError, LocalFree, ERROR_ACCESS_DENIED, RECT}, Security::Cryptography::*, System::Threading::*, UI::{Input::KeyboardAndMouse::GetAsyncKeyState, WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, CreateIcon, DestroyIcon, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW, WM_SETICON}}};
     pub fn down(vk: i32) -> bool { vk > 0 && unsafe { GetAsyncKeyState(vk) } < 0 }
     pub fn front() -> u32 { let mut p = 0; unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut p); } p }
     /// Middle of the window in front, to find the screen it is on.
     pub fn front_middle() -> Option<(i32, i32)> {
         let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
         (unsafe { GetWindowRect(GetForegroundWindow(), &mut r) } != 0).then(|| ((r.left + r.right) / 2, (r.top + r.bottom) / 2))
+    }
+    /// Does a copy started as administrator hold `mutex` (the one of the single-instance plugin)? It cannot be reached from here, so the user is told.
+    pub fn runs_as_admin(mutex: &str) -> bool {
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        unsafe {
+            let h = OpenMutexW(MUTEX_ALL_ACCESS, 0, wide(mutex).as_ptr());
+            if !h.is_null() { CloseHandle(h); return false; }
+            if GetLastError() != ERROR_ACCESS_DENIED { return false; }
+            MessageBoxW(std::ptr::null_mut(), wide("Vox I/O is already running as administrator. Open it from its icon next to the clock.").as_ptr(), wide("Vox I/O").as_ptr(), MB_ICONINFORMATION);
+        }
+        true
     }
     /// Takes a hidden window out of the taskbar and of Alt+Tab.
     pub fn no_switching(window: isize) {
@@ -72,7 +83,7 @@ mod imp {
 #[allow(unused_imports)]
 pub use imp::icon;
 #[cfg(windows)]
-pub use imp::{no_switching, show_above};
+pub use imp::{no_switching, runs_as_admin, show_above};
 pub use imp::{down, front, front_middle, path};
 const TAG: &str = "dpapi:";
 /// Empty when it can't be encrypted: better to ask again than to store it readable.
