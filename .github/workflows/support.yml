@@ -1,0 +1,28 @@
+name: Supporters
+# Copies the goal and the supporters from Reymit into support.json, for the start page of the app.
+# Needs the secrets REYMIT_GOAL and REYMIT_LIST: the links of the two overlays.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 */3 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: support
+jobs:
+  copy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/support.py
+        env:
+          REYMIT_GOAL: ${{ secrets.REYMIT_GOAL }}
+          REYMIT_LIST: ${{ secrets.REYMIT_LIST }}
+      - run: |
+          git diff --quiet -- support.json && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -qm 'Update the supporters' -- support.json
+          git push -q || { git pull -q --rebase && git push -q; }
