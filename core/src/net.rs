@@ -147,8 +147,8 @@ impl Voice {
     /// Quiet when nothing moved since the last time.
     fn report(&mut self, sh: &Shared) {
         if self.told != Some(self.count()) {
-            tracing::warn!("voice: {} sent, {} held back (muted or away), {} failed; {} received, {} unplayable; mic open {}, loudest {:.0} dB; speaker open {}",
-                self.sent, self.held, self.failed, self.got, self.bad, sh.in_ok.load(Relaxed), self.peak, sh.out_ok.load(Relaxed));
+            tracing::warn!("voice: {} sent, {} held back (muted or away), {} failed; {} received, {} unplayable; mic open {}, loudest {:.0} dB; speaker open {}; at the mic: peak {:.0} dB, {} clipped, {} losses; {} dropped before the network",
+                self.sent, self.held, self.failed, self.got, self.bad, sh.in_ok.load(Relaxed), self.peak, sh.out_ok.load(Relaxed), 20.0 * f32::from_bits(sh.raw_peak.swap(0, Relaxed)).max(1e-5).log10(), sh.clip.load(Relaxed), sh.lost.load(Relaxed), sh.full.load(Relaxed));
             self.told = Some(self.count());
         }
         self.peak = -100.0;
@@ -188,7 +188,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
         Ok(c) => c,
         Err(e) => { let (code, detail) = err_code(&e); emit("status", json!({ "state": "off", "code": code, "detail": detail })); return; }
     };
-    let (atx, mut arx) = mpsc::channel(8);
+    let (atx, mut arx) = mpsc::channel(32);
     let mut up = false;
     let mut dirty = false;
     let mut bye: Option<Value> = None;

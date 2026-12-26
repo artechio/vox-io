@@ -2,6 +2,7 @@ pub mod apps;
 pub mod audio;
 pub mod decode;
 pub mod dsp;
+pub mod echo;
 pub mod game;
 pub mod ids;
 pub mod music;
@@ -51,11 +52,15 @@ impl Engine {
         { // microphone meter
             let (s, e) = (sh.clone(), emit.clone());
             std::thread::spawn(move || {
-                let mut last = (0i32, false, false, false, 3);
+                let mut last = (0i32, false, false, false, 3, false);
+                // Samples at the very top, over five seconds: the level in Windows is too high, and nothing can repair that later.
+                let (mut clip, mut hot, mut n) = (0, 0u32, 0u32);
                 loop {
                     std::thread::sleep(Duration::from_millis(66));
-                    let now = (f32::from_bits(s.mic_db.load(Relaxed)) as i32, s.tx.load(Relaxed), s.in_ok.load(Relaxed), s.out_ok.load(Relaxed), s.who.load(Relaxed));
-                    if now != last { last = now; e("mic", json!({ "db": now.0, "tx": now.1, "inOk": now.2, "outOk": now.3, "who": now.4, "latch": s.latch.load(Relaxed) })); }
+                    let now = (f32::from_bits(s.mic_db.load(Relaxed)) as i32, s.tx.load(Relaxed), s.in_ok.load(Relaxed), s.out_ok.load(Relaxed), s.who.load(Relaxed), hot > 0);
+                    n += 1; hot = hot.saturating_sub(1);
+                    if n % 75 == 0 { let c = s.clip.load(Relaxed); if c.wrapping_sub(clip) > 240 { hot = 300; } clip = c; }
+                    if now != last { last = now; e("mic", json!({ "db": now.0, "tx": now.1, "inOk": now.2, "outOk": now.3, "who": now.4, "hot": now.5, "latch": s.latch.load(Relaxed) })); }
                 }
             });
         }

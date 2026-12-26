@@ -1,6 +1,6 @@
 Vox I/O is an unofficial client. It is not made by or affiliated with TeamSpeak Systems GmbH.
 
-Built with: tsclientlib (MIT/Apache-2.0), Tauri (MIT/Apache-2.0), sonora (BSD-3-Clause, WebRTC audio processing), nnnoiseless / RNNoise (BSD-3-Clause), Opus (BSD-3-Clause), Symphonia (MPL-2.0), cpal (Apache-2.0), wasapi (MIT), Vazirmatn font (OFL-1.1), Vox Display font (OFL-1.1, made from Mona Sans), Estedad font (OFL-1.1, text below).
+Built with: tsclientlib (MIT/Apache-2.0), Tauri (MIT/Apache-2.0), sonora (BSD-3-Clause, WebRTC audio processing), nnnoiseless / RNNoise (BSD-3-Clause), Opus (BSD-3-Clause), Symphonia (MPL-2.0), cpal (Apache-2.0), wasapi (MIT), audio_thread_priority (MPL-2.0), Vazirmatn font (OFL-1.1), Vox Display font (OFL-1.1, made from Mona Sans), Estedad font (OFL-1.1, text below).
 
 Copyright 2022 The Estedad Project Authors (https://github.com/aminabedi68/Estedad)
 

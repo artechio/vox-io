@@ -48,7 +48,14 @@ pub fn clean(log: &str, secrets: &[String]) -> String {
         rest = &rest[at..];
         rest = &rest[rest.find(|c| c == '\\' || c == '"' || c == '\n').unwrap_or(rest.len())..];
     }
-    r + rest
+    r += rest;
+    // Phones and earphones are often called after their owner: "Sara's AirPods".
+    r.split_inclusive('\n').map(|l| {
+        if !(l.contains(" mic: ") || l.contains(" speaker: ")) { return l.to_string(); }
+        let Some(e) = l.find("'s ").or_else(|| l.find("’s ")) else { return l.to_string() };
+        let b = l[..e].rfind(['(', ':']).map_or(0, |i| i + 1);
+        format!("{} [user]{}", l[..b].trim_end(), &l[e..])
+    }).collect()
 }
 
 #[cfg(test)]
@@ -65,6 +72,8 @@ mod tests {
     fn nothing_private_leaves() {
         let s = clean("2026-12-26T02:14:19.289530Z WARN Vox I/O 0.10.0 to voice.example.org:9987 (203.0.113.7:9987, 203.0.113.9) [2001:db8::1]:9987 file \"C:\\Users\\Some One\\AppData\\x\" by Nick", &["voice.example.org".into(), "Nick".into()]);
         for x in ["example", "203.", "2001:", "Some One", "Nick"] { assert!(!s.contains(x), "{x} in {s}"); }
+        let d = clean("t WARN mic: Headset (Some One's AirPods) at 16000 Hz, 1 channels, f32\n", &[]);
+        assert!(!d.contains("One") && d.contains("16000 Hz"), "{d}");
         assert!(s.contains("02:14:19.289530Z") && s.contains("0.10.0") && s.contains("\\AppData\\x"), "{s}");
     }
 }

@@ -83,10 +83,11 @@ impl Held {
     pub fn keep(&mut self, max: usize) { while self.q.len() > max { self.q.pop_front(); } }
     pub fn len(&self) -> usize { self.q.len() }
     pub fn clear(&mut self) { self.q.clear(); }
-    pub fn pull(&mut self, out: &mut [f32]) {
+    /// The next piece. `hurry` skips a little now and then to catch up, which roughens the speech.
+    pub fn pull(&mut self, out: &mut [f32], hurry: bool) {
         self.tick += 1;
         const F: usize = 240;
-        if self.tick % 3 == 0 && self.q.len() >= 720 + F + out.len() {
+        if hurry && self.tick % 3 == 0 && self.q.len() >= 720 + F + out.len() {
             let q = self.q.make_contiguous();
             // Skip one stretch, at the lag where the wave lines up best with itself.
             let best = (240..=720).step_by(4).map(|l| { let mut d = 0.0; for i in (0..F).step_by(4) { let e = q[i] - q[l + i]; d += e * e; } (d, l) }).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
@@ -229,7 +230,7 @@ mod tests {
         let x: Vec<f32> = (0..48000 * 3).map(|i| (i as f32 * hz * std::f32::consts::TAU / 48000.0).sin() * 0.3).collect();
         let mut h = Held::default(); h.push(&x[..24000]);
         let mut out = vec![];
-        for c in x[24000..].chunks_exact(480) { h.push(c); let mut o = [0f32; 480]; h.pull(&mut o); out.extend(o); }
+        for c in x[24000..].chunks_exact(480) { h.push(c); let mut o = [0f32; 480]; h.pull(&mut o, true); out.extend(o); }
         assert!(h.len() < 1500, "still {} behind", h.len());
         let zc = out.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count() as f32 / (out.len() as f32 / 48000.0);
         assert!((zc - hz).abs() < 6.0, "{zc} Hz");

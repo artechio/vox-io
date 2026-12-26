@@ -5,29 +5,34 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 ## His decisions
 - English is the main language everywhere: app default, installer, docs. Persian is only a second language inside the app.
 - Very light. No frameworks, no idle animation; drawing stops when nothing moves.
-- The default theme is `panel` (LED look) for now; he will design the next one with Stitch. `light` (`ui/light.css`) is the LED look in daylight. `artech` comes from his own design system (github.com/artechio/design-system); he asked for it to be redone after a Stitch design, which has not reached this repo yet. `amber`, `blueprint` and `ink` are in `ui/themes.css`. Futuristic, terminal, modern.
+- The default theme is `panel` (LED look) for now; he will design the next one with Stitch. `light` (`ui/light.css`) is the LED look in daylight. `artech` follows his own design system (github.com/artechio/design-system) and artechio.com: black, hairlines, pill switches, white main buttons, green only for what is on or being heard, a voice drawn with the bars of the logo (`reeds` in `app.js`), headings in `ui/display.woff2` (a cut of Mona Sans, renamed as its licence asks). `amber`, `blueprint` and `ink` are in `ui/themes.css`. Futuristic, terminal, modern.
 - Rejected: too minimal; a green/rainbow Discord look; 3D voxel emblems in place of avatars. Do not bring these back.
 - The repository is public and the licence is GPL-3.0-or-later, so nobody can turn it into a closed product. Everything committed here is visible to the world: no server addresses, no private chat, no secrets. New dependencies must be GPL-compatible.
-- Servers stand at the right edge like in Discord, in both languages, and stay until the user removes them.
+- Servers stand at the right edge like in Discord, in both languages, and stay until the user removes them. A setting puts them at the left (`data-rail`).
+- People: a click writes to them (on yourself: microphone on or off, on the bot: music), the right button opens the menu. Dragging a name moves the person.
 - Build only when he wants an installer.
 - GitHub only builds the installer. Do not add tests to Actions; run them locally.
 - The app is called **Vox I/O** (files: `VoxIO`). It was Hamseda up to 0.7; do not use that name, except where settings and the old install are migrated. "TeamSpeak" must not be in the product name or logo.
 - The in-app downloads of the chat block .exe files, so hand over an installer as a zip.
 
 ## Checks (local)
-- `cargo test -p voxio-core --lib` (25 tests)
+- `cargo test -p voxio-core --lib` (32 tests)
 - `python3 test/shots.py` runs the interface flows, `python3 test/shots.py themes` takes all themes in both languages. Needs Playwright; writes to /tmp/shots.
 - `python3 test/features.py` checks single features (chat, server rail, channel passwords, moderation, settings).
-- Examples in `core/examples`: gate_eval, cmd_eval, worker_eval, spk_eval need sample recordings; parse feeds odd server messages to the library.
+- `echo_eval` in `core/examples` shows what echo removal does to real speech; compare with PESQ. Others there: gate_eval, cmd_eval, worker_eval, spk_eval need sample recordings; parse feeds odd server messages to the library.
 
 ## How things work
-- Audio: cpal → echo cancel/noise/gain (sonora) → RNNoise → speaker gate (GE2E LSTM in `voiceid.rs`) → Opus. Voice commands: MFCC templates + DTW (`voicecmd.rs`).
-- The gate keeps the 160 ms before it opened (not with push-to-talk) and catches up through `Held`.
+- Audio: cpal (loudest channel, never a mix) → echo cancel/noise/gain (sonora) → RNNoise → speaker gate (GE2E LSTM in `voiceid.rs`) → Opus. Voice commands: MFCC templates + DTW (`voicecmd.rs`).
+- Echo: the canceller ruins the voice when others talk and there is no echo (headset; PESQ 1.1-1.5 instead of about 4). `echo.rs` listens for a real echo (louder than -42 dB; less is leakage of a headset), and only then its output is used; otherwise the plain path, 8 ms late to match.
+- The gate keeps up to 160 ms before it opened (not with push-to-talk). Only "only my voice" catches up through `Held`; hurrying roughens the start of a phrase.
+- Voice commands: three takes in a row are more alike than the same words later, so the limit has a floor (`FLOOR` in `voicecmd.rs`). The last take is kept to be played back.
+- Own ears: `hear_music`, `hear_fx` in the audio settings and `NetCmd::Board` for one person. A client marks its voice as OpusMusic while its soundboard plays; the bot announces itself as `vox-io-bot`. **The switch of codec in the middle of a voice is not tried on a real server.**
+- Windows notifications: `src-tauri/src/toast.rs`, only while the window is not in front. **Not tried on Windows yet.**
 - Noise of others: `Clean` in `audio.rs`, one RNNoise per speaker. Skipped for OpusMusic and for Vox I/O clients, which announce themselves with the metadata `vox-io`; one person can be switched by hand.
 - UI files: `app.js` is the main one, `extra.js` holds settings, notifications, invitations, moderation and the bug report. A new theme needs an entry in `THEMES` (`app.js`) and a block in `themes.css`; light ones get `light.css` through `data-mode=light`.
 - Identities: `core/src/ids.rs`, stored encrypted in `identities.json`. The old `identity.json` stays as it was. Import and export use the official client's .ini.
 - Moderation: `NetCmd::Kick`, `Ban`, `Group`… The app shows every action to everybody; the server refuses what is not allowed.
-- Sound of a program: `core/src/apps.rs` (WASAPI process loopback), queue entry `app:<pid>:<name>`. The bot is then silent for the user, who already hears the program. Spotify is DRM-locked and SoundCloud wants a secret API key, so links cannot be played directly. **Not tried on Windows yet.**
+- Sound of a program: `core/src/apps.rs` (WASAPI process loopback), queue entry `app:<pid>:<name>`. The bot is then silent for the user, who already hears the program. Spotify is DRM-locked and SoundCloud wants a secret API key, so links cannot be played directly. He tried 0.10.0 and heard nothing; now it listens to the first process of the program instead of the helper, and the music panel says whether sound arrives. **Not confirmed.**
 - Notification sounds: `note` in `sounds.rs`; a mix entry starting with `~` is the app's own sound and also plays when others are off.
 - Log: `core/src/report.rs` shortens it while writing and takes private things out before a bug report.
 - Steam: number and name come from `appmanifest_*.acf`. `open_link` opens only `steam://run/<n>` and `steam://joinlobby/<n>/<n>/<n>`.
@@ -43,13 +48,11 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - Version is in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `installer/voxio.nsi`.
 - `vendor/tsclientlib` is patched: unreadable or missing values become defaults instead of dropping the whole message, and a move into an unknown channel still counts (`utils/ts-bookkeeping`).
 
-## Open problem: voice on a real server
-An older version sent and played no voice. It still thought he was in the default channel, which needs talk power, after the server had moved the user. Fixed in the code, **not confirmed on a real server yet; ask how 0.9.0 or later behaves**:
-- Vendored library: unreadable values no longer drop a message, so the channel stays current. Incoming voice is judged by our own mute setting, and unencrypted voice is refused only when the server is ForcedOn.
-- `core/src/net.rs` sends unless muted or away; talk power is left to the server. A mute pressed while connecting is sent once connected.
-- The strip says so when talk power is missing or he is away.
-- `log.txt` (Settings → Error log) has: mic/speaker open or why not, talk power and encryption of the current channel, first packet each way, and counts every 30 s while they change.
+## Voice on a real server
+Works: a tester's log of 0.10.0 shows voice both ways. The tester's microphone (laptop, built in) sounded dull, scratchy and far away. Fixed since, **not confirmed by the tester yet**: echo removal without an echo, hurried phrase starts, channels mixed together, the microphone thread starved by games (cpal `realtime`, 100 ms buffer), silence put into late sound. If it still sounds bad, `log.txt` (Settings → Error log) now says:
+- device, rate and channels of microphone and speaker,
+- every 30 s: packets each way, and at the mic: peak, clipped samples, losses. Many clipped samples mean the level or boost in Windows is too high; the strip says so too.
 
-How to read the log if it still fails: 0 sent with a loud mic → our gate; sent but unheard, talk power too low → server permission; received but silent → "unplayable" or the speaker; 0 received while others talk → network or server.
+How to read it when voice fails: 0 sent with a loud mic → our gate; sent but unheard, talk power too low → server permission; received but silent → "unplayable" or the speaker; 0 received while others talk → network or server.
 
 A cloud session cannot test this: its network blocks UDP.

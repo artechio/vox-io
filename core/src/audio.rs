@@ -1,5 +1,6 @@
 //! Microphone pipeline (echo cancel, denoise, level, gate, opus) and playback mixer.
 use crate::dsp::{rms_db, soft_clip, Resampler};
+use crate::echo::EchoWatch;
 use crate::voicecmd::{matches, pack, Enrol, Gate, Held, Job, Spotter, Takes, Voice, Who};
 use serde_json::json;
 use anyhow::{anyhow, Result};
@@ -94,8 +95,7 @@ impl Clean {
         let (mut i, mut o) = ([0f32; FRAME], [0f32; FRAME]);
         for (m, s) in i.iter_mut().zip(x.chunks_exact(2)) { *m = (s[0] + s[1]) * 0.5 * 32768.0; }
         d.process_frame(&mut o, &i);
-        // A little of the original stays, so soft first and last sounds are not swallowed.
-        for (s, (o, i)) in x.chunks_exact_mut(2).zip(o.iter().zip(&i)) { let v = (o * 0.9 + i * 0.1) / 32768.0; s[0] = v; s[1] = v; }
+        for (s, o) in x.chunks_exact_mut(2).zip(&o) { let v = o / 32768.0; s[0] = v; s[1] = v; }
     }
 }
 
@@ -122,6 +122,12 @@ pub struct Shared {
     pub out_ok: AtomicBool,
     pub in_ok: AtomicBool,
     pub mic_db: AtomicU32,
+    /// As the device delivers it: highest sample since the last look, samples at the top, and times sound got lost.
+    pub raw_peak: AtomicU32,
+    pub clip: AtomicU32,
+    pub lost: AtomicU32,
+    /// Packets the network part was too busy to take.
+    pub full: AtomicU32,
     pub mix: Mutex<Mix>,
     pub far: Mutex<VecDeque<f32>>,
     pub game: Mutex<Option<crate::game::Game>>,
@@ -132,20 +138,30 @@ impl Shared {
     pub fn new(cfg: AudioCfg) -> Arc<Self> {
         Arc::new(Self {
             cfg: Mutex::new(cfg), cfg_ver: AtomicU32::new(1), gen: AtomicU32::new(0), muted: false.into(), deaf: false.into(), ptt: false.into(), latch: false.into(), voice: Default::default(), voice_ver: AtomicU32::new(1), job: Default::default(), replay: AtomicU32::new(0), who: AtomicU32::new(3), emit: Default::default(),
-            monitor: false.into(), tx: false.into(), out_ok: false.into(), in_ok: false.into(), mic_db: AtomicU32::new((-100f32).to_bits()),
+            monitor: false.into(), tx: false.into(), out_ok: false.into(), in_ok: false.into(), mic_db: AtomicU32::new((-100f32).to_bits()), raw_peak: AtomicU32::new(0), clip: AtomicU32::new(0), lost: AtomicU32::new(0), full: AtomicU32::new(0),
             mix: Default::default(), far: Default::default(), game: Default::default(), sink: Mutex::new(None),
         })
     }
 }
 
 /// Everything that happens to 10 ms of microphone audio.
-pub struct Cleaner { front: AudioProcessing, agc: AudioProcessing, rnn: Box<DenoiseState<'static>>, strong: bool, use_agc: bool, /** Cleaned, before auto gain. */ pub clean: [f32; FRAME] }
+pub struct Cleaner { front: AudioProcessing, /** The same without the canceller, for when there is no echo. */ dry: Option<(AudioProcessing, VecDeque<f32>)>, watch: EchoWatch, wet: f32, agc: AudioProcessing, rnn: Box<DenoiseState<'static>>, strong: bool, use_agc: bool, /** Cleaned, before auto gain. */ pub clean: [f32; FRAME] }
 
+/// The canceller answers 8 ms later than the plain path.
+const LATE: usize = 384;
 impl Cleaner {
+    /// For measuring: the canceller all the time.
+    pub fn always(&mut self) { self.dry = None; }
+    pub fn echo(&self) -> bool { self.wet > 0.0 }
+    /// Other settings while talking: only what changed starts anew, or the voice would jump.
+    pub fn again(&mut self, old: &AudioCfg, cfg: &AudioCfg) {
+        (self.strong, self.use_agc) = (cfg.noise == "strong", cfg.agc);
+        if old.echo != cfg.echo || (old.noise == "normal") != (cfg.noise == "normal") { let n = Self::new(cfg); (self.front, self.dry, self.wet) = (n.front, n.dry, 0.0); }
+    }
     pub fn new(cfg: &AudioCfg) -> Self {
         let mono = StreamConfig::new(48000, 1);
-        let front = AudioProcessing::builder().config(Config {
-            echo_canceller: cfg.echo.then(Default::default),
+        let front = |echo: bool| AudioProcessing::builder().config(Config {
+            echo_canceller: echo.then(Default::default),
             high_pass_filter: Some(Default::default()),
             noise_suppression: (cfg.noise == "normal").then(|| sc::NoiseSuppression { level: sc::NoiseSuppressionLevel::High, ..Default::default() }),
             ..Default::default()
@@ -157,16 +173,25 @@ impl Cleaner {
             }),
             ..Default::default()
         }).capture_config(mono).render_config(mono).build();
-        Self { front, agc, rnn: DenoiseState::new(), strong: cfg.noise == "strong", use_agc: cfg.agc, clean: [0.0; FRAME] }
+        Self { front: front(cfg.echo), dry: cfg.echo.then(|| (front(false), VecDeque::from(vec![0.0; LATE]))), watch: EchoWatch::new(), wet: 0.0, agc, rnn: DenoiseState::new(), strong: cfg.noise == "strong", use_agc: cfg.agc, clean: [0.0; FRAME] }
     }
     pub fn far(&mut self, x: &[f32]) {
         let mut o = [0f32; FRAME];
         let _ = self.front.process_render_f32(&[x], &mut [&mut o]);
+        if self.dry.is_some() { self.watch.far(x); }
     }
     /// Returns (level in dBFS before auto gain, speech probability).
     pub fn near(&mut self, x: &mut [f32; FRAME]) -> (f32, f32) {
         let mut a = *x;
         let _ = self.front.process_capture_f32(&[&x[..]], &mut [&mut a]);
+        if let Some((dry, late)) = &mut self.dry {
+            let mut d = *x;
+            let _ = dry.process_capture_f32(&[&x[..]], &mut [&mut d]);
+            late.extend(d);
+            let (from, to) = (self.wet, if self.watch.near(x) { (self.wet + 0.5).min(1.0) } else { (self.wet - 0.5).max(0.0) });
+            for (i, v) in a.iter_mut().enumerate() { let t = from + (to - from) * i as f32 / FRAME as f32; *v = *v * t + late.pop_front().unwrap_or(0.0) * (1.0 - t); }
+            self.wet = to;
+        }
         let mut inp = [0f32; FRAME];
         let mut out = [0f32; FRAME];
         for i in 0..FRAME { inp[i] = a[i] * 32768.0; }
@@ -194,13 +219,16 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
     let mut cfg = sh.cfg.lock().unwrap().clone();
     let mut ver = sh.cfg_ver.load(Relaxed);
     let mut cl = Cleaner::new(&cfg);
-    let enc = opus(Channels::Mono, Application::Voip, 56_000);
+    let mut enc = opus(Channels::Mono, Application::Voip, 72_000);
+    let _ = enc.set_packet_loss_perc(5);
     let mut fifo: Vec<f32> = Vec::new();
     let mut pcm: Vec<f32> = Vec::with_capacity(960);
     let mut hold = 0u32;
     // The gate needs a moment to recognise speech; this is what was said meanwhile.
     let mut pre: VecDeque<f32> = VecDeque::with_capacity(PRE + FRAME);
+    let mut pre_lv: VecDeque<(f32, f32)> = VecDeque::new();
     let mut flow = false;
+    let mut was = false;
     let mut sending = false;
     let mut board = false;
     let mut clock = Instant::now();
@@ -214,7 +242,9 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
             Ok(v) => { fifo.extend(v); clock = Instant::now(); }
             // Without a working microphone the soundboard still needs a clock.
             Err(RecvTimeoutError::Timeout) => {
-                while clock.elapsed() > Duration::from_millis(60) { fifo.extend([0f32; FRAME]); clock += Duration::from_millis(10); }
+                // One that is only late still delivers everything; silence put in between would stay in the voice.
+                let wait = Duration::from_millis(if sh.in_ok.load(Relaxed) { 500 } else { 60 });
+                while clock.elapsed() > wait { fifo.extend([0f32; FRAME]); clock += Duration::from_millis(10); }
             }
             Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -224,7 +254,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
         if v != ver {
             ver = v;
             let n = sh.cfg.lock().unwrap().clone();
-            if (n.noise != cfg.noise) || n.echo != cfg.echo || n.agc != cfg.agc { cl = Cleaner::new(&n); }
+            if (n.noise != cfg.noise) || n.echo != cfg.echo || n.agc != cfg.agc { cl.again(&cfg, &n); }
             cfg = n;
         }
         let mut n = 0;
@@ -273,10 +303,14 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
                 _ => { if (db > cfg.threshold && vad > 0.45) || (hold > 0 && db > cfg.threshold - 12.0 && vad > 0.3) { hold = 45; } else { hold = hold.saturating_sub(1); } hold > 0 }
             };
             let auto = !matches!(cfg.mode.as_str(), "ptt" | "open");
-            if muted || job != Job::None { pre.clear(); }
+            if muted || job != Job::None { pre.clear(); pre_lv.clear(); }
             // Never with a key: nothing said before the press may go out.
-            if open && !flow && auto && held.len() == 0 { let (a, b) = pre.as_slices(); held.push(a); held.push(b); }
-            if open { pre.clear(); } else if auto && !muted && job == Job::None { pre.extend(&f); while pre.len() > PRE { pre.pop_front(); } }
+            if open && !flow && auto {
+                // From where it stopped being silent, so the voice stays no later than it has to.
+                let quiet = pre_lv.iter().take_while(|(d, v)| *d < cfg.threshold - 17.0 && *v < 0.2).count().saturating_sub(3).min(pre_lv.len().saturating_sub(8));
+                pre.drain(..(quiet * FRAME).min(pre.len()));
+                let (a, b) = pre.as_slices(); held.push(a); held.push(b); }
+            if open { pre.clear(); pre_lv.clear(); } else if auto && !muted && job == Job::None { pre.extend(&f); pre_lv.push_back((db, vad)); while pre.len() > PRE { pre.pop_front(); } while pre_lv.len() > PRE / FRAME { pre_lv.pop_front(); } }
             flow = open;
             match voice.me.as_ref().filter(|_| cfg.only_me) {
                 Some(me) => {
@@ -287,21 +321,24 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
                     else if open {
                         held.push(&f);
                         passing = ok || who == Who::Unsure && passing && held.len() > FRAME * 6;
-                        if passing { held.pull(&mut f); } else { held.keep(48000 * 7 / 10); open = false; }
+                        if passing { held.pull(&mut f, true); } else { held.keep(48000 * 7 / 10); open = false; }
                     } else if held.len() > 0 {
                         // Key released or speech ended: let the rest out if it was mine.
                         passing = passing || ok || gate.short_ok(me);
-                        if passing { held.pull(&mut f); open = true; } else { held.clear(); }
+                        if passing { held.pull(&mut f, true); open = true; } else { held.clear(); }
                     } else { passing = false; }
                 }
                 None => {
                     sh.who.store(3, Relaxed);
                     if muted { held.clear(); }
-                    else if open && auto { held.push(&f); held.pull(&mut f); }
-                    else if held.len() > 0 { held.pull(&mut f); open = true; }
+                    else if open && auto { held.push(&f); held.pull(&mut f, false); }
+                    else if held.len() > 0 { held.pull(&mut f, false); open = true; }
                 }
             }
-            if !open { f = [0.0; FRAME]; }
+            // With a key the sound starts and stops anywhere; 5 ms of slope instead of a click.
+            if !auto && open != was && !muted { for i in 0..FRAME { let t = (i as f32 / 240.0).min(1.0); f[i] *= if open { t } else { 1.0 - t }; } }
+            else if !open { f = [0.0; FRAME]; }
+            was = open;
             let fx = {
                 let mut m = sh.mix.lock().unwrap();
                 if sh.monitor.load(Relaxed) { m.monitor.extend(f.iter()); }
@@ -339,7 +376,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
 }
 
 fn send(sh: &Shared, data: &[u8], codec: CodecType) {
-    if let Some(s) = &*sh.sink.lock().unwrap() { let _ = s.try_send(OutAudio::new(&AudioData::C2S { id: 0, codec, data })); }
+    if let Some(s) = &*sh.sink.lock().unwrap() { if s.try_send(OutAudio::new(&AudioData::C2S { id: 0, codec, data })).is_err() { sh.full.fetch_add(1, Relaxed); } }
 }
 
 /// Fill 10 ms of 48 kHz stereo and hand the mono sum to the echo canceller.
@@ -368,15 +405,18 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
             if !deaf || own { let k = s.vol * if own { 1.0 } else { fx_local }; for i in 0..n { out[i] += s.data[s.local + i] * k; } }
             s.local += n;
         }
+        {
+            // The user's own voice is not in it, or the canceller would remove exactly that while they listen to themselves.
+            let mut far = sh.far.lock().unwrap();
+            if far.len() > 48000 { far.clear(); }
+            far.extend(out.chunks_exact(2).map(|c| (soft_clip(c[0]) + soft_clip(c[1])) * 0.5));
+        }
         if sh.monitor.load(Relaxed) {
             if m.monitor.len() > 9600 { let d = m.monitor.len() - 4800; m.monitor.drain(..d); }
             for c in out.chunks_exact_mut(2) { if let Some(v) = m.monitor.pop_front() { c[0] += v; c[1] += v; } }
         } else if !m.monitor.is_empty() { m.monitor.clear(); }
     }
     for v in out.iter_mut() { *v = soft_clip(*v); }
-    let mut far = sh.far.lock().unwrap();
-    if far.len() > 48000 { far.clear(); }
-    far.extend(out.chunks_exact(2).map(|c| (c[0] + c[1]) * 0.5));
 }
 
 #[derive(Serialize, Clone)]
@@ -395,16 +435,39 @@ fn pick(id: &Option<String>, input: bool) -> Result<cpal::Device> {
     if input { h.default_input_device() } else { h.default_output_device() }.ok_or_else(|| anyhow!("no device"))
 }
 
-fn open_in<T: SizedSample + Send + 'static>(d: &cpal::Device, c: cpal::StreamConfig, tx: SyncSender<Vec<f32>>, bad: Arc<AtomicBool>) -> Result<cpal::Stream>
+/// One channel of a microphone that has several. Mixing them makes laptop arrays hollow, and a one-sided microphone quiet.
+struct Loudest { ch: usize, rate: f32, e: Vec<f32>, cur: usize, better: f32 }
+impl Loudest {
+    fn new(ch: usize, rate: u32) -> Self { Self { ch, rate: rate as f32, e: vec![0.0; ch], cur: 0, better: 0.0 } }
+    fn take(&mut self, x: &[f32]) -> Vec<f32> {
+        let n = x.len() / self.ch; if n == 0 { return vec![]; }
+        let k = 1.0 - (-(n as f32) / self.rate / 0.3).exp();
+        for c in 0..self.ch { let p = x.iter().skip(c).step_by(self.ch).map(|v| v * v).sum::<f32>() / n as f32; self.e[c] += (p - self.e[c]) * k; }
+        let (old, best) = (self.cur, (0..self.ch).max_by(|a, b| self.e[*a].total_cmp(&self.e[*b])).unwrap_or(0));
+        // 6 dB louder for half a second, and not just in silence.
+        if self.e[best] > self.e[old] * 4.0 && self.e[best] > 1e-7 { self.better += n as f32 / self.rate; if self.better > 0.5 { self.cur = best; self.better = 0.0; } } else { self.better = 0.0; }
+        x.chunks_exact(self.ch).enumerate().map(|(i, f)| if old == self.cur { f[old] } else { let t = i as f32 / n as f32; f[old] * (1.0 - t) + f[self.cur] * t }).collect()
+    }
+}
+
+fn open_in<T: SizedSample + Send + 'static>(d: &cpal::Device, c: cpal::StreamConfig, tx: SyncSender<Vec<f32>>, bad: Arc<AtomicBool>, sh: Arc<Shared>) -> Result<cpal::Stream>
 where f32: FromSample<T> {
     let ch = c.channels as usize;
     let mut rs = Resampler::new(c.sample_rate, 48000, 1);
+    let mut one = Loudest::new(ch, c.sample_rate);
+    // Room for 100 ms, in case this thread has to wait. Sound still comes as often as before.
+    let mut c = c; if cfg!(windows) { c.buffer_size = cpal::BufferSize::Fixed(c.sample_rate / 10); }
+    let s2 = sh.clone();
     let s = d.build_input_stream(c, move |x: &[T], _| {
-        let mono: Vec<f32> = x.chunks_exact(ch).map(|f| f.iter().map(|v| f32::from_sample_(*v)).sum::<f32>() / ch as f32).collect();
+        let all: Vec<f32> = x.iter().map(|v| f32::from_sample_(*v)).collect();
+        let mono = one.take(&all);
+        let top = mono.iter().fold(0f32, |m, v| m.max(v.abs()));
+        sh.raw_peak.fetch_max(top.to_bits(), Relaxed); // positive floats sort like their bits
+        if top >= 0.99 { sh.clip.fetch_add(mono.iter().filter(|v| v.abs() >= 0.99).count() as u32, Relaxed); }
         let mut o = Vec::with_capacity(mono.len() * 2);
         rs.push(&mono, &mut o);
         let _ = tx.try_send(o);
-    }, move |e| on_err(e, &bad), Some(Duration::from_secs(5)))?;
+    }, move |e| { if e.kind() == cpal::ErrorKind::Xrun { s2.lost.fetch_add(1, Relaxed); } else { on_err(e, &bad) } }, Some(Duration::from_secs(5)))?;
     s.play()?;
     Ok(s)
 }
@@ -431,6 +494,9 @@ fn open_out<T: SizedSample + FromSample<f32> + Send + 'static>(d: &cpal::Device,
     Ok(s)
 }
 
+/// Which device it is explains a lot: a Bluetooth headset in telephone mode, a laptop microphone, eight channels.
+fn tell(what: &str, d: &cpal::Device, c: &cpal::SupportedStreamConfig) { tracing::warn!("{what}: {} at {} Hz, {} channels, {}", d.description().map(|d| d.name().to_string()).unwrap_or_default(), c.sample_rate(), c.channels(), c.sample_format()); }
+
 fn on_err(e: cpal::Error, bad: &AtomicBool) {
     tracing::warn!("audio stream: {e}");
     // Glitches and re-routes heal on their own; anything else reopens the device.
@@ -453,16 +519,16 @@ pub fn device_thread(sh: Arc<Shared>, tx: SyncSender<Vec<f32>>) {
         if (si.is_none() || so.is_none()) && Instant::now() >= next_try {
             next_try = Instant::now() + Duration::from_secs(2);
             if si.is_none() {
-                si = (|| { let d = pick(&ci, true)?; let c = d.default_input_config()?;
+                si = (|| { let d = pick(&ci, true)?; let c = d.default_input_config()?; tell("mic", &d, &c);
                     match c.sample_format() {
-                        SampleFormat::F32 => open_in::<f32>(&d, c.config(), tx.clone(), bi.clone()),
-                        SampleFormat::I16 => open_in::<i16>(&d, c.config(), tx.clone(), bi.clone()),
-                        SampleFormat::I32 => open_in::<i32>(&d, c.config(), tx.clone(), bi.clone()),
+                        SampleFormat::F32 => open_in::<f32>(&d, c.config(), tx.clone(), bi.clone(), sh.clone()),
+                        SampleFormat::I16 => open_in::<i16>(&d, c.config(), tx.clone(), bi.clone(), sh.clone()),
+                        SampleFormat::I32 => open_in::<i32>(&d, c.config(), tx.clone(), bi.clone(), sh.clone()),
                         f => Err(anyhow!("format {f}")) } })().map_err(|e| say(&mut li, format!("mic: {e:#}"))).ok();
                 if si.is_some() { say(&mut li, "mic: open".into()); }
             }
             if so.is_none() {
-                so = (|| { let d = pick(&co, false)?; let c = d.default_output_config()?;
+                so = (|| { let d = pick(&co, false)?; let c = d.default_output_config()?; tell("speaker", &d, &c);
                     match c.sample_format() {
                         SampleFormat::F32 => open_out::<f32>(&d, c.config(), sh.clone(), bo.clone()),
                         SampleFormat::I16 => open_out::<i16>(&d, c.config(), sh.clone(), bo.clone()),
@@ -510,6 +576,28 @@ mod tests {
         let t = 48000 * 5;
         let cut = rms_db(&near[t..]) - rms_db(&out[t..]);
         println!("echo reduced by {cut:.1} dB"); assert!(cut > 20.0, "{cut}");
+    }
+    #[test]
+    fn a_headset_keeps_the_voice_untouched() {
+        // Others talk all the time, none of it reaches the microphone: the same as without the canceller.
+        let (mut far, near) = (voice(12, 7), voice(12, 3)); far.reverse(); // the made-up voices share their rhythm
+        let (mut c, mut plain) = (Cleaner::new(&cfg("off", true)), Cleaner::new(&cfg("off", false)));
+        let (a, b) = (run(&mut c, &far, &near), run(&mut plain, &far, &near));
+        assert!(!c.echo());
+        let t = 48000; let d: Vec<f32> = a[t + LATE..].iter().zip(&b[t..]).map(|(a, b)| a - b).collect();
+        assert!(rms_db(&d) < rms_db(&b[t..]) - 40.0, "{}", rms_db(&d) - rms_db(&b[t..]));
+    }
+    #[test]
+    fn a_quiet_echo_is_noticed_while_i_talk() {
+        let (far, own) = (voice(10, 7), voice(10, 3)); let d = 48 * 90;
+        let near: Vec<f32> = (0..far.len()).map(|i| own[i] * 0.5 + if i > d { far[i - d] * 0.1 } else { 0.0 }).collect();
+        let mut c = Cleaner::new(&cfg("off", true)); let _ = run(&mut c, &far, &near); assert!(c.echo());
+    }
+    #[test]
+    fn a_one_sided_microphone_is_not_halved() {
+        let v = voice(3, 5); let x: Vec<f32> = v.iter().flat_map(|s| [s * 0.01, *s]).collect(); let mut l = Loudest::new(2, 48000); let mut o = vec![];
+        for c in x.chunks(960) { o.extend(l.take(c)); }
+        assert_eq!(o.len(), v.len()); assert!((rms_db(&o[96000..]) - rms_db(&v[96000..])).abs() < 0.1);
     }
     #[test]
     fn noise_is_removed_and_voice_survives() {
