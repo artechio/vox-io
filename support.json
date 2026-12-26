@@ -1,4 +1,4 @@
 {
-  "goal": null,
-  "people": []
+  "goal": { "title": "Build a free server", "title_fa": "ساخت سرور رایگان", "raised": 0, "target": 100000000 },
+  "people": [{ "name": "سجاد", "amount": 1000 }]
 }
