@@ -9,6 +9,8 @@ A light, modern voice client for Windows that works with TS3 servers.
 - Noise removal, and echo cancelling that steps aside once it is sure there is no echo; an echo from somebody else is noticed and removed on your side, too
 - Only your own voice passes, once it has learned it
 - Voice commands and push-to-talk
+- Voice changer: robot, walkie-talkie, cave, underwater, deep, high
+- Your own entrance sound, and music that steps back while somebody talks
 - Noise removal for the people you listen to, when their own client did not do it
 - Shows others on Vox I/O which game you are in; can be switched off
 - Mini player: a small window that stays on top, with who is talking, microphone, volume and music
@@ -27,7 +29,7 @@ A light, modern voice client for Windows that works with TS3 servers.
 
 It is early software. Voice works on a real server; many other parts have not been tried widely yet.
 
-Sponsored by [Artech I/O Studio](https://artechio.com).
+Sponsored by [Artech I/O Studio](https://artechio.com). You can [support the project](https://reymit.ir/artechio), too.
 
 ## Get an installer
 Download the zip from [Releases](https://github.com/artechio/vox-io/releases) and run the setup inside it.

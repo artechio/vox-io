@@ -534,4 +534,10 @@ const EN = {
  "عکست به سرور نرسید": "Your picture did not reach the server",
  "این سرور عکست رو قبول نکرد": "This server did not take your picture",
  "این عکس باز نشد": "This picture could not be opened",
+ "با حمایت": "Sponsored by", "حمایت مالی": "Support us", "هدف": "Goal", "حامیان": "Supporters", "{0} تومان": "{0} toman", "{0} از {1} تومان": "{0} of {1} toman",
+ "ربات": "Robot", "بی‌سیم": "Walkie-talkie", "غار": "Cave", "زیر آب": "Underwater", "کلفت": "Deep", "نازک": "High", "تغییر صدا": "Voice changer", "صدای خودم": "My own", "صدای خودت": "Your own voice",
+ "صدات: {0}": "Voice: {0}", "بقیه صدات رو این‌جوری می‌شنون. با هر بار باز شدن برنامه خاموش می‌شه.": "Others hear you like this. It is off again whenever the app starts.",
+ "کدوم صدا": "Sound",
+ "صدای ورود": "Entrance sound", "وقتی می‌ری توی یه کانال، دو ثانیه‌ی اول این صدا برای بقیه پخش می‌شه. میکروفون بسته باشه، پخش نمی‌شه.": "When you come into a channel, the others hear the first two seconds of this sound. Not while your microphone is muted.",
+ "موزیک موقع حرف کم شه": "Lower music while people talk", "صدای ورودم باشه": "Use as my entrance sound", "دیگه صدای ورودم نباشه": "Stop using as my entrance sound", "از این به بعد با «{0}» وارد می‌شی": "You now come in with “{0}”",
 };

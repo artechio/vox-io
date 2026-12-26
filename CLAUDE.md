@@ -16,7 +16,7 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - The in-app downloads of the chat block .exe files, so hand over an installer as a zip.
 
 ## Checks (local)
-- `cargo test -p voxio-core --lib` (57 tests)
+- `cargo test -p voxio-core --lib` (65 tests)
 - `python3 test/shots.py` runs the interface flows, `python3 test/shots.py themes` takes all themes in both languages. Needs Playwright; writes to /tmp/shots.
 - `python3 test/features.py [names]` checks single features (pictures, chat, server rail, channel passwords, moderation, settings).
 - `echo_eval` in `core/examples` shows what echo removal does to real speech; compare with PESQ. Others there: gate_eval, cmd_eval, worker_eval, spk_eval need sample recordings; parse feeds odd server messages to the library.
@@ -31,6 +31,11 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - Own ears: `hear_music`, `hear_fx` in the audio settings and `NetCmd::Board` for one person. A client marks its voice as OpusMusic while its soundboard plays; the bot announces itself as `vox-io-bot`. **The switch of codec in the middle of a voice is not tried on a real server.**
 - Windows notifications: `src-tauri/src/toast.rs`, only while the window is not in front. **Not tried on Windows yet.**
 - Noise of others: `Clean` in `audio.rs`, one RNNoise per speaker. It is cleaned once, where it is made: skipped for OpusMusic and for Vox I/O clients (metadata `vox-io`), unless they switched their own removal off and say so (`vox-io raw`; up to 0.13 that word is unknown and hides their game). The menu of a person has Auto, On and Off for noise and echo (`prefs.clean`, `prefs.undo`: nothing, true, false).
+- Voice changer: `core/src/morph.rs`, after the gate and before the soundboard, so commands and "only my voice" hear the plain voice. Off with every start (`prefs.audio.morph`; `prefs.morph` is the last one, for the key). Muting silences what still rings.
+- Entrance sound: `arrive` in `extra.js`, `Engine::enter`: the first two seconds of a pad (`prefs.enter`), sent like the soundboard, so every client hears it. Not while muted, into an empty channel, or again within a minute.
+- Music under a voice: `ducks` in `audio.rs`, only for music bots and only for the user's own ears (`duck`). The bot that plays a program is silent for its owner anyway.
+- **The clips, the voice changer and the ducking were measured only; nobody has listened to them, and nothing of it is tried on a real server.**
+- Supporters: the box under the microphone on the start page (`drawSupport`) shows `support.json` of the `main` branch (`core/src/support.rs`), amounts in toman; without a goal or people only the sponsor and the button to reymit.ir/artechio are there. reymit.ir cannot be reached from a cloud session, so its two overlay pages are not read yet. Their links hold keys: never commit them.
 - UI files: `app.js` is the main one, `extra.js` holds settings, notifications, invitations, moderation and the bug report. A new theme needs an entry in `THEMES` (`app.js`) and a block in `themes.css`; light ones get `light.css` through `data-mode=light`.
 - Identities: `core/src/ids.rs`, stored encrypted in `identities.json`. The old `identity.json` stays as it was. Import and export use the official client's .ini.
 - Moderation: `NetCmd::Kick`, `Ban`, `Group`… The app shows every action to everybody; the server refuses what is not allowed.
@@ -52,7 +57,7 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - A cloud session may not create releases; he publishes them himself.
 - Text: the Persian string is the key, English is in `ui/en.js`. A new string needs an entry there.
 - `ui/artech.css` sits on top of `ui/app.css`.
-- Sponsor: Artech I/O Studio, artechio.com. The app must say so (start page, settings, installer, README).
+- Sponsor: Artech I/O Studio, artechio.com. The app must say so (box on the start page, settings, installer, README).
 - The logo is Artech green (#00c49a) by default, also with the LED theme; other themes lend it their colour, at run time also in the taskbar (`paintLogo` in `extra.js`, `sys::icon`).
 - Logo and icon: `brand/logo.py` holds the equations and writes the SVG files, `brand/icons.py` makes `src-tauri/icons` from them. Icons under 48 px have five bars instead of seven.
 - Version is in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `installer/voxio.nsi`.

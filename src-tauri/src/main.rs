@@ -106,6 +106,8 @@ fn mutes(a: State<App>, muted: bool, deaf: bool) { a.eng.set_mutes(muted, deaf) 
 fn monitor(a: State<App>, on: bool) { a.eng.sh.monitor.store(on, Relaxed) }
 #[tauri::command(async)]
 fn fx(a: State<App>, id: String, path: String, volume: f32) -> Result<bool, String> { a.eng.fx(&id, &path, volume) }
+#[tauri::command(async)]
+fn enter_sound(a: State<App>, path: String, volume: f32, test: bool) -> Result<(), String> { a.eng.enter(&path, volume, test) }
 #[tauri::command]
 fn fx_stop(a: State<App>) { a.eng.fx_stop() }
 #[tauri::command]
@@ -197,6 +199,8 @@ fn leave(app: &tauri::AppHandle) {
 }
 
 /// The version waiting to be installed, if any. A copy that was built by hand is left alone.
+#[tauri::command(async)]
+fn support() -> Option<voxio_core::support::Support> { voxio_core::support::get().map_err(|e| tracing::warn!("supporters: {e}")).ok() }
 #[tauri::command(async)]
 fn update_check() -> Result<Option<String>, String> {
     if cfg!(debug_assertions) { return Ok(None); }
@@ -328,8 +332,9 @@ fn main() {
             }
             toast::setup(&dir);
             std::thread::spawn(toast::clear);
-            let cfg = fs::read_to_string(dir.join("prefs.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            let mut cfg: AudioCfg = fs::read_to_string(dir.join("prefs.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok())
                 .and_then(|v| serde_json::from_value(v["audio"].clone()).ok()).unwrap_or_default();
+            cfg.morph.clear(); // nobody wants to find out from others that they still sound like a robot
             let h = app.handle().clone();
             let emit: Emit = Arc::new(move |n, v| { let _ = h.emit(n, v); });
             let eng = Engine::new(cfg, load_voice(&dir), emit.clone());
@@ -353,9 +358,9 @@ fn main() {
             let h = w.app_handle();
             if h.state::<App>().hide.load(Relaxed) && tray::there(h) { let _ = w.hide(); } else { leave(h); }
         })
-        .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, set_audio, protect, connect, disconnect, net, mutes, monitor, fx, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
+        .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, set_audio, protect, connect, disconnect, net, mutes, monitor, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
             bot_start, bot_stop, bot, pick, set_keys, open_link, win,
-            voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray])
+            voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, support, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray])
         .run(tauri::generate_context!())
         .expect("could not start");
 }

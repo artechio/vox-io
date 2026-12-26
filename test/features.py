@@ -153,6 +153,25 @@ async def board(b):
     await g.click('#fxLuck'); assert await g.evaluate("()=>PADS.find(p=>p.path===last('fx').path).kind") == 'meme'
     return g
 
+async def voice(b):
+    g = await page(b); await join(g); await g.click('#cfgBtn'); await g.click('#cfg [data-tab=voice] >> nth=0'); R = '#cfg .kinds button'
+    await g.locator(R, has_text='Robot').click(); assert await g.evaluate("()=>last('set_audio').cfg.morph==='robot'&&prefs.morph==='robot'") and 'Voice: Robot' in await g.inner_text('.tile >> nth=1') + await g.inner_text('.tile >> nth=0')
+    # the key takes it off and puts the last one back on
+    await g.evaluate("()=>fire('hotkey','morph')"); assert await g.evaluate("()=>last('set_audio').cfg.morph===''"); await g.evaluate("()=>fire('hotkey','morph')"); assert await g.evaluate("()=>prefs.audio.morph==='robot'")
+    s = g.locator('#cfg fieldset', has_text='Entrance sound'); assert await s.locator('button').is_disabled(); await s.locator('select').select_option('horn'); await s.locator('button').click(); assert await g.evaluate("()=>last('enter_sound').test&&last('enter_sound').path==='builtin:horn'"); await g.keyboard.press('Escape')
+    # only where somebody is, only with an open microphone, and not again right away
+    go = lambda ch: g.evaluate("ch=>{calls.length=0;const s=structuredClone(state);s.clients.find(c=>c.id===1).channel=ch;fire('state',s)}", ch); n = lambda: g.evaluate("()=>calls.filter(c=>c[0]==='enter_sound'&&!c[1].test).length")
+    await go('5'); await g.wait_for_timeout(900); assert await n() == 0, 'empty channel'; await go('4'); await g.wait_for_timeout(900); assert await n() == 1; await g.evaluate("()=>came.set('',0)")
+    await go('5'); await go('4'); await g.wait_for_timeout(900); assert await n() == 0, 'again'; await g.evaluate("()=>{came.clear();setMute(true)}"); await go('1'); await g.wait_for_timeout(900); assert await n() == 0, 'muted'; await g.evaluate("()=>setMute(false)")
+    await go('5'); await go('1'); await go('5'); await g.wait_for_timeout(900); assert await n() == 0, 'only passed through'
+    await g.click('#panels [data-panel=fx]'); await ctx(g, '.pad >> nth=1'); await g.locator('#pop .text', has_text='Use as my entrance').click(); assert await g.evaluate("()=>prefs.enter==='fanfare'"); await ctx(g, '.pad >> nth=1'); await g.locator('#pop .del').click(); assert await g.evaluate("()=>prefs.enter===''")
+    await g.click('#outBtn'); await g.locator('#pop .row', has_text='Lower music').locator('.sw').click(); assert await g.evaluate("()=>last('set_audio').cfg.duck===false"); return g
+async def support(b):
+    g = await page(b); assert 'Artech I/O Studio' in await g.inner_text('#support') and await g.locator('.lamps').count() == 0; await g.locator('#support .go').click()
+    assert await g.evaluate("()=>calls.filter(c=>c[0]==='open_link').pop()[1].url") == 'https://reymit.ir/artechio'; await g.locator('.who-pays').click(); assert await g.evaluate("()=>calls.filter(c=>c[0]==='open_link').pop()[1].url") == 'https://artechio.com'
+    await g.evaluate("()=>{window.fans={goal:{title:'Server',title_fa:'سرور',raised:10,target:4000000},people:[{name:'<b>A</b>',amount:1250000},{name:'B',amount:0}]};return lookForSupport()}")
+    t = await g.inner_text('#support'); assert '10 of 4,000,000 toman' in t and '<b>A</b>' in t and '1,250,000 toman' in t and await g.locator('.lamps .y').count() == 1, t
+    await g.evaluate("()=>{fans.goal.raised=9e6;return lookForSupport()}"); assert await g.locator('.lamps .y').count() == 40 and '225%' in await g.inner_text('#support'); await g.evaluate("()=>setLang('fa')"); assert '۱٬۲۵۰٬۰۰۰ تومان' in await g.inner_text('#support'); return g
 async def over(b):
     # lines of the log: an icon, the right direction for the language, and the overlay in the settings
     g = await page(b, theme='artech'); await join(g); await g.evaluate("()=>{fire('people',{what:'left',id:2,name:'masih zi',channel:'3'});fire('people',{what:'moved',id:2,name:'masih zi',channel:'3',from:'1'})}")
@@ -262,5 +281,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, rail, rooms, admin, settings, logo, hear, board, over, dock, mini, face, default) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, default) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
 if __name__ == "__main__": asyncio.run(main())

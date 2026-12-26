@@ -10,10 +10,12 @@ pub mod find;
 pub mod face;
 pub mod game;
 pub mod ids;
+pub mod morph;
 pub mod music;
 pub mod net;
 pub mod report;
 pub mod sounds;
+pub mod support;
 pub mod update;
 pub mod voicecmd;
 pub mod voiceid;
@@ -45,7 +47,12 @@ fn on_thread<F: std::future::Future<Output = ()>>(name: &str, f: impl FnOnce() -
     });
 }
 
-fn hear(sh: &Shared, c: &AudioCfg) { let m = &mut sh.mix.lock().unwrap().clean; m.on = c.clean_in; m.undo = c.undo_in; m.no_music = !c.hear_music; m.no_fx = !c.hear_fx; }
+fn hear(sh: &Shared, c: &AudioCfg) { let m = &mut sh.mix.lock().unwrap().clean; m.on = c.clean_in; m.undo = c.undo_in; m.no_music = !c.hear_music; m.no_fx = !c.hear_fx; m.duck = c.duck; }
+/// Two seconds of 48 kHz stereo, faded out if there was more.
+fn first(x: &[f32]) -> Vec<f32> {
+    const MAX: usize = 48000 * 2 * 2; const FADE: usize = 48000 * 2 / 4;
+    let mut y = x[..x.len().min(MAX)].to_vec(); if x.len() > MAX { for (i, v) in y[MAX - FADE..].iter_mut().enumerate() { *v *= 1.0 - (i / 2 * 2) as f32 / FADE as f32; } } y
+}
 impl Engine {
     pub fn new(cfg: AudioCfg, voice: voicecmd::Voice, emit: Emit) -> Arc<Self> {
         let sh = Shared::new(cfg);
@@ -162,8 +169,13 @@ impl Engine {
             m.fx.retain(|f| f.id != id);
             if m.fx.len() != n { return Ok(false); }
         }
+        let data = self.clip(path)?;
+        self.sh.mix.lock().unwrap().fx.push(Fx { id: id.into(), data, local: 0, mic: 0, vol });
+        Ok(true)
+    }
+    fn clip(&self, path: &str) -> Result<Arc<Vec<f32>>, String> {
         let cached = self.clips.lock().unwrap().get(path).cloned();
-        let data = match cached {
+        Ok(match cached {
             Some(d) => d,
             None => {
                 let d = Arc::new(match path.strip_prefix("builtin:") {
@@ -174,9 +186,13 @@ impl Engine {
                 self.clips.lock().unwrap().insert(path.into(), d.clone());
                 d
             }
-        };
-        self.sh.mix.lock().unwrap().fx.push(Fx { id: id.into(), data, local: 0, mic: 0, vol });
-        Ok(true)
+        })
+    }
+    /// The user's own sound for coming into a channel: the first two seconds of a pad, sent like the soundboard, so everybody hears it
+    /// whatever client they have, and those who switched soundboards off do not. `test`: for the user's ears only.
+    pub fn enter(&self, path: &str, vol: f32, test: bool) -> Result<(), String> {
+        let d = Arc::new(first(&self.clip(path)?)); let (id, mic) = if test { ("~e", d.len()) } else { ("enter", 0) };
+        let mut m = self.sh.mix.lock().unwrap(); m.fx.retain(|f| f.id != id); m.fx.push(Fx { id: id.into(), data: d, local: 0, mic, vol: vol.clamp(0.0, 1.0) }); Ok(())
     }
     pub fn fx_stop(&self) { self.sh.mix.lock().unwrap().fx.clear(); }
     pub fn fx_playing(&self) -> Vec<String> { self.sh.mix.lock().unwrap().fx.iter().map(|f| f.id.clone()).collect() }
@@ -197,4 +213,13 @@ impl Engine {
     pub fn bot_stop(&self) { if let Some(b) = self.bot.lock().unwrap().take() { let _ = b.send(music::MusicCmd::Quit); } }
     pub fn bot(&self, c: music::MusicCmd) { if let Some(b) = &*self.bot.lock().unwrap() { let _ = b.send(c); } }
     pub fn here(&self) -> Option<u64> { self.here.lock().unwrap().as_ref().map(|h| h.0) }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn coming_in_is_short() {
+        let y = super::first(&vec![0.5; 48000 * 2 * 9]); assert_eq!(y.len(), 48000 * 2 * 2); assert!(y[y.len() - 1].abs() < 0.001 && y[48000] == 0.5);
+        assert_eq!(super::first(&[0.5; 960]), vec![0.5; 960]);
+    }
 }

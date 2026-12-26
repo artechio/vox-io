@@ -133,7 +133,7 @@
   #chatTabs{height:64px;align-items:center;padding:0 14px;border-bottom:1px solid var(--line);gap:0}#chatTabs .all{margin-inline-start:auto}#chatTabs button{min-height:38px;padding:0 10px;color:var(--faint);border-radius:10px}#chatTabs button:hover{color:#fff}#chatTabs button[aria-selected=true]{background:none;color:#fff}#chatTabs button.new{color:var(--hi)}#chatTabs .x::before{content:none}
   .msg{margin-top:18px}.msg header{font-weight:500}.msg p{color:var(--t2)}.msg a,.note a{color:var(--hi)}.play{border-radius:12px;background:var(--cell3);color:#fff}.play:hover{background:var(--green);color:var(--on-green)}
   .pad.on::before{content:"";position:absolute;inset-inline-start:12px;bottom:14px;width:8px;height:8px;background:var(--green)}
-  #pads{gap:8px;padding:2px 16px 16px}#kinds{padding:0 16px 12px}#kinds button{border-radius:99px;color:var(--faint)}#kinds button[aria-pressed=true]{color:#fff}
+  #pads{gap:8px;padding:2px 16px 16px}#kinds{padding:0 16px 12px}#kinds button{border-radius:99px;color:var(--faint)}#kinds button[aria-pressed=true]{color:#fff}.kinds button{border-radius:99px}.kinds button[aria-pressed=true]{background:#00c49a26;color:#6fe6cb}
   #now{border-radius:16px;background:var(--cell2)}#now b{font-size:20px}
   .ctl{align-items:center;justify-content:center;gap:8px}.ctl button{flex:none;width:46px;height:46px;border-radius:50%;background:none;color:var(--dim)}.ctl button:hover{background:var(--cell3);color:#fff}.ctl .main,.ctl .main:hover{flex:none;width:58px;height:58px;background:#fff;color:#000}.ctl button[aria-pressed=true]{color:var(--hi)}
   .q{border-radius:10px}.q:hover{background:var(--cell2)}.q.cur{background:none;color:#fff;font-weight:500}
@@ -162,6 +162,7 @@
   #connect{align-content:center;padding:34px 40px;background:radial-gradient(130% 60% at 0 0,#00c49a1c,#0000 70%),#000}#connect .mark{display:none}#connect h1{font-size:42px;line-height:1.12;margin-bottom:16px;color:#8b9490;text-wrap:balance}#connect h1::first-line{color:var(--text)}
   #connect label input{height:50px;border-color:#0000}#connect .go{min-height:52px}
   #wave{background:#000}#wave h2{top:26px;inset-inline-start:28px;font-weight:500;font-size:15px}
+  #support{padding:24px 28px;gap:18px}#support strong{font-family:VoxDisplay,"Segoe UI",sans-serif;letter-spacing:-.035em;font-weight:500;font-size:30px}.lamps{height:26px}.lamps i{border-radius:9px;background:#1c2a25}.lamps i.y{background:#00c49a}.fans span{border-radius:99px;background:#121a17}
   .srv{transition:background-color .2s}.srv:hover{background:var(--cell2)}.srv:active{scale:none}.srv b{font-weight:500}
 }
 @keyframes blink{0%{opacity:0}25%{opacity:1}55%{opacity:0}80%,100%{opacity:1}}

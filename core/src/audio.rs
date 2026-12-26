@@ -2,6 +2,7 @@
 use crate::back::{Back, Own};
 use crate::dsp::{rms_db, soft_clip, Resampler};
 use crate::echo::EchoWatch;
+use crate::morph::Morph;
 use crate::voicecmd::{matches, pack, Enrol, Gate, Held, Job, Spotter, Takes, Voice, Who};
 use serde_json::json;
 use anyhow::{anyhow, Result};
@@ -23,6 +24,8 @@ use tsproto_packets::packets::{AudioData, CodecType, OutAudio, OutPacket};
 pub const FRAME: usize = 480;
 /// Kept from before the gate opened: 160 ms.
 const PRE: usize = 48 * 160;
+/// Music under a voice: 11 dB less.
+const DUCK: f32 = 0.28;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -52,10 +55,14 @@ pub struct AudioCfg {
     /// Music bots and the soundboards of others, for these ears only.
     pub hear_music: bool,
     pub hear_fx: bool,
+    /// Music bots are quieter while somebody talks.
+    pub duck: bool,
+    /// One of `morph::KINDS`, or empty.
+    pub morph: String,
 }
 impl Default for AudioCfg {
     fn default() -> Self {
-        Self { input: None, output: None, noise: "strong".into(), echo: true, agc: true, mode: "voice".into(), threshold: -48.0, mic_gain: 1.0, out_gain: 1.0, fx_local: 0.6, only_me: false, commands: false, clean_in: true, undo_in: true, hear_music: true, hear_fx: true }
+        Self { input: None, output: None, noise: "strong".into(), echo: true, agc: true, mode: "voice".into(), threshold: -48.0, mic_gain: 1.0, out_gain: 1.0, fx_local: 0.6, only_me: false, commands: false, clean_in: true, undo_in: true, hear_music: true, hear_fx: true, duck: true, morph: String::new() }
     }
 }
 
@@ -76,6 +83,11 @@ pub struct Mix {
 pub struct Clean {
     pub on: bool,
     pub no_music: bool,
+    pub duck: bool,
+    /// Pieces in which somebody was heard, for how many the music stays down, and how far down it is.
+    said: u32,
+    hush: u32,
+    low: (f32, f32),
     pub no_fx: bool,
     /// People whose soundboard is off here.
     pub board_off: HashSet<ClientId>,
@@ -102,6 +114,8 @@ impl Clean {
     pub fn wants(&self, id: &ClientId) -> bool { !self.music.contains(id) && self.pick.get(id).copied().unwrap_or(self.on && (!self.vox.contains(id) || self.raw.contains(id))) }
     /// Vox I/O marks its voice as music while a soundboard plays into it. Anybody else who sends music is a bot.
     fn hushed(&self, id: &ClientId) -> bool { self.music.contains(id) && if self.vox.contains(id) { self.no_fx || self.board_off.contains(id) } else { self.no_music } }
+    /// A music bot, and not a soundboard.
+    fn is_bot(&self, id: &ClientId) -> bool { self.music.contains(id) && !self.vox.contains(id) }
     /// Every packet that comes in, before it is queued.
     pub fn packet(&mut self, id: ClientId, music: bool, empty: bool) {
         if empty { return; }
@@ -116,7 +130,13 @@ impl Clean {
     fn undoes(&self, id: &ClientId) -> bool { self.undo_pick.get(id).copied().unwrap_or(self.undo && !self.music.contains(id)) }
     /// People from whom an echo comes, and whether it was heard just now.
     pub fn echoes(&self) -> Vec<(ClientId, bool)> { let mut v: Vec<_> = self.back.iter().filter(|(_, b)| b.1 < 6000 && b.0.found()).map(|(k, b)| (*k, b.0.fresh(&self.own))).collect(); v.sort_by_key(|k| k.0.0); v }
-    pub fn clear(&mut self) { *self = Self { on: self.on, no_music: self.no_music, no_fx: self.no_fx, undo: self.undo, ..Default::default() }; }
+    pub fn clear(&mut self) { *self = Self { on: self.on, no_music: self.no_music, no_fx: self.no_fx, undo: self.undo, duck: self.duck, ..Default::default() }; }
+    /// Lowers the music, from and to for the next 10 ms: down within 0.15 s, held for a second between two sentences, slowly back.
+    fn ducks(&mut self, talk: bool) {
+        self.said = if talk { (self.said + 1).min(6) } else { self.said.saturating_sub(1) };
+        self.hush = if self.duck && self.said >= 4 { 100 } else if self.duck { self.hush.saturating_sub(1) } else { 0 };
+        let was = self.low.1; self.low = (was, if self.hush > 0 { (was + 1.0 / 15.0).min(1.0) } else { (was - 1.0 / 90.0).max(0.0) });
+    }
     /// 10 ms of 48 kHz stereo, in place.
     fn run(&mut self, id: &ClientId, x: &mut [f32]) {
         if x.len() != FRAME * 2 || !self.wants(id) { return; }
@@ -279,6 +299,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
     let (mut gate, mut held, mut passing, mut spot, mut enrol, mut beat) = (Gate::new(), Held::default(), false, Spotter::new(), None::<Enrol>, 0u32);
     let mut job = Job::None;
     let mut takes = Takes::default();
+    let mut change = Morph::default();
     loop {
         match rx.recv_timeout(Duration::from_millis(10)) {
             Ok(v) => { fifo.extend(v); clock = Instant::now(); }
@@ -384,6 +405,8 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
             if !auto && open != was && !muted { for i in 0..FRAME { let t = (i as f32 / 240.0).min(1.0); f[i] *= if open { t } else { 1.0 - t }; } }
             else if !open { f = [0.0; FRAME]; }
             was = open;
+            if muted || job != Job::None { change.hush(); }
+            open = change.run(&cfg.morph, &mut f, open);
             let fx = {
                 let mut m = sh.mix.lock().unwrap();
                 if sh.monitor.load(Relaxed) { m.monitor.extend(f.iter()); }
@@ -437,6 +460,7 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
         for l in levels.values_mut() { *l *= 0.9; }
         let undo = clean.listens(); if !undo { clean.back.clear(); } let mut all = [0f32; FRAME];
         if undo { clean.own.tick(); }
+        let mut talk = false; let bots = (1.0 - (1.0 - DUCK) * clean.low.0, 1.0 - (1.0 - DUCK) * clean.low.1);
         let gone = m.handler.fill_buffer_with_proc(out, |id, x| {
             if undo && x.len() == FRAME * 2 {
                 if clean.undoes(id) { let careful = clean.undo_pick.get(id) != Some(&true); let b = clean.back.entry(*id).or_insert_with(|| (Back::new(careful), 0)); b.1 = 0; b.0.run(&clean.own, x); }
@@ -446,7 +470,10 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
             let l = (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt();
             let e = levels.entry(*id).or_insert(0.0);
             *e = e.max(l);
+            if clean.is_bot(id) { let n = x.len().max(1) as f32; for (i, v) in x.iter_mut().enumerate() { *v *= bots.0 + (bots.1 - bots.0) * i as f32 / n; } }
+            else if l > 0.012 && !clean.music.contains(id) { talk = true; }
         });
+        clean.ducks(talk);
         // Whoever has been silent for a minute is forgotten, unless what was learned is needed again.
         if undo { let (own, pick) = (&clean.own, &clean.undo_pick); clean.back.retain(|id, b| { b.0.rest(own, &all); b.1 = b.1.saturating_add(1); b.1 < 6000 || b.0.found() || pick.get(id) == Some(&true) }); }
         for id in gone { levels.remove(&id); clean.den.remove(&id); clean.music.remove(&id); clean.heard.remove(&id); }
@@ -682,6 +709,14 @@ mod tests {
         k.pick = [(a, false), (b, true)].into(); assert_eq!([a, b, c].map(|i| k.wants(&i)), [false, true, true]);
         k.undo_echo(a, Some(false)); k.packet(c, true, false); assert_eq!([a, b, c].map(|i| k.undoes(&i)), [false, true, false]);
         k.undo = false; k.undo_echo(a, None); assert!(!k.listens()); k.undo_echo(c, Some(true)); assert!(k.listens() && k.undoes(&c) && !k.undoes(&a));
+    }
+    #[test]
+    fn music_makes_room_for_a_voice() {
+        let mut k = Clean { duck: true, ..Default::default() }; let mut run = |k: &mut Clean, talk, n| { for _ in 0..n { k.ducks(talk); } k.low.1 };
+        assert_eq!(run(&mut k, true, 3), 0.0); // a click is not a voice
+        assert_eq!(run(&mut k, false, 20), 0.0); assert_eq!(run(&mut k, true, 25), 1.0); assert_eq!(run(&mut k, false, 90), 1.0); assert_eq!(run(&mut k, false, 120), 0.0);
+        k.duck = false; assert_eq!(run(&mut k, true, 50), 0.0);
+        let (a, b) = (ClientId(1), ClientId(2)); k.vox = [b].into(); k.packet(a, true, false); k.packet(b, true, false); assert!(k.is_bot(&a) && !k.is_bot(&b));
     }
     #[test]
     fn a_one_sided_microphone_is_not_halved() {

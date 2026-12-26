@@ -28,7 +28,47 @@ function paintLogo() {
   call('set_icon', { small: draw(32), big: draw(64) });
 }
 const sponsor = () => el('button.sponsor', { type: 'button', onclick: visitSponsor }, tr('با حمایت Artech I/O Studio'), el('b', { dir: 'ltr' }, 'artechio.com'));
+/** Start page: who pays for this, how far the goal is, and who helped. */
+const money = n => fa(String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, lang === 'fa' ? '٬' : ','));
+function drawSupport() {
+  const { goal: g, people = [] } = prefs.support || {}, N = 40, part = g ? Math.min(1, g.raised / g.target) : 0, lit = part ? Math.max(1, Math.floor(part * N)) : 0, row = $('#support .fans')?.scrollLeft || 0;
+  $('#support').replaceChildren(
+    el('.top', {}, el('button.who-pays', { type: 'button', onclick: visitSponsor }, el('span', {}, tr('با حمایت')), el('strong', { dir: 'ltr' }, 'Artech I/O Studio'), el('span', { dir: 'ltr' }, 'artechio.com')), el('button.go', { type: 'button', onclick: () => call('open_link', { url: 'https://reymit.ir/artechio' }) }, tr('حمایت مالی'))),
+    ...(g ? [el('.goal', {}, el('b', { dir: 'auto' }, (lang === 'fa' ? g.title_fa || g.title : g.title || g.title_fa) || tr('هدف')), el('span', {}, tr('{0} از {1} تومان', money(g.raised), money(g.target)), ' · ', pct(Math.floor(g.raised / g.target * 100)))),
+      el('.lamps', { ariaHidden: 'true' }, Array.from({ length: N }, (_, i) => el('i' + (i < lit ? '.y' : ''))))] : []),
+    ...(people.length ? [el('.fans', { role: 'list', tabIndex: 0, ariaLabel: tr('حامیان'), onwheel: e => { if (e.deltaY && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) { e.preventDefault(); e.currentTarget.scrollLeft += (lang === 'fa' ? -1 : 1) * e.deltaY; } } }, people.map(p => el('span', { role: 'listitem' }, el('b', { dir: 'auto' }, p.name), p.amount ? el('small', {}, tr('{0} تومان', money(p.amount))) : '')))] : []));
+  if (row) $('#support .fans')?.scrollTo(row, 0);
+}
+/** What was known last stays when the answer does not come. */
+async function lookForSupport() { const s = await call('support').catch(() => null); if (s && JSON.stringify(s) !== JSON.stringify(prefs.support)) { prefs.support = s; save(); drawSupport(); } }
 function visitSponsor() { call('open_link', { url: 'https://artechio.com' }); }
+
+/* ---------- my voice, disguised, and my entrance ---------- */
+const MORPHS = { robot: 'ربات', radio: 'بی‌سیم', cave: 'غار', water: 'زیر آب', deep: 'کلفت', high: 'نازک' };
+/** Off again with every start. The last one stays picked for the key. */
+function setMorph(k) { if (k) prefs.morph = k; setAudio({ morph: k }); if (state) drawTiles(false); drawDock(); }
+const morphKey = () => { setMorph(prefs.audio.morph ? '' : MORPHS[prefs.morph] ? prefs.morph : 'robot'); toast(prefs.audio.morph ? tr('صدات: {0}', tr(MORPHS[prefs.audio.morph])) : tr('صدای خودت')); };
+function morphGroup(test) {
+  const g = el('.kinds', { role: 'group', ariaLabel: tr('تغییر صدا') }, ['', ...Object.keys(MORPHS)].map(k => el('button', { type: 'button', ariaPressed: String(prefs.audio.morph === k), onclick: e => { setMorph(k); for (const b of g.children) b.ariaPressed = String(b === e.currentTarget); } }, k ? tr(MORPHS[k]) : tr('صدای خودم'))));
+  return group(tr('تغییر صدا'), el('p.hint', {}, tr('بقیه صدات رو این‌جوری می‌شنون. با هر بار باز شدن برنامه خاموش می‌شه.')), g, el('.f', {}, el('span', {}, tr('کلید')), el('div', {}, keyBtn('morph'))), el('div', {}, test));
+}
+const entrance = () => prefs.pads.find(p => p.id === prefs.enter);
+const playEnter = (p, test) => call('enter_sound', { path: p.path, volume: p.volume * .8, test }).then(() => test || pollFx()).catch(() => test && toast(tr('«{0}» پخش نشد؛ فایلش جابه‌جا شده؟', padName(p))));
+function enterGroup() {
+  const hear = el('button.text', { type: 'button', disabled: !entrance(), onclick: () => playEnter(entrance(), true) }, tr('بشنو'));
+  return group(tr('صدای ورود'), el('p.hint', {}, tr('وقتی می‌ری توی یه کانال، دو ثانیه‌ی اول این صدا برای بقیه پخش می‌شه. میکروفون بسته باشه، پخش نمی‌شه.')),
+    field(tr('کدوم صدا'), el('select', { onchange: e => { prefs.enter = e.target.value; hear.disabled = !entrance(); save(); } }, el('option', { value: '' }, tr('هیچی')), prefs.pads.map(p => el('option', { value: p.id, selected: p.id === prefs.enter }, padName(p))))), el('div', {}, hear));
+}
+/** Coming into a channel with people in it. Going back and forth does not play it again and again. */
+const came = new Map();
+function arrive(ch) {
+  const now = Date.now(), p = entrance(); if (!p || now - (came.get(ch) ?? -1e9) < 60000 || now - (came.get('') ?? -1e9) < 5000) return;
+  setTimeout(() => {
+    const me = mine(); if (!me || me.channel !== ch || muted || !state.clients.some(c => c.channel === ch && c.id !== me.id && !isBot(c))) return;
+    if (!me.granted && Number(state.channels.find(c => c.id === ch)?.talkPower || 0) > me.power) return;
+    came.set(ch, Date.now()); came.set('', Date.now()); playEnter(p, false);
+  }, 700);
+}
 
 /* ---------- games ---------- */
 async function invite(c) {
@@ -119,9 +159,9 @@ async function openSettings() {
   const test = btn(tr('صدای خودم رو بشنوم'), () => { testing = !testing; call('monitor', { on: testing }); test.textContent = testing ? tr('بسه') : tr('صدای خودم رو بشنوم'); });
   const TABS = {
     sound: ['صدا و میکروفون', () => [[group(tr('میکروفون'), el('canvas', { id: 'gwave', ariaHidden: 'true' }), field(tr('دستگاه'), list('input', dev.input)), field(tr('بلندی'), gain('mic_gain', 2)), el('.f', {}, el('span', {}, tr('کی باز بشه')), modeSeg()), gateRow(), el('div', {}, test))],
-      [group(tr('خروجی صدا'), field(tr('دستگاه'), list('output', dev.output)), field(tr('بلندی بقیه'), gain('out_gain', 2, drawVol)), field(tr('حذف نویز بقیه'), sw('clean_in')), field(tr('حذف اکوی بقیه'), sw('undo_in')), field(tr('موزیک بات‌ها'), sw('hear_music')), field(tr('ساندبورد بقیه'), sw('hear_fx'))),
+      [group(tr('خروجی صدا'), field(tr('دستگاه'), list('output', dev.output)), field(tr('بلندی بقیه'), gain('out_gain', 2, drawVol)), field(tr('حذف نویز بقیه'), sw('clean_in')), field(tr('حذف اکوی بقیه'), sw('undo_in')), field(tr('موزیک بات‌ها'), sw('hear_music')), field(tr('ساندبورد بقیه'), sw('hear_fx')), field(tr('موزیک موقع حرف کم شه'), sw('duck'))),
         group(tr('تمیز کردن صدا'), el('.f', {}, el('span', {}, tr('حذف نویز')), seg(a.noise, [['off', tr('خاموش')], ['normal', tr('معمولی')], ['strong', tr('قوی')]], v => setAudio({ noise: v }))), field(tr('حذف اکو'), sw('echo')), field(tr('یکسان کردن بلندی'), sw('agc')))]]],
-    voice: ['صدای من', () => [[cmdGroup(vs, sw)], [voiceGroup(vs, sw)]]],
+    voice: ['صدای من', () => [[cmdGroup(vs, sw)], [morphGroup(test), enterGroup(), voiceGroup(vs, sw)]]],
     notify: ['اعلان‌ها', () => [[noteList()], [noteMode(), group(tr('اعلان ویندوز'), field(tr('نشون بده'), own(prefs.notify, 'win')), el('p.hint', {}, tr('وقتی توی یه برنامه‌ی دیگه‌ای، گوشه‌ی صفحه میاد. متن پیام هم توشه.')), el('div', {}, btn(tr('امتحانش کن'), () => winNote('Vox I/O', tr('اعلان‌ها این شکلی میان.'), null))))]]],
     look: ['ظاهر و زبان', () => [[themeGroup()], [group(tr('زبان'), seg(lang, [['en', 'English'], ['fa', 'فارسی']], v => { setLang(v); again(); })), group(tr('جای سرورها'), seg(prefs.rail, [['left', tr('چپ')], ['right', tr('راست')]], v => { prefs.rail = root.dataset.rail = v; save(); drawTiles(false); })), shutGroup()]]],
     safe: ['هویت و امنیت', () => [[faceGroup(btn), identityGroup(btn)], [secretGroup(own, btn)]]],
@@ -130,7 +170,7 @@ async function openSettings() {
       [group(tr('بازی'), field(tr('نشون بده'), own(prefs, 'game', on => call('show_game', { on }))), el('p.hint', {}, tr('اسم بازیت رو کسایی می‌بینن که Vox I/O دارن.')))]]],
   };
   const page = el('.body'), nav = el('.tabs', { role: 'tablist' });
-  const show = k => { cfgTab = k; testing = false; overShown = k === 'over'; overlay(); call('monitor', { on: false }); if (onVoice) { onVoice = null; call('voice_job', { kind: 'stop', action: '' }); } page.replaceChildren(...TABS[k][1]().map(c => el('.col', {}, c))); page.dataset.tab = k; page.scrollTop = 0; for (const b of nav.children) b.ariaSelected = String(b.dataset.tab === k); wake(300); };
+  const show = k => { cfgTab = k; testing = false; test.textContent = tr('صدای خودم رو بشنوم'); overShown = k === 'over'; overlay(); call('monitor', { on: false }); if (onVoice) { onVoice = null; call('voice_job', { kind: 'stop', action: '' }); } page.replaceChildren(...TABS[k][1]().map(c => el('.col', {}, c))); page.dataset.tab = k; page.scrollTop = 0; for (const b of nav.children) b.ariaSelected = String(b.dataset.tab === k); wake(300); };
   nav.append(...Object.entries(TABS).map(([k, [t]]) => { const b = btn(tr(t), () => show(k), ''); b.dataset.tab = k; b.setAttribute('role', 'tab'); return b; }));
   d.replaceChildren(el('.phead', {}, el('h2', {}, tr('تنظیمات')), btn(tr('راهنما'), () => { d.close(); guide(); }), btn(tr('گزارش باگ'), report), btn(tr('بستن'), () => d.close(), '.go')), nav, page, el('.foot', {}, aboutRow(), sponsor()));
   show(TABS[cfgTab] ? cfgTab : 'sound');
