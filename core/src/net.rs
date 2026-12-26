@@ -370,7 +370,7 @@ fn on_event(con: &Connection, e: Event, sh: &Shared, emit: &Emit, bye: &mut Opti
             let mut m = sh.mix.lock().unwrap();
             m.volumes.remove(&id); m.levels.remove(&id); m.clean.forget(&id); m.handler.get_mut_queues().remove(&id);
             if id == me {
-                *bye = Some(json!({ "state": "off", "code": format!("{:?}", extra.reason), "by": invoker.map(|i| i.name) }));
+                *bye = Some(json!({ "state": "off", "code": format!("{:?}", extra.reason), "byUid": by(&invoker), "by": invoker.map(|i| i.name) }));
             } else if let PropertyValue::Client(c) = old { emit("people", json!({ "what": "left", "why": extra.reason.map(|r| format!("{r:?}")), "id": id.0, "uid": uid(&c), "name": c.name, "byUid": by(&invoker), "by": invoker.map(|i| i.name), "channel": c.channel.0.to_string() })); }
         }
         Event::PropertyChanged { id: PropertyId::ClientChannel(id), old: PropertyValue::ChannelId(from), invoker, .. } => {

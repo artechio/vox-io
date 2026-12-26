@@ -7,7 +7,7 @@ function known(c, uid = c.uid) { if (c.id === state?.me && c.id != null) return 
 const kept = uid => !!uid && !!prefs.people[uid];
 /** With every state: the names, and what the contacts call themselves by now. */
 function meetPeople(s) {
-  let news = false; for (const c of s.clients) { if (c.id === s.me) continue; known(c); const p = prefs.people[c.uid]; if (p && p.was !== c.real) { p.was = c.real; news = true; } }
+  let news = false; for (const c of s.clients) { if (c.id === s.me) continue; known(c); const p = prefs.people[c.uid]; if (p && p.was !== c.real && !s.clients.some(o => o.uid === c.uid && o !== c && (o.real ?? o.name) === p.was)) { p.was = c.real; news = true; } }
   if (Object.values(prefs.people).some(p => p.name)) s.clients.sort((a, b) => { const x = a.name.toLowerCase(), y = b.name.toLowerCase(); return x < y ? -1 : x > y ? 1 : 0; });
   if (news) save();
 }
@@ -31,8 +31,8 @@ function peopleMenu(uid, at) {
 }
 let peopleSig;
 function drawPeople() {
-  const box = $('#pPeople'); if (!state || body.dataset.panel !== 'people') { peopleSig = null; return; }
-  const list = Object.entries(prefs.people).map(([uid, p]) => ({ uid, c: state.clients.find(c => c.uid === uid && c.id !== state.me), name: p.name || p.was, real: p.name && p.name !== p.was ? p.was : '' })).sort((a, b) => !!b.c - !!a.c || a.name.localeCompare(b.name));
+  const box = $('#pPeople'); if (!state) box.replaceChildren(); if (!state || body.dataset.panel !== 'people') { peopleSig = null; return; }
+  const list = Object.entries(prefs.people).map(([uid, p]) => ({ uid, c: (l => l.find(c => c.real === p.was) || l[0])(state.clients.filter(c => c.uid === uid && c.id !== state.me)), name: p.name || p.was, real: p.name && p.name !== p.was ? p.was : '' })).sort((a, b) => !!b.c - !!a.c || a.name.localeCompare(b.name));
   const sig = JSON.stringify([lang, list.map(x => [x.uid, x.name, x.real, x.c?.id, x.c?.channel, x.c && roomName(x.c.channel), x.c && faceMark(x.c)])]); if (sig === peopleSig) return; peopleSig = sig;
   const top = box.querySelector('.folk')?.scrollTop || 0, focus = document.activeElement?.closest?.('.pal')?.dataset.uid, second = document.activeElement?.classList.contains('more');
   box.replaceChildren(el('.phead', {}, el('h2', {}, tr('مخاطبین'))), list.length ? el('.folk', {}, list.map(x => {

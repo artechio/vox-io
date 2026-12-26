@@ -125,7 +125,7 @@ function enterServer(s) { prefs.nickname = s.nickname; const old = prefs.servers
 function wipe() {
   for (const e of cells.values()) e.remove(); cells.clear(); $('#lines').replaceChildren(); guides.m = null; hero = null; state = null; talk = {}; overLines = []; overlay(); drawMini(); $('#net').textContent = ''; $('#barTitle').textContent = 'Vox I/O';
   chatUid.clear(); drawn = null; for (const k of [...chats.keys()]) if (k === 'channel') chats.set(k, []); else if (k !== 'server') chats.delete(k);
-  fresh.clear(); peers.clear(); echoing = new Set(); tab = 'channel'; $('#pop').hidePopover?.(); drawChat(); drawSaved();
+  fresh.clear(); peers.clear(); echoing = new Set(); tab = 'channel'; $('#pop').hidePopover?.(); drawChat(); drawPeople(); drawSaved();
 }
 function join(s) {
   if (body.dataset.view === 'app') { if (state) note('server', tr('اتصال قطع شد'), 'plug'); wipe(); $('#rooms').replaceChildren(); for (const q of ['#roomName', '#roomTopic']) $(q).textContent = ''; $('#net').textContent = tr('داره وصل می‌شه…'); }
@@ -147,7 +147,7 @@ function onStatus(s) {
   else if (s.state === 'identity') { const t = tr('سرور سطح امنیت {0} می‌خواد؛ چند دقیقه طول می‌کشه…', fa(s.level)); hello(t, true); $('#net').textContent = t; }
   else if (s.state === 'off') { if (state) { note('server', tr('اتصال قطع شد'), 'plug'); if (!leaving) ring('off', tr('اتصال قطع شد')); }
     body.dataset.view = 'hello'; wipe(); drawServers();
-    hello(leaving || !s.code || s.code === 'None' ? '' : errText(s) + (s.by ? ` (${s.by})` : '')); leaving = false;
+    hello(leaving || !s.code || s.code === 'None' ? '' : errText(s) + (s.by ? ` (${nameFor(s.byUid, s.by)})` : '')); leaving = false;
   }
   drawMini();
 }
@@ -714,7 +714,7 @@ const root = document.documentElement, FIXED = [];
   for (let n = w.currentNode; n; n = w.nextNode()) if (n.nodeType === 3) P.test(n.nodeValue) && n.parentNode.tagName !== 'SCRIPT' && FIXED.push([n, '', n.nodeValue.trim()]); else for (const a of ['placeholder', 'aria-label', 'title']) if (P.test(n.getAttribute(a) || '')) FIXED.push([n, a, n.getAttribute(a)]); }
 const BOT = 'بات موزیک';
 function redraw() {
-  overlay(); miniSig = ''; if (small) buildMini(); drawMini();
+  drawPeople(); overlay(); miniSig = ''; if (small) buildMini(); drawMini();
   musicSig = ''; for (const q of ['#mic', '#ears', '#micText']) delete $(q).dataset.t;
   for (const e of cells.values()) e.remove(); cells.clear(); $('#lines').replaceChildren(); guides.m = null;
   drawSaved(); drawSupport(); drawServers(); drawPads(); drawMusic(); drawDock(); drawChat(); if (state) { drawRooms(); drawTiles(false); } wake(500);

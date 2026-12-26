@@ -144,7 +144,7 @@
   #dlg h2{font-weight:500;font-size:22px}#dlg li .text{color:var(--hi)}.idn,.pick button{border-radius:12px;box-shadow:none;background:var(--cell3)}.theme i{border-radius:14px}
   #cfg[open]{display:grid;grid-template:"head head" auto "tabs body" minmax(0,1fr) "by body" auto/228px minmax(0,1fr)}
   #cfg>.phead{grid-area:head;padding:22px 24px 18px;border-bottom:1px solid var(--line)}#cfg>.phead h2{font-size:26px;font-weight:500}#cfg>.phead .go{min-height:40px;padding:0 20px!important;background:var(--cell3);color:#fff;font-weight:500}#cfg>.phead .go:hover{background:#24302b}
-  #cfg .tabs{grid-area:tabs;flex-direction:column;flex-wrap:nowrap;gap:2px;padding:16px 12px}#cfg .tabs button{display:flex;align-items:center;min-height:42px;padding:0 12px;border-radius:12px;color:var(--dim);text-align:start;transition:color .2s,background-color .2s}#cfg .tabs button[aria-selected=true]{background:var(--cell3);color:#fff}
+  #cfg .tabs{min-height:0;overflow:auto;grid-area:tabs;flex-direction:column;flex-wrap:nowrap;gap:2px;padding:16px 12px}#cfg .tabs button{display:flex;align-items:center;min-height:42px;padding:0 12px;border-radius:12px;color:var(--dim);text-align:start;transition:color .2s,background-color .2s}#cfg .tabs button[aria-selected=true]{background:var(--cell3);color:#fff}
   #cfg>.foot{grid-area:by;flex-direction:column;align-items:flex-start;align-self:end;gap:12px;margin:0;padding:0 20px 20px}#cfg .foot .sponsor{flex-direction:column;align-items:flex-start;justify-self:start;padding:0;font-size:11.5px;text-align:start}.about{flex-direction:column;align-items:flex-start;font-size:11.5px}.about .text{padding:2px 0;font-size:12.5px}
   .hit{border-radius:12px;overflow:hidden;background:var(--cell2)}#find{padding:0 16px 12px}#shelf button{border-radius:99px}#find input{border-radius:99px;background:var(--cell2);padding:10px 16px}
   #cfg .body{grid-area:body;gap:12px;padding:16px;border-inline-start:1px solid var(--line)}.col{gap:12px}
@@ -168,7 +168,7 @@
 }
 @keyframes blink{0%{opacity:0}25%{opacity:1}55%{opacity:0}80%,100%{opacity:1}}
 @media(max-width:950px){[data-theme=artech] #panels button{padding:0 9px}}
-@media(max-width:1115px){[data-theme=artech] #panels button svg{margin:0}[data-theme=artech] #panels button[aria-pressed=true] svg{display:block}[data-theme=artech] #panels button::before{content:none}}
+@media(max-width:1160px){[data-theme=artech] #panels button i{margin:0}[data-theme=artech] #panels button svg{margin:0}[data-theme=artech] #panels button[aria-pressed=true] svg{display:block}[data-theme=artech] #panels button::before{content:none}}
 @media(max-width:860px){[data-theme=artech]{#cfg[open]{grid-template-columns:150px minmax(0,1fr)}#dock{gap:6px;padding:0 12px}#micText{min-width:90px;padding:0 14px}#roomHead{padding-inline:14px 8px}#panels{padding:2px}#panels button{padding:0 6px}#connect{padding:28px}.tile.big canvas{height:calc(100% - 130px)}}}
 @media(max-height:640px){[data-theme=artech]{#app{grid-template-rows:minmax(0,1fr) 72px}#connect h1{font-size:28px;margin:0}#connect label input{height:44px;min-height:44px}#connect .go{min-height:44px}}}
 @media(max-width:1040px){[data-theme=artech] #support strong{font-size:21px}}

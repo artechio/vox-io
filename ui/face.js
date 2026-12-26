@@ -14,7 +14,7 @@ function square(i, n, back) {
   const c = el('canvas', { width: n, height: n }), x = c.getContext('2d'), s = Math.min(i.width, i.height); if (back) { x.fillStyle = back; x.fillRect(0, 0, n, n); }
   x.imageSmoothingQuality = 'high'; x.drawImage(i, (i.width - s) / 2, (i.height - s) / 2, s, s, 0, 0, n, n); return c;
 }
-function faceDraw() { if (!state) return; drawRooms(); drawTiles(false); faceChat(); overlay(); drawMini(); }
+function faceDraw() { if (!state) return; drawRooms(); drawTiles(false); faceChat(); drawPeople(); overlay(); drawMini(); }
 /** Only the pictures in the chat: the rest of it, the place and what is selected stay. */
 function faceChat() { for (const e of $('#log').querySelectorAll('.msg')) { const a = e.querySelector(':scope>.av'), who = { name: e.m.name, uid: e.m.uid, bot: e.m.bot }; if (a && (a.querySelector('img')?.getAttribute('src') || '') !== faceOf(who)) a.replaceWith(av(who)); } }
 async function onFace({ uid, hash, data }) {

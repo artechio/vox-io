@@ -290,7 +290,7 @@ fieldset>h3{font-weight:600;font-size:16px}
 #tip h2{font-size:19px;margin-bottom:4px;font-weight:650}#tip .acts{padding:14px 0 0;justify-content:space-between;align-items:center}#tip .text{color:#33363b}#tip .text:hover{background:#d9dbde}#tip .go::after{content:none}#tip .go{background:#0b0c0e;padding:11px 22px}
 
 @media(max-width:1040px){#app{grid-template-columns:212px minmax(0,1fr) 280px}body.noside #app{grid-template-columns:212px minmax(0,1fr) 0px}}
-@media(max-width:1115px){#panels button{font-size:0;gap:0}#panels button i{margin-inline-start:5px}}
+@media(max-width:1160px){#panels button{font-size:0;gap:0}#panels button{position:relative}#panels button i{position:absolute;margin:0;top:7px;inset-inline-end:4px}}
 @media(max-width:950px){#panels button{padding:0 8px}}
 @media(max-width:860px){#roomHead{padding-inline:12px 6px;gap:8px}#panels{gap:0}#roomTopic{display:none}#roomName{min-width:52px}#pads{grid-template-columns:repeat(2,minmax(0,1fr))}#cfg .body,#cfg .body[data-tab]{grid-template-columns:minmax(0,1fr)}.step{padding:26px 26px 8px}.gnav{padding:12px 26px 20px}.step h2{font-size:28px}.tile.big b{font-size:26px}.tile.big .st{top:52px}#app{grid-template-columns:186px minmax(0,1fr) 236px}body.noside #app{grid-template-columns:186px minmax(0,1fr) 0px}#micText small{display:none}#roomHead{padding:0 12px;gap:6px}#panels{gap:0}#panels button{padding:0 4px}#side>section{min-width:236px}#roomTopic{display:none}#hello,#hello.none{grid-template:"form" auto "support" auto/minmax(0,1fr)}#wave{display:none}#hello:not(.none){grid-template:"saved" auto "form" auto "support" auto/minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){*,:root{transition:none!important;animation:none!important}}

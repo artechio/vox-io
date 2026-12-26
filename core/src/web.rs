@@ -10,14 +10,15 @@ fn through(proxy: Option<&str>, url: &str, agent: &str, accept: &str, whole: Opt
         let b = b.https_only(true).redirects(5).timeout_connect(Duration::from_secs(8)).timeout_read(Duration::from_secs(20));
         match whole { Some(t) => b.timeout(t), None => b }.build().get(url).set("User-Agent", agent).set("Accept", accept).call()
     };
+    let mut said = None; // what the site itself answered tells more than a plain way that is blocked
     if let Some(p) = proxy.and_then(|p| ureq::Proxy::new(p).ok()) {
         match ask(ureq::AgentBuilder::new().proxy(p)) {
             Err(ureq::Error::Status(404, r)) => return Err(ureq::Error::Status(404, r)),
-            Err(e) => tracing::warn!("web: not through the proxy of the system: {}", e.kind()),
+            Err(e) => { tracing::warn!("web: not through the proxy of the system: {}", match &e { ureq::Error::Status(n, _) => n.to_string(), e => e.kind().to_string() }); if matches!(e, ureq::Error::Status(..)) { said = Some(e); } }
             ok => return ok,
         }
     }
-    ask(ureq::AgentBuilder::new().try_proxy_from_env(true))
+    match ask(ureq::AgentBuilder::new().try_proxy_from_env(true)) { Err(e @ ureq::Error::Transport(_)) => Err(said.unwrap_or(e)), r => r }
 }
 
 /// What Windows keeps: `127.0.0.1:10809`, or one for each kind, `http=a:1;https=b:2;socks=c:3`.
