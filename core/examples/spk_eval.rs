@@ -1,5 +1,5 @@
 //! How well do short stretches of speech separate speakers? Usage: spk_eval <dir with one folder per speaker>
-use hamseda_core::{audio::{AudioCfg, Cleaner, FRAME}, decode::load_clip, voiceid::*};
+use voxio_core::{audio::{AudioCfg, Cleaner, FRAME}, decode::load_clip, voiceid::*};
 use std::{collections::BTreeMap, time::Instant};
 fn main() {
     let mut spk: BTreeMap<String, Vec<Vec<f32>>> = BTreeMap::new();

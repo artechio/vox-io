@@ -1,0 +1,54 @@
+Unicode true
+!include MUI2.nsh
+Name "Vox I/O"
+OutFile "..\dist\VoxIO-Setup.exe"
+InstallDir "$LOCALAPPDATA\Programs\VoxIO"
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+!define MUI_ICON "..\src-tauri\icons\icon.ico"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\VoxIO.exe"
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+!define UN "Software\Microsoft\Windows\CurrentVersion\Uninstall\VoxIO"
+!define WV "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+!define OLD "$LOCALAPPDATA\Programs\Hamseda"
+Section
+  ; Up to 0.7 the app was called Hamseda. Its uninstaller leaves the settings, which the app picks up itself.
+  IfFileExists "${OLD}\uninstall.exe" 0 +2
+  ExecWait '"${OLD}\uninstall.exe" /S _?=${OLD}'
+  Delete "${OLD}\uninstall.exe"
+  RMDir "${OLD}"
+  SetOutPath $INSTDIR
+  File ..\dist\VoxIO.exe
+  File /nonfatal ..\dist\WebView2Loader.dll
+  File ..\LICENSES.txt
+  File ..\LICENSE
+  WriteUninstaller "$INSTDIR\uninstall.exe"
+  CreateShortcut "$SMPROGRAMS\Vox IO.lnk" "$INSTDIR\VoxIO.exe"
+  CreateShortcut "$DESKTOP\Vox IO.lnk" "$INSTDIR\VoxIO.exe"
+  WriteRegStr HKCU "${UN}" DisplayName "Vox I/O"
+  WriteRegStr HKCU "${UN}" DisplayIcon "$INSTDIR\VoxIO.exe"
+  WriteRegStr HKCU "${UN}" DisplayVersion "0.8.0"
+  WriteRegStr HKCU "${UN}" UninstallString '"$INSTDIR\uninstall.exe"'
+  ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\${WV}" pv
+  StrCmp $0 "" 0 done
+  ReadRegStr $0 HKCU "Software\${WV}" pv
+  StrCmp $0 "" 0 done
+  MessageBox MB_OK "Vox I/O needs Microsoft WebView2. Its download page will open now."
+  ExecShell open "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+  done:
+SectionEnd
+Section Uninstall
+  Delete "$INSTDIR\VoxIO.exe"
+  Delete "$INSTDIR\WebView2Loader.dll"
+  Delete "$INSTDIR\LICENSES.txt"
+  Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\uninstall.exe"
+  RMDir "$INSTDIR"
+  Delete "$SMPROGRAMS\Vox IO.lnk"
+  Delete "$DESKTOP\Vox IO.lnk"
+  DeleteRegKey HKCU "${UN}"
+SectionEnd

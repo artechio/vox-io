@@ -210,7 +210,6 @@ const EN = {
  "همه ساکت": "everyone quiet",
  "همیشه": "Always",
  "همین صفحه‌ی اول؛ سرورهای قبلیت می‌مونن": "The start page. Your servers stay there",
- "هم‌صدا": "Hamseda",
  "هنوز صدایی نداری.": "No sounds yet.",
  "هنوز کسی چیزی ننوشته.": "Nobody has written anything yet.",
  "هنوز کلید نداری": "No key set",

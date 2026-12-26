@@ -1,11 +1,12 @@
 [package]
-name = "hamseda"
-version = "0.7.1"
+name = "voxio"
+version = "0.8.0"
 edition = "2021"
+license = "GPL-3.0-or-later"
 [build-dependencies]
 tauri-build = "2"
 [dependencies]
-hamseda-core = { path = "../core" }
+voxio-core = { path = "../core" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }

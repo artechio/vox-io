@@ -1765,44 +1765,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hamseda"
-version = "0.7.1"
-dependencies = [
- "hamseda-core",
- "open",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tracing",
- "tracing-subscriber",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "hamseda-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "audiopus",
- "cpal",
- "futures",
- "nnnoiseless",
- "serde",
- "serde_json",
- "sonora",
- "symphonia",
- "time",
- "tokio",
- "tracing",
- "tsclientlib",
- "tsproto-packets",
- "tsproto-types",
- "ureq",
-]
-
-[[package]]
 name = "hashbrown"
 version = "0.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5505,6 +5467,44 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "voxio"
+version = "0.8.0"
+dependencies = [
+ "open",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tracing",
+ "tracing-subscriber",
+ "voxio-core",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "voxio-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "audiopus",
+ "cpal",
+ "futures",
+ "nnnoiseless",
+ "serde",
+ "serde_json",
+ "sonora",
+ "symphonia",
+ "time",
+ "tokio",
+ "tracing",
+ "tsclientlib",
+ "tsproto-packets",
+ "tsproto-types",
+ "ureq",
+]
 
 [[package]]
 name = "vswhom"

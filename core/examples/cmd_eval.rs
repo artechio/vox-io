@@ -1,5 +1,5 @@
 //! Spoken commands on recorded two-word phrases. Usage: cmd_eval <fsdd recordings dir>
-use hamseda_core::{audio::{AudioCfg, Cleaner, FRAME}, decode::load_clip, voicecmd::*};
+use voxio_core::{audio::{AudioCfg, Cleaner, FRAME}, decode::load_clip, voicecmd::*};
 use std::collections::BTreeMap;
 fn main() {
     let dir = std::env::args().nth(1).unwrap(); let cfg = AudioCfg { agc: false, echo: false, noise: "off".into(), ..Default::default() };

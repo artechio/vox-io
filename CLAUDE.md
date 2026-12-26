@@ -7,14 +7,14 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - Very light. No frameworks, no idle animation; drawing stops when nothing moves.
 - Theme 1 (default) is `artech`, from his own design system (github.com/artechio/design-system). Theme 2 is `panel` (LED look). He likes theme 1 **as it is in this repo**. Futuristic, terminal, modern.
 - Rejected: too minimal; a green/rainbow Discord look; 3D voxel emblems in place of avatars. Do not bring these back.
-- The repository is public so anyone can read the code and download builds, but it is not open source: `LICENSE.txt` keeps all rights. Everything committed here is visible to the world: no server addresses, no private chat, no secrets.
+- The repository is public and the licence is GPL-3.0-or-later, so nobody can turn it into a closed product. Everything committed here is visible to the world: no server addresses, no private chat, no secrets. New dependencies must be GPL-compatible.
 - Build only when he wants an installer.
 - GitHub only builds the installer. Do not add tests to Actions; run them locally.
-- "TeamSpeak" must not be in the product name or logo. The final product name is not decided; ask before renaming the app. Keep the identifier `com.artechio.hamseda`, or people lose their settings.
+- The app is called **Vox I/O** (files: `VoxIO`). It was Hamseda up to 0.7; do not use that name, except where settings and the old install are migrated. "TeamSpeak" must not be in the product name or logo.
 - The in-app downloads of the chat block .exe files, so hand over an installer as a zip.
 
 ## Checks (local)
-- `cargo test -p hamseda-core --lib` (14 tests)
+- `cargo test -p voxio-core --lib` (14 tests)
 - `python3 test/shots.py` runs the interface flows, `python3 test/shots.py themes` takes both themes in both languages. Needs Playwright; writes to /tmp/shots.
 - Examples in `core/examples`: gate_eval, cmd_eval, worker_eval, spk_eval need sample recordings; parse feeds odd server messages to the library.
 
@@ -22,7 +22,7 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - Audio: cpal → echo cancel/noise/gain (sonora) → RNNoise → speaker gate (GE2E LSTM in `voiceid.rs`) → Opus. Voice commands: MFCC templates + DTW (`voicecmd.rs`).
 - Text: the Persian string is the key, English is in `ui/en.js`. A new string needs an entry there.
 - `ui/artech.css` sits on top of `ui/app.css`.
-- Version is in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `installer/hamseda.nsi`.
+- Version is in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `installer/voxio.nsi`.
 - `vendor/tsclientlib` is patched: unreadable or missing values become defaults instead of dropping the whole message, and a move into an unknown channel still counts (`utils/ts-bookkeeping`).
 
 ## Open problem: voice on a real server

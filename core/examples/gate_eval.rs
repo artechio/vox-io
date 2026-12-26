@@ -1,5 +1,5 @@
 //! Me and other people taking turns: how much of each gets through? Usage: gate_eval <speakers dir>
-use hamseda_core::{audio::{AudioCfg, Cleaner, FRAME}, decode::load_clip, voicecmd::*};
+use voxio_core::{audio::{AudioCfg, Cleaner, FRAME}, decode::load_clip, voicecmd::*};
 use std::collections::BTreeMap;
 fn main() {
     let mut spk: BTreeMap<String, Vec<Vec<f32>>> = BTreeMap::new();

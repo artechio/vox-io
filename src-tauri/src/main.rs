@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod sys;
 
-use hamseda_core::{voicecmd::{Job, Voice}, audio::{self, AudioCfg}, music::MusicCmd, net::{ConnectReq, NetCmd}, Emit, Engine};
+use voxio_core::{voicecmd::{Job, Voice}, audio::{self, AudioCfg}, music::MusicCmd, net::{ConnectReq, NetCmd}, Emit, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{fs, path::PathBuf, sync::{atomic::Ordering::Relaxed, Arc, Mutex}, time::Duration};
@@ -148,11 +148,16 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
+            // Up to 0.7 the app had another name: bring its settings and learned voice along, once.
+            if let Some(old) = dir.parent().map(|p| p.join("com.artechio.hamseda")).filter(|o| o.is_dir() && !dir.join("prefs.json").exists()) {
+                let _ = std::fs::create_dir_all(&dir);
+                for f in std::fs::read_dir(old).into_iter().flatten().flatten().filter(|f| f.path().is_file()) { let _ = std::fs::copy(f.path(), dir.join(f.file_name())); }
+            }
             fs::create_dir_all(&dir)?;
             // Warnings of this run only; it never holds passwords or chat.
             if let Ok(f) = fs::File::create(dir.join("log.txt")) {
                 let _ = tracing_subscriber::fmt().with_ansi(false).with_max_level(tracing::Level::WARN).with_writer(Mutex::new(f)).try_init();
-                tracing::warn!("Hamseda {} started", env!("CARGO_PKG_VERSION"));
+                tracing::warn!("Vox I/O {} started", env!("CARGO_PKG_VERSION"));
             }
             let cfg = fs::read_to_string(dir.join("prefs.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok())
                 .and_then(|v| serde_json::from_value(v["audio"].clone()).ok()).unwrap_or_default();

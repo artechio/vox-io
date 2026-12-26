@@ -77,7 +77,7 @@ function onStatus(s) {
   } else if (s.state === 'reconnecting') { note('server', tr('اتصال قطع شد؛ دوباره وصل می‌شه')); $('#net').textContent = tr('اتصال قطع شد؛ داره دوباره وصل می‌شه…'); talk = {}; paint(); }
   else if (s.state === 'identity') hello(tr('سرور سطح امنیت {0} می‌خواد؛ چند دقیقه طول می‌کشه…', fa(s.level)), true);
   else if (s.state === 'off') { if (state) note('server', tr('اتصال قطع شد'));
-    const was = body.dataset.view === 'app'; body.dataset.view = 'hello'; for (const e of cells.values()) e.remove(); cells.clear(); $('#lines').replaceChildren(); guides.m = null; hero = null; state = null; talk = {}; $('#net').textContent = ''; $('#barTitle').textContent = tr('هم‌صدا');
+    const was = body.dataset.view === 'app'; body.dataset.view = 'hello'; for (const e of cells.values()) e.remove(); cells.clear(); $('#lines').replaceChildren(); guides.m = null; hero = null; state = null; talk = {}; $('#net').textContent = ''; $('#barTitle').textContent = 'Vox I/O';
     for (const k of [...chats.keys()]) if (k === 'channel') chats.set(k, []); else if (k !== 'server') chats.delete(k);
     fresh.clear(); peers.clear(); tab = 'channel'; drawChat(); drawSaved();
     hello(leaving || !s.code || s.code === 'None' ? '' : errText(s) + (s.by ? ` (${s.by})` : '')); leaving = false; if (was) $('#pop').hidePopover?.();

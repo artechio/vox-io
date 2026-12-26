@@ -21,7 +21,7 @@ jobs:
         shell: pwsh
       - uses: actions/upload-artifact@v4
         with:
-          name: Hamseda-Setup
-          path: dist/Hamseda-Setup.exe
+          name: VoxIO-Setup
+          path: dist/VoxIO-Setup.exe
           if-no-files-found: error
           retention-days: 7

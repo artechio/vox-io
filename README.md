@@ -1,6 +1,6 @@
 # Vox I/O
 
-A light, modern voice client for Windows that works with TS3 servers. The name is a working title; the app and its files are still called **Hamseda**.
+A light, modern voice client for Windows that works with TS3 servers.
 
 > Unofficial. Not made by, affiliated with or endorsed by TeamSpeak Systems GmbH. "TeamSpeak" is their trademark.
 
@@ -13,7 +13,7 @@ A light, modern voice client for Windows that works with TS3 servers. The name i
 It is early software. Voice on real servers is still being tested.
 
 ## Get an installer
-Actions → Build → Run workflow. When it finishes, download `Hamseda-Setup` from that run. It is kept for 7 days.
+Actions → Build → Run workflow. When it finishes, download `VoxIO-Setup` from that run. It is kept for 7 days.
 
 ## Build on Windows
 ```
@@ -21,7 +21,7 @@ winget install Rustlang.Rustup Kitware.CMake Git.Git NSIS.NSIS
 winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
-The result is `dist\Hamseda-Setup.exe`.
+The result is `dist\VoxIO-Setup.exe`.
 
 ## Folders
 - `core`: connection, audio, speaker recognition, voice commands, soundboard, music bot
@@ -30,4 +30,5 @@ The result is `dist\Hamseda-Setup.exe`.
 - `vendor/tsclientlib`: a patched copy of [tsclientlib](https://github.com/ReSpeak/tsclientlib)
 - `test`: interface checks against a mock
 
-The code is here to read, but it is not open source. All rights reserved, see `LICENSE.txt`. Third-party licences: `LICENSES.txt`.
+## Licence
+Copyright (C) 2026 Sajjad Taghizade, Artech I/O. GPL-3.0-or-later, see `LICENSE`: you may use, study, change and share it, and anything you distribute that is built on it must be open under the same licence. Third-party parts keep their own licences, listed in `LICENSES.txt`.

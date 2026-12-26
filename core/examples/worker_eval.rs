@@ -1,5 +1,5 @@
 //! The real microphone thread, end to end: learn a voice, then see who gets sent. Usage: worker_eval <speakers dir> <me> <other>
-use hamseda_core::{audio::*, decode::load_clip, voicecmd::Job};
+use voxio_core::{audio::*, decode::load_clip, voicecmd::Job};
 use std::{sync::{atomic::Ordering::Relaxed, Arc}, time::Duration};
 fn main() {
     let a: Vec<String> = std::env::args().collect();

@@ -36,7 +36,7 @@ impl Source {
         let mut hint = Hint::new();
         let src: Box<dyn MediaSource> = if is_url(loc) {
             let agent = ureq::AgentBuilder::new().timeout_connect(std::time::Duration::from_secs(8)).timeout_read(std::time::Duration::from_secs(15)).build();
-            let r = agent.get(loc).set("User-Agent", "Hamseda/0.1").call().map_err(|e| anyhow!("http: {e}"))?;
+            let r = agent.get(loc).set("User-Agent", "VoxIO/0.8").call().map_err(|e| anyhow!("http: {e}"))?;
             match r.content_type() {
                 "audio/mpeg" | "audio/mp3" => { hint.with_extension("mp3"); }
                 "audio/aac" | "audio/aacp" => { hint.with_extension("aac"); }
@@ -108,7 +108,7 @@ mod tests {
     #[test]
     fn wav_roundtrip() {
         let x: Vec<f32> = (0..48000).flat_map(|i| { let v = (i as f32 * 0.05).sin() * 0.4; [v, v] }).collect();
-        let p = std::env::temp_dir().join("hamseda_t.wav");
+        let p = std::env::temp_dir().join("voxio_t.wav");
         write_wav(&p, &x, 2).unwrap();
         let y = load_clip(p.to_str().unwrap(), 5).unwrap();
         assert_eq!(y.len(), x.len());

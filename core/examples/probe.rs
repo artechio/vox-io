@@ -1,5 +1,5 @@
 //! Connects, prints what it sees for a few seconds, leaves. Usage: probe host:port name
-use hamseda_core::{audio::AudioCfg, net::ConnectReq, Engine};
+use voxio_core::{audio::AudioCfg, net::ConnectReq, Engine};
 use std::{sync::Arc, time::Duration};
 fn main() {
     let a: Vec<String> = std::env::args().collect();

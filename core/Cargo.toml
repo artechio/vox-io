@@ -1,7 +1,8 @@
 [package]
-name = "hamseda-core"
+name = "voxio-core"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-or-later"
 [dependencies]
 tsclientlib = { path = "../vendor/tsclientlib/tsclientlib" }
 tsproto-packets = { path = "../vendor/tsclientlib/utils/tsproto-packets" }
