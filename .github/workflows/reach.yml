@@ -1,0 +1,20 @@
+name: Reach
+# A passing test: does reymit.ir answer to GitHub's machines? No keys, nothing is written.
+on:
+  push:
+    branches: [claude/determined-davinci-9wu56x]
+    paths: [.github/workflows/reach.yml]
+permissions: {}
+jobs:
+  reach:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, macos-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        run: |
+          for u in https://reymit.ir/artechio https://reymit.ir/overlay/data.php; do for i in 1 2 3; do
+            curl -sS -m 25 -A vox-io -o out.txt -w "$u %{http_code} %{size_download} bytes %{time_total}s\n" "$u" || echo "$u failed: $?"; sleep 3
+          done; head -c 300 out.txt 2>/dev/null | tr -d '\r\n'; echo; rm -f out.txt; done
