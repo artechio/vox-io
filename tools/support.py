@@ -16,7 +16,8 @@ def ask(secret, need):
     if not link: sys.exit(f'The secret {secret} is missing')
     found = re.search(r'key=([^&\s]+)', link); key = found[1] if found else link
     if not re.fullmatch(r'[\w%=+/.~-]+', key, re.A): sys.exit(f'The secret {secret} is not a link of an overlay')
-    page = urllib.request.Request(f'{SITE}/overlay/data.php?NWSL=1&key={key}&md5sum=0&md5overlaydata=0&startedat=0&lastupdate=0', headers={'User-Agent': 'vox-io'})
+    # Without the page it is asked from, Reymit answers 400.
+    page = urllib.request.Request(f'{SITE}/overlay/data.php?NWSL=1&key={key}&md5sum=0&md5overlaydata=0&startedat=0&lastupdate=0', headers={'User-Agent': 'vox-io', 'Referer': f'https://reymit.ir/overlay/?key={key}'})
     for wait in (5, 15, None):
         try:
             with urllib.request.urlopen(page, timeout=60) as r: text = r.read(4 << 20).decode('utf-8-sig')
