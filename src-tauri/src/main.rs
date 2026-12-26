@@ -131,7 +131,7 @@ fn pick(app: tauri::AppHandle, window: Window) -> Vec<String> {
 fn set_keys(a: State<App>, keys: Vec<Key>) { *a.keys.lock().unwrap() = keys; a.eng.sh.ptt.store(false, Relaxed); }
 /// The user's picture, seen by everybody on the server.
 #[tauri::command]
-fn set_face(a: State<App>, data: Option<String>) -> Result<(), String> { a.eng.set_face(data.as_deref()) }
+fn set_face(a: State<App>, data: String, gone: Vec<String>) -> Result<String, String> { a.eng.set_face(&data, gone) }
 #[tauri::command]
 fn show_game(a: State<App>, on: bool) { a.show_game.store(on, Relaxed); if !on { a.eng.set_game(None); } }
 /// Where the overlay stands (None: nowhere) and what is in it. The page may ask again for the latter, since it opens later.

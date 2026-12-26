@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc::UnboundedSender;
-use tsclientlib::{messages::c2s, ChannelId, Connection, Error, FileDownloadResult, FileUploadResult, FiletransferHandle, MessageHandle, OutCommandExt};
+use tsclientlib::{messages::c2s, ChannelId, ClientId, Connection, Error, FileDownloadResult, FileUploadResult, FiletransferHandle, MessageHandle, OutCommandExt, TsError};
 
 /// Nobody needs more for a face, and a page full of them has to stay light.
 const MAX: u64 = 1 << 20;
@@ -20,8 +20,13 @@ const REST: Duration = Duration::from_secs(15);
 /// Our own transfers are numbered from the top, the library counts from zero.
 const UP: u16 = 0xFF00;
 
-/// What the user picked: `None` was never asked for, so what the server has stays. Empty means no picture.
-pub type Mine = Option<Vec<u8>>;
+/// After this time the pictures that did not arrive are tried once more.
+const HEAL: Duration = Duration::from_secs(300);
+
+/// What the user picked. Without a picture the server is left alone, unless it still has one that was taken away here:
+/// `gone` are the sums of those. A picture set with another client is not ours to delete.
+#[derive(Clone, Default, PartialEq)]
+pub struct Mine { pub face: Vec<u8>, pub gone: Vec<String> }
 
 /// The data URL of the page as bytes.
 pub fn read(url: &str) -> Result<Vec<u8>, String> {
@@ -47,17 +52,29 @@ fn size(b: &[u8]) -> Option<(u32, u32)> {
 }
 fn fits(b: &[u8]) -> bool { size(b).is_some_and(|(w, h)| (1..=4096).contains(&w) && (1..=4096).contains(&h)) }
 
+/// A person with a picture: in another channel, number, unique id, sum.
+type Seen = (bool, u16, String, String);
+/// Whose picture is fetched next: those in the same channel first. Somebody who is here twice counts once, or the two sums would take turns for ever.
+fn next(seen: &[Seen], had: &HashMap<String, String>) -> Option<Seen> {
+    let once = |s: &&Seen| !s.3.is_empty() && !seen.iter().any(|o| o.2 == s.2 && !o.3.is_empty() && o.1 < s.1);
+    seen.iter().filter(once).filter(|s| had.get(&s.2) != Some(&s.3)).min().cloned()
+}
+/// Whoever took the picture away may set the same one again.
+fn forget(seen: &[Seen], had: &mut HashMap<String, String>) { had.retain(|u, _| !seen.iter().any(|s| &s.2 == u) || seen.iter().any(|s| &s.2 == u && !s.3.is_empty())); }
+
 struct Want { id: u16, msg: MessageHandle, uid: String, hash: String, at: Instant }
 struct Sending { id: u16, msg: MessageHandle, face: Vec<u8>, hash: String, at: Instant, /** The file is on its way. */ open: bool }
 /// A transfer that ended, told by the task that did it.
 pub enum Done { Got(u16, bool), Sent(u16, bool) }
 
 /// The pictures of one connection. One is fetched at a time: servers count commands and throw out who sends too many.
-pub struct Faces { want: Option<Want>, had: HashMap<String, String>, missed: u32, up: Option<Sending>, next: u16, rest: Option<Instant>, /** What the server last heard from us; its own copy may be a moment old. */ told: Option<String>, /** Ours still has to be compared with the server's. */ due: bool, tx: UnboundedSender<Done> }
+pub struct Faces { want: Option<Want>, had: HashMap<String, String>, /** Did not arrive, perhaps only now. */ bad: Vec<String>, healed: Instant, missed: u32, up: Option<Sending>, next: u16, rest: Option<Instant>, /** What the server last heard from us; its own copy may be a moment old. */ told: Option<String>, /** Ours still has to be compared with the server's. */ due: bool, tx: UnboundedSender<Done> }
 impl Faces {
-    pub fn new(tx: UnboundedSender<Done>) -> Self { Self { want: None, had: HashMap::new(), missed: 0, up: None, next: UP, rest: None, told: None, due: true, tx } }
+    pub fn new(tx: UnboundedSender<Done>) -> Self { Self { want: None, had: HashMap::new(), bad: vec![], healed: Instant::now(), missed: 0, up: None, next: UP, rest: None, told: None, due: true, tx } }
     /// Another picture was picked, or the connection is new.
-    pub fn check(&mut self) { self.due = true; self.missed = 0; }
+    pub fn check(&mut self) { self.due = true; self.heal(); }
+    fn heal(&mut self) { self.missed = 0; self.healed = Instant::now(); for u in self.bad.drain(..) { self.had.remove(&u); } }
+    fn miss(&mut self) { if let Some(w) = self.want.take() { self.bad.push(w.uid); self.missed += 1; } }
     /// The connection broke; whatever was on its way is lost.
     pub fn lost(&mut self) { self.again(); self.up = None; self.told = None; self.check(); }
     /// What was asked for is asked for once more later.
@@ -66,19 +83,23 @@ impl Faces {
 
     /// Called once a second.
     pub fn tick(&mut self, con: &mut Connection, mine: &Mine, emit: &Emit) {
-        if self.want.as_ref().is_some_and(|w| w.at.elapsed() > WAIT) { self.want = None; self.missed += 1; }
+        let seen: Vec<Seen> = con.get_state().map(|s| { let here = s.clients.get(&s.own_client).map(|c| c.channel); s.clients.values().filter_map(|c| Some((Some(c.channel) != here, c.id.0, c.uid.as_ref()?.to_string(), c.avatar_hash.clone()))).collect() }).unwrap_or_default();
+        forget(&seen, &mut self.had);
+        if self.want.as_ref().is_some_and(|w| w.at.elapsed() > WAIT) { self.miss(); }
+        if self.want.is_none() && !self.bad.is_empty() && self.healed.elapsed() > HEAL { self.heal(); }
         if self.up.as_ref().is_some_and(|u| u.at.elapsed() > WAIT) { self.fail(emit, "timeout"); }
         if self.rest.is_some_and(|r| r.elapsed() < REST) { return; }
         if self.due && self.up.is_none() { if let Err(e) = self.put(con, mine, emit) { tracing::warn!("own picture: {e}"); emit("face_sent", json!({ "ok": false, "code": "" })); } }
-        if self.want.is_none() && self.missed < GIVE_UP { self.fetch(con); }
+        if self.want.is_none() && self.missed < GIVE_UP { if let Some(s) = next(&seen, &self.had) { self.fetch(con, s); } }
     }
     fn put(&mut self, con: &mut Connection, mine: &Mine, emit: &Emit) -> Result<(), Error> {
-        let Some(face) = mine else { self.due = false; return Ok(()) };
+        if *mine == Mine::default() { self.due = false; return Ok(()); }
+        let face = &mine.face;
         // We enter the list of people a moment after the connection stands.
         let Some(has) = con.get_state().ok().and_then(|s| s.clients.get(&s.own_client)).map(|c| c.avatar_hash.clone()) else { return Ok(()) };
         let has = self.told.clone().unwrap_or(has); self.due = false;
         let hash = if face.is_empty() { String::new() } else { md5(face) };
-        if has == hash { return Ok(()); }
+        if has == hash || (face.is_empty() && !mine.gone.contains(&has)) { return Ok(()); }
         if face.is_empty() {
             c2s::OutDeleteFileMessage::new(&mut std::iter::once(c2s::OutDeleteFilePart { channel_id: ChannelId(0), channel_password: "".into(), name: "/avatar".into() })).send(con)?;
             tell(con, "")?; self.told = Some(hash); emit("face_sent", json!({ "ok": true })); return Ok(());
@@ -88,11 +109,8 @@ impl Faces {
         self.up = Some(Sending { id, msg, face: face.clone(), hash, at: Instant::now(), open: false });
         Ok(())
     }
-    fn fetch(&mut self, con: &mut Connection) {
-        let Ok(s) = con.get_state() else { return }; let here = s.clients.get(&s.own_client).map(|c| c.channel);
-        // Those in the same channel first.
-        let next = s.clients.values().filter(|c| !c.avatar_hash.is_empty()).filter_map(|c| { let u = c.uid.as_ref()?; let id = u.to_string(); (self.had.get(&id) != Some(&c.avatar_hash)).then(|| (Some(c.channel) != here, c.id.0, id, u.as_avatar(), c.avatar_hash.clone())) }).min();
-        let Some((_, _, uid, file, hash)) = next else { return };
+    fn fetch(&mut self, con: &mut Connection, (_, from, uid, hash): Seen) {
+        let Some(file) = con.get_state().ok().and_then(|s| Some(s.clients.get(&ClientId(from))?.uid.as_ref()?.as_avatar())) else { return };
         self.had.insert(uid.clone(), hash.clone()); let id = self.number();
         // Asked with an answer, unlike the library does it: a picture that is gone says so at once.
         let r = c2s::OutInitDownloadMessage::new(&mut std::iter::once(c2s::OutInitDownloadPart { client_filetransfer_id: id, name: format!("/avatar_{file}").into(), channel_id: ChannelId(0), channel_password: "".into(), seek_position: 0, protocol: 1 })).send_with_result(con);
@@ -122,7 +140,9 @@ impl Faces {
         });
     }
     pub fn failed(&mut self, id: FiletransferHandle, e: &Error, emit: &Emit) {
-        if self.want.as_ref().is_some_and(|w| w.id == id.0) { self.want = None; if matches!(e, Error::FiletransferIo(_)) { self.missed += 1; } }
+        // The server also reports in this way that a file has arrived; what follows then comes from the task.
+        if matches!(e, Error::CommandError(c) if matches!(c.error, TsError::Ok | TsError::FileTransferComplete)) { return; }
+        if self.want.as_ref().is_some_and(|w| w.id == id.0) { if matches!(e, Error::FiletransferIo(_)) { self.miss(); } else { self.want = None; } }
         if self.up.as_ref().is_some_and(|u| u.id == id.0) { tracing::warn!("own picture: {e}"); let code = match e { Error::CommandError(e) => format!("{:?}", e.error), _ => "io".into() }; self.fail(emit, &code); }
     }
     /// The answer to a command. True when it was ours, so nobody else has to speak about it.
@@ -135,7 +155,7 @@ impl Faces {
     fn fail(&mut self, emit: &Emit, code: &str) { self.up = None; emit("face_sent", json!({ "ok": false, "code": code })); }
     pub fn done(&mut self, d: Done, con: &mut Connection, emit: &Emit) {
         match d {
-            Done::Got(id, ok) => if self.want.as_ref().is_some_and(|w| w.id == id) { self.want = None; if ok { self.missed = 0; } else { self.missed += 1; } },
+            Done::Got(id, ok) => if self.want.as_ref().is_some_and(|w| w.id == id) { if ok { self.want = None; self.missed = 0; } else { self.miss(); } },
             Done::Sent(id, ok) => if let Some(u) = self.up.take_if(|u| u.id == id) { if ok && tell(con, &u.hash).is_ok() { self.told = Some(u.hash); emit("face_sent", json!({ "ok": true })); } else { self.fail(emit, "io"); } }
         }
     }
@@ -149,6 +169,19 @@ fn tell(con: &mut Connection, hash: &str) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn everybody_is_asked_for_once() {
+        let s = |far, id, uid: &str, sum: &str| (far, id, uid.to_string(), sum.to_string());
+        let mut had = HashMap::new(); let mut order = vec![];
+        // d is here twice with two sums, e has no picture
+        let mut seen = vec![s(true, 1, "a", "A"), s(false, 5, "b", "B"), s(true, 3, "d", "D"), s(false, 4, "d", "X"), s(false, 2, "e", "")];
+        while let Some(n) = next(&seen, &had) { assert!(order.len() < 9); had.insert(n.2.clone(), n.3); order.push(n.2); }
+        assert_eq!(order, ["b", "a", "d"]);
+        seen[0].3 = "A2".into(); assert_eq!(next(&seen, &had).unwrap().3, "A2");
+        // taken away and set again; one of two without a picture changes nothing; who left stays known
+        seen[0].3.clear(); seen[3].3.clear(); seen.remove(1); forget(&seen, &mut had); assert!(!had.contains_key("a") && had.contains_key("b") && had.contains_key("d"));
+        seen[0].3 = "A".into(); assert_eq!(next(&seen, &had).unwrap().2, "a");
+    }
     #[test]
     fn only_real_pictures_of_a_sane_size() {
         let png = |w: u32, h: u32| [&b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"[..], &w.to_be_bytes(), &h.to_be_bytes(), &[8, 6, 0, 0, 0]].concat();

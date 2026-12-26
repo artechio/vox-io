@@ -102,11 +102,11 @@ impl Engine {
         self.cmd(NetCmd::Mutes);
     }
 
-    /// The picture others see beside your name: a data URL, empty for none, nothing to leave what the server has.
-    pub fn set_face(&self, url: Option<&str>) -> Result<(), String> {
-        let f = url.map(face::read).transpose()?;
-        { let mut o = self.sh.face.lock().unwrap(); if *o == f { return Ok(()); } *o = f; }
-        self.cmd(NetCmd::Face); Ok(())
+    /// The picture others see beside your name: a data URL, or empty. `gone` are the sums of those taken away. Gives back the sum of this one.
+    pub fn set_face(&self, url: &str, gone: Vec<String>) -> Result<String, String> {
+        let f = face::Mine { face: face::read(url)?, gone }; let sum = if f.face.is_empty() { String::new() } else { face::md5(&f.face) };
+        { let mut o = self.sh.face.lock().unwrap(); if *o == f { return Ok(sum); } *o = f; }
+        self.cmd(NetCmd::Face); Ok(sum)
     }
     /// The game others see beside your name.
     pub fn set_game(&self, g: Option<game::Game>) {

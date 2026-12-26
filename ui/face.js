@@ -3,7 +3,9 @@
 const FACE = { mine: 256, shown: 208 }; let facing = false;
 const faces = new Map(); // uid → { hash, url }
 /** The picture of somebody, or nothing. Your own is shown at once, before a server has it. */
-const faceOf = c => { if (c.uid && c.uid === mine()?.uid && prefs.face != null) return prefs.face; const f = faces.get(c.uid); return f && (c.face === undefined || c.face === f.hash) ? f.url : ''; };
+const faceOf = c => { if (c.uid && c.uid === mine()?.uid && (prefs.face || faceGone(c.face))) return prefs.face; const f = faces.get(c.uid); return f && (c.face === undefined || c.face === f.hash) ? f.url : ''; };
+/** Taken away here; the server may need a moment, or was not visited since. */
+const faceGone = sum => !!sum && prefs.faceGone.includes(sum);
 const faceMark = c => { const f = faceOf(c); return f && f.length + f.slice(-24); };
 
 const load = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => i.width && i.height ? ok(i) : no(); i.onerror = no; i.src = src; });
@@ -12,10 +14,12 @@ function square(i, n, back) {
   const c = el('canvas', { width: n, height: n }), x = c.getContext('2d'), s = Math.min(i.width, i.height); if (back) { x.fillStyle = back; x.fillRect(0, 0, n, n); }
   x.imageSmoothingQuality = 'high'; x.drawImage(i, (i.width - s) / 2, (i.height - s) / 2, s, s, 0, 0, n, n); return c;
 }
-function faceDraw() { if (!state) return; drawRooms(); drawTiles(false); drawn = null; drawChat(); overlay(); drawMini(); }
+function faceDraw() { if (!state) return; drawRooms(); drawTiles(false); faceChat(); overlay(); drawMini(); }
+/** Only the pictures in the chat: the rest of it, the place and what is selected stay. */
+function faceChat() { for (const e of $('#log').querySelectorAll('.msg')) { const a = e.querySelector(':scope>.av'), who = { name: e.m.name, uid: e.m.uid }; if (a && (a.querySelector('img')?.src || '') !== faceOf(who)) a.replaceWith(av(who)); } }
 async function onFace({ uid, hash, data }) {
   const i = await load(data).catch(() => null); if (!i) return;
-  const now = [...peers.values()].find(c => c.uid === uid); if (now && now.face !== hash) return; // another one was picked meanwhile
+  const now = [...peers.values()].find(c => c.uid === uid); if (now && now.face !== hash && faces.get(uid)?.hash === now.face) return; // late; one that is early waits for the state that names it
   faces.set(uid, { hash, url: square(i, Math.min(FACE.shown, i.width, i.height)).toDataURL('image/webp', .86) }); faceDraw();
 }
 /** The answer of the server to our own picture. Without a click before it, only a line in the log. */
@@ -24,8 +28,10 @@ function onFaceSent({ ok, code }) {
   const why = code === 'io' || code === 'timeout' ? tr('عکست به سرور نرسید') : tr('این سرور عکست رو قبول نکرد'); said ? toast(why) : note('server', why, 'off');
 }
 async function setFace(url) {
-  try { await call('set_face', { data: url }); } catch { toast(tr('این عکس باز نشد')); return; }
-  prefs.face = url; save(); facing = !!state; faceDraw(); faceSync();
+  // Every server that still has one of the old pictures loses it on the next visit, but not one set with another client.
+  const gone = [...new Set([...prefs.faceGone, prefs.faceSum, !url && mine()?.face])].filter(Boolean).slice(-30); let sum;
+  try { sum = await call('set_face', { data: url, gone }); } catch { toast(tr('این عکس باز نشد')); return; }
+  prefs.face = url; prefs.faceSum = sum || ''; prefs.faceGone = gone.filter(s => s !== sum); save(); facing = !!state; faceDraw(); faceSync();
 }
 function pickFace() {
   const f = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif,image/bmp' });
@@ -40,7 +46,7 @@ function pickFace() {
 let faceSync = () => {};
 function faceGroup(btn) {
   const box = el('fieldset.facebox'); faceSync = () => {
-    const url = prefs.face ?? (mine() ? faceOf(mine()) : ''), me = { name: mine()?.name || prefs.nickname || '', uid: mine()?.uid };
+    const url = prefs.face || (mine() ? faceOf(mine()) : ''), me = { name: mine()?.name || prefs.nickname || '', uid: mine()?.uid };
     box.replaceChildren(el('h3', {}, tr('عکست')), el('.facerow', {}, avatar(me, url), el('.acts', {}, btn(url ? tr('عوضش کن') : tr('عکس بذار'), pickFace, '.key'), url ? btn(tr('بردار'), () => setFace('')) : '')), el('p.hint', {}, tr('هر کی توی سرور باشه می‌بیندش، حتی با برنامه‌ی رسمی.')));
   }; faceSync(); return box;
 }

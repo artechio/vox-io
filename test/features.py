@@ -204,7 +204,7 @@ async def face(b):
         await ctx(g, me)
         async with g.expect_file_chooser() as f: await g.locator('#pop .text', has_text='picture').first.click()
         await (await f.value).set_files({'name': name, 'mimeType': 'image/png', 'buffer': data})
-    await choose(b'no picture'); assert await until(g, "()=>$('#toasts').textContent.includes('could not be opened')") and await g.evaluate("()=>prefs.face==null")
+    await choose(b'no picture'); assert await until(g, "()=>$('#toasts').textContent.includes('could not be opened')") and await g.evaluate("()=>!prefs.face")
     await choose(big); assert await until(g, "()=>last('set_face')?.data?.startsWith('data:image/jpeg')") and await until(g, "()=>!!document.querySelector('#tiles .tile[data-id=\"1\"] .pic img')")
     assert await g.evaluate("async()=>{const i=await load(prefs.face);return [i.width,i.height,prefs.face.length<100000].join()}") == '256,256,true'
     await g.evaluate("()=>fire('face_sent',{ok:true})"); assert await until(g, "()=>$('#toasts').textContent.includes('see your picture')")
@@ -214,9 +214,17 @@ async def face(b):
     await g.evaluate("()=>{const s=structuredClone(state);s.clients.find(c=>c.id===2).face='h';fire('state',s);fire('face',{uid:s.clients.find(c=>c.id===2).uid,hash:'old',data:paint(300,200)})}"); await g.wait_for_timeout(150); assert await g.locator('.tile[data-id="2"] .pic').count() == 0
     await g.evaluate("()=>{fire('face',{uid:peers.get(2).uid,hash:'h',data:'data:image/png;base64,AAAA'});fire('face',{uid:peers.get(2).uid,hash:'h',data:paint(300,200)});fire('chat',{kind:'channel',from:2,name:'A',text:'hi'})}"); assert await until(g, "()=>!!document.querySelector('.tile[data-id=\"2\"] .pic')")
     assert await g.locator('.who[data-id="2"] .pic').count() == 1 and await g.locator('#log .msg .pic').count() == 1 and await g.evaluate("()=>overView({...prefs.over,who:'all'}).people.some(p=>p.face?.startsWith('data:'))")
-    await g.evaluate("()=>{const s=structuredClone(state);s.clients.find(c=>c.id===2).face=null;fire('state',s)}"); assert await g.locator('.tile[data-id="2"] .pic').count() == 0 and await g.locator('.who[data-id="2"] .pic').count() == 0
+    await g.evaluate("()=>{const s=structuredClone(state);s.clients.find(c=>c.id===2).face=null;fire('state',s)}"); assert await g.locator('.tile[data-id="2"] .pic').count() == 0 and await g.locator('.who[data-id="2"] .pic').count() == 0 and await g.locator('#log .msg .pic').count() == 0
+    # a picture that is quicker than the state which names it; the chat keeps its place and what is selected
+    await g.evaluate("()=>{for(let i=0;i<60;i++)fire('chat',{kind:'channel',from:i%2?2:3,name:i%2?'A':'B',text:'line '+i});$('#log').scrollTop=100;getSelection().selectAllChildren($('#log').children[5]);fire('face',{uid:peers.get(2).uid,hash:'n',data:paint(300,200)})}"); await until(g, "()=>faces.size===1")
+    await g.evaluate("()=>{const s=structuredClone(state);s.clients.find(c=>c.id===2).face='n';fire('state',s);faceDraw()}"); assert await g.evaluate("()=>$('#log').scrollTop===100&&String(getSelection()).includes('line')&&!!document.querySelector('.tile[data-id=\"2\"] .pic')&&$('#log').querySelectorAll('.pic').length>20")
+    # after a reconnect another person has the number: old lines stay with who wrote them
+    await g.evaluate("()=>{const s=structuredClone(state),a=s.clients.find(c=>c.id===2),b=s.clients.find(c=>c.id===3);a.id=3;b.id=2;fire('state',s);drawn=null;drawChat()}"); assert await g.evaluate("()=>[...$('#log').querySelectorAll('.msg')].every(e=>!e.querySelector('.av')||!!e.querySelector('.pic')===(e.m.name==='A'))")
     # taken away in the settings: the letter is back and the server is told
-    await g.evaluate("()=>openSettings()"); await g.locator('#cfg [data-tab=safe]').first.click(); await g.locator('.facebox button', has_text='Remove').click(); assert await until(g, "()=>last('set_face').data===''&&!document.querySelector('.facebox .pic')") and await g.locator(me + ' .pic').count() == 0; return g
+    await g.evaluate("()=>openSettings()"); await g.locator('#cfg [data-tab=safe]').first.click(); await g.locator('.facebox button', has_text='Remove').click(); assert await until(g, "()=>last('set_face').data===''&&last('set_face').gone.some(s=>s.startsWith('sum'))&&!document.querySelector('.facebox .pic')") and await g.locator(me + ' .pic').count() == 0
+    # the sum the server still names is not shown; one set with another client later is
+    await g.evaluate("()=>{const s=structuredClone(state),m=s.clients.find(c=>c.id===1);m.face=prefs.faceGone[0];faces.set(m.uid,{hash:m.face,url:paint(9,9)});fire('state',s)}"); assert await g.locator(me + ' .pic').count() == 0
+    await g.evaluate("()=>{const s=structuredClone(state),m=s.clients.find(c=>c.id===1);m.face='other';faces.set(m.uid,{hash:'other',url:paint(9,9)});fire('state',s)}"); assert await g.locator(me + ' .pic').count() == 1; return g
 async def default(b):
     # a new install and settings from before 0.9 open in Artech; a theme somebody picked stays
     async def theme(prefs):
