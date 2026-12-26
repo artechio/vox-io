@@ -26,8 +26,7 @@ fn read(s: &str) -> Result<Support> {
 }
 
 pub fn get() -> Result<Support> {
-    let a = ureq::AgentBuilder::new().try_proxy_from_env(true).https_only(true).timeout_connect(Duration::from_secs(10)).timeout_read(Duration::from_secs(20)).build();
-    let mut s = String::new(); a.get(FILE).set("User-Agent", "vox-io").set("Accept", "application/vnd.github.raw+json").call()?.into_reader().take(64 << 10).read_to_string(&mut s)?; read(&s)
+    let mut s = String::new(); crate::web::get(FILE, "vox-io", "application/vnd.github.raw+json", Some(Duration::from_secs(30)))?.into_reader().take(64 << 10).read_to_string(&mut s)?; read(&s)
 }
 
 #[cfg(test)]

@@ -26,4 +26,4 @@ time = "0.3"
 [target.'cfg(windows)'.dependencies]
 wasapi = "0.28"
 cpal = { version = "0.18", features = ["realtime"] } # or a game starves the microphone thread
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry", "Win32_System_Threading"] }

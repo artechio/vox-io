@@ -114,7 +114,7 @@ fn fx_stop(a: State<App>) { a.eng.fx_stop() }
 fn fx_playing(a: State<App>) -> Vec<String> { a.eng.fx_playing() }
 /// Sounds from the web: a page of them, one to listen to, one to keep, one that is not wanted any more.
 #[tauri::command(async)]
-fn sound_find(q: String, page: u32) -> Result<Vec<find::Found>, String> { find::search(&q, page.max(1)).map_err(|e| { tracing::warn!("sound search: {e}"); e.to_string() }) }
+fn sound_find(q: String, page: u32) -> Result<Vec<find::Found>, String> { find::search(&q, page.max(1)).map_err(|e| { tracing::warn!("sound search: {e}"); find::why(&e).into() }) }
 #[tauri::command(async)]
 fn sound_try(a: State<App>, url: String) -> Result<bool, String> { let no = a.eng.try_no(); let p = find::fetch(&url, &a.dir.join("sounds")).map_err(|e| { tracing::warn!("sound: {e}"); e.to_string() })?; a.eng.try_clip(no, &url, &p) }
 #[tauri::command(async)]

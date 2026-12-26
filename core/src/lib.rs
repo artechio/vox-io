@@ -17,6 +17,7 @@ pub mod report;
 pub mod sounds;
 pub mod support;
 pub mod update;
+pub mod web;
 pub mod voicecmd;
 pub mod voiceid;
 

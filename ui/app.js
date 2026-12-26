@@ -485,15 +485,15 @@ function drawFound() {
     el('button.take', { disabled: own, onclick: e => take(f, e.currentTarget) }, own ? tr('داریش') : tr('اضافه کن'))); };
   const list = found.list.map((f, i) => { const e = one(f); e.dataset.id = '~t' + f.url; return e; });
   $('#pads').replaceChildren(...list,
-    found.busy ? el('p.empty', { role: 'status' }, tr('داره می‌گرده…')) : found.bad ? el('p.empty', { role: 'status' }, tr('سایت جواب نداد'), el('button.text', { onclick: () => look(found.q, found.page + 1) }, tr('دوباره'))) : !list.length ? el('p.empty', { role: 'status' }, tr('چیزی پیدا نشد')) : found.more ? el('button.text.more', { onclick: () => look(found.q, found.page + 1) }, tr('بیشتر')) : '',
+    found.busy ? el('p.empty', { role: 'status' }, tr('داره می‌گرده…')) : found.bad ? el('p.empty', { role: 'status' }, tr({ refused: 'سایت این اتصال رو قبول نکرد', unreachable: 'به سایت وصل نشد' }[found.bad] || 'سایت جواب نداد'), el('button.text', { onclick: () => look(found.q, found.page + 1) }, tr('دوباره'))) : !list.length ? el('p.empty', { role: 'status' }, tr('چیزی پیدا نشد')) : found.more ? el('button.text.more', { onclick: () => look(found.q, found.page + 1) }, tr('بیشتر')) : '',
     el('button.text.more', { onclick: () => call('open_link', { url: 'https://www.myinstants.com/' }) }, tr('از سایت {0}', 'myinstants.com')));
   $('#pads').scrollTop = top; if (was) [...$('#pads').querySelectorAll('.hit')].find(e => e.dataset.id === was)?.querySelector(at === 'take' ? 'button.take:enabled,button.try' : 'button.try')?.focus();
 }
 /** Asks the site. An answer that comes after the next question is thrown away. */
 async function look(q, page = 1) {
   const no = ++findNo, f = document.activeElement, keys = kind === FIND && $('#pads').contains(f) && !f.closest('.hit'), n = page > 1 ? found.list.length : 0; found = { q, page, list: page > 1 ? found.list : [], more: false, busy: true, bad: false }; if (kind === FIND) drawPads();
-  const l = await call('sound_find', { q, page }).catch(() => null); if (no !== findNo) return;
-  const fresh = (l || []).filter(f => !found.list.some(o => o.url === f.url)); found = { ...found, page: l ? page : page - 1, list: [...found.list, ...fresh], more: fresh.length > 0, busy: false, bad: !l }; if (kind !== FIND) return; drawPads();
+  let bad = false; const l = await call('sound_find', { q, page }).catch(e => { bad = String(e) || 'broken'; return null; }); if (no !== findNo) return;
+  const fresh = (l || []).filter(f => !found.list.some(o => o.url === f.url)); found = { ...found, page: l ? page : page - 1, list: [...found.list, ...fresh], more: fresh.length > 0, busy: false, bad }; if (kind !== FIND) return; drawPads();
   if (keys && document.activeElement === document.body) ($('#pads').querySelectorAll('.hit .try')[n] || $('#pads .text'))?.focus({ preventScroll: true });
 }
 async function take(f, b) {

@@ -1,0 +1,60 @@
+//! Everything the app reads from the web. Browsers follow the proxy in the settings of Windows, which many tools against blocked sites set,
+//! so the app does as well: first that way, then the plain one.
+use std::time::Duration;
+
+/// `whole`: the most the entire answer may take. Without it only silence counts, for large files.
+pub fn get(url: &str, agent: &str, accept: &str, whole: Option<Duration>) -> Result<ureq::Response, ureq::Error> { through(system().and_then(|s| pick(&s)).as_deref(), url, agent, accept, whole) }
+
+fn through(proxy: Option<&str>, url: &str, agent: &str, accept: &str, whole: Option<Duration>) -> Result<ureq::Response, ureq::Error> {
+    let ask = |b: ureq::AgentBuilder| {
+        let b = b.https_only(true).redirects(5).timeout_connect(Duration::from_secs(8)).timeout_read(Duration::from_secs(20));
+        match whole { Some(t) => b.timeout(t), None => b }.build().get(url).set("User-Agent", agent).set("Accept", accept).call()
+    };
+    if let Some(p) = proxy.and_then(|p| ureq::Proxy::new(p).ok()) {
+        match ask(ureq::AgentBuilder::new().proxy(p)) {
+            Err(ureq::Error::Status(404, r)) => return Err(ureq::Error::Status(404, r)),
+            Err(e) => tracing::warn!("web: not through the proxy of the system: {}", e.kind()),
+            ok => return ok,
+        }
+    }
+    ask(ureq::AgentBuilder::new().try_proxy_from_env(true))
+}
+
+/// What Windows keeps: `127.0.0.1:10809`, or one for each kind, `http=a:1;https=b:2;socks=c:3`.
+fn pick(s: &str) -> Option<String> {
+    let l: Vec<&str> = s.split([';', ' ']).map(str::trim).filter(|p| !p.is_empty()).collect();
+    let of = |k: &str| l.iter().find_map(|p| p.split_once('=').filter(|(n, _)| n.eq_ignore_ascii_case(k)).map(|(_, v)| v));
+    let p = of("https").or_else(|| l.iter().find(|p| !p.contains('=')).copied()).or_else(|| of("http"))?;
+    let p = p.split_once("://").map_or(p, |(_, r)| r).trim_end_matches('/'); (!p.is_empty()).then(|| format!("http://{p}"))
+}
+
+#[cfg(windows)]
+fn system() -> Option<String> {
+    use windows_sys::{core::w, Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ}};
+    let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings");
+    let (mut on, mut n) = (0u32, 4u32);
+    if unsafe { RegGetValueW(HKEY_CURRENT_USER, key, w!("ProxyEnable"), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&raw mut on).cast(), &mut n) } != 0 || on == 0 { return None; }
+    let mut b = [0u16; 1024]; let mut n = std::mem::size_of_val(&b) as u32;
+    if unsafe { RegGetValueW(HKEY_CURRENT_USER, key, w!("ProxyServer"), RRF_RT_REG_SZ, std::ptr::null_mut(), b.as_mut_ptr().cast(), &mut n) } != 0 { return None; }
+    Some(String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(b.len())]))
+}
+#[cfg(not(windows))]
+fn system() -> Option<String> { None }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{io::{Read, Write}, net::TcpListener};
+    #[test]
+    fn the_proxy_of_windows_is_understood() {
+        for (s, p) in [("127.0.0.1:10809", Some("http://127.0.0.1:10809")), ("http=a:1;https=b:2;socks=c:3", Some("http://b:2")), ("http=a:1;socks=c:3", Some("http://a:1")), ("http://a:1/", Some("http://a:1")), ("HTTPS=https://b:2", Some("http://b:2")), ("socks=c:3", None), ("", None)] { assert_eq!(pick(s).as_deref(), p, "{s}"); }
+    }
+    #[test]
+    fn first_the_proxy_then_the_plain_way() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap(); let at = format!("http://{}", l.local_addr().unwrap());
+        let t = std::thread::spawn(move || { let (mut c, _) = l.accept().unwrap(); let mut b = [0; 512]; let n = c.read(&mut b).unwrap(); c.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n").unwrap(); String::from_utf8_lossy(&b[..n]).into_owned() });
+        // Port 1 of this computer: nobody there, so the plain way fails quickly, too.
+        assert!(matches!(through(Some(&at), "https://127.0.0.1:1/x", "t", "*/*", None), Err(ureq::Error::Transport(_))));
+        assert!(t.join().unwrap().starts_with("CONNECT 127.0.0.1:1 "));
+    }
+}

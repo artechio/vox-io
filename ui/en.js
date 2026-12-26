@@ -412,7 +412,7 @@ const EN = {
  "گرومب": "Thud", "خط صفحه": "Record scratch", "دان دان دان": "Dun dun dun", "سوت کشویی": "Slide whistle", "بوق دلقک": "Clown horn", "فرار": "Run away",
  "دلهره": "Suspense", "ویولن غمگین": "Sad violin", "رؤیا": "Dream", "فرشته‌ها": "Angels", "آسانسور": "Elevator", "دوئل": "Duel",
  "شانسی": "Random", "پیدا کن": "Find more", "فقط خودت می‌شنوی": "Only you hear it", "«{0}» پخش نشد": "“{0}” could not be played", "«{0}» دانلود نشد": "“{0}” could not be downloaded",
- "داریش": "Added", "داره می‌گرده…": "Looking…", "سایت جواب نداد": "The site did not answer", "دوباره": "Try again", "چیزی پیدا نشد": "Nothing found", "بیشتر": "More", "از سایت {0}": "From {0}", "رفت توی «{0}»": "Added to “{0}”",
+ "داریش": "Added", "داره می‌گرده…": "Looking…", "سایت این اتصال رو قبول نکرد": "The site refused this connection", "به سایت وصل نشد": "Could not reach the site", "سایت جواب نداد": "The site did not answer", "دوباره": "Try again", "چیزی پیدا نشد": "Nothing found", "بیشتر": "More", "از سایت {0}": "From {0}", "رفت توی «{0}»": "Added to “{0}”",
  "یه اسم یا لینک بنویس": "A name or a link",
  "چک کردن آپدیت": "Check for updates", "تازه‌ترین نسخه رو داری": "You have the latest version", "نشد؛ اینترنتت وصله؟": "That did not work. Are you online?",
  "روشن": "On",

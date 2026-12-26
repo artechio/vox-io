@@ -1,6 +1,6 @@
 //! Sounds from myinstants.com. Nothing of it comes with the app: the user searches, listens and takes what they like.
 //! The site has no interface for programs, so its pages are read; if they change, the search finds nothing and the site can still be opened.
-use crate::{decode, even};
+use crate::{decode, even, web};
 use anyhow::{bail, ensure, Result};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -16,8 +16,7 @@ const SECS: usize = 30;
 pub struct Found { pub name: String, pub url: String }
 
 fn get(url: &str, max: u64) -> Result<Vec<u8>> {
-    let a = ureq::AgentBuilder::new().try_proxy_from_env(true).https_only(true).redirects(3).timeout_connect(Duration::from_secs(8)).timeout(Duration::from_secs(25)).build();
-    let mut b = vec![]; a.get(url).set("User-Agent", "Mozilla/5.0 (compatible; vox-io)").call()?.into_reader().take(max + 1).read_to_end(&mut b)?;
+    let mut b = vec![]; web::get(url, "Mozilla/5.0 (compatible; vox-io)", "*/*", Some(Duration::from_secs(25)))?.into_reader().take(max + 1).read_to_end(&mut b)?;
     ensure!(b.len() as u64 <= max, "too large"); Ok(b)
 }
 /// Letters, digits and a few signs; everything else as %XX.
@@ -65,6 +64,9 @@ pub fn search(q: &str, page: u32) -> Result<Vec<Found>> {
     if matches!(r.as_ref().map_err(|e| e.downcast_ref::<ureq::Error>()), Err(Some(ureq::Error::Status(404, _)))) { return Ok(vec![]); }
     let one = address(q, 1) == address(q, 2); let mut l = read(&String::from_utf8_lossy(&r?)); if one { l.truncate(if page > 1 { 0 } else { 1 }); } Ok(l)
 }
+
+/// For the user: did the site say no, or did nobody answer?
+pub fn why(e: &anyhow::Error) -> &'static str { match e.downcast_ref::<ureq::Error>() { Some(ureq::Error::Status(..)) => "refused", Some(_) => "unreachable", None => "broken" } }
 
 /// Where a sound lies once it was fetched. The name says nothing, so a page cannot choose it.
 fn place(url: &str, dir: &Path) -> PathBuf { dir.join(Sha256::digest(url.as_bytes()).iter().take(12).map(|b| format!("{b:02x}")).collect::<String>() + ".mp3") }

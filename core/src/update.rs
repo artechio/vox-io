@@ -2,7 +2,7 @@
 use anyhow::{anyhow, ensure, Result};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{io::{Read, Write}, path::Path, time::Duration};
+use std::{io::{Read, Write}, path::Path};
 
 const API: &str = "https://api.github.com/repos/artechio/vox-io/releases?per_page=10";
 const FILES: &str = "https://github.com/artechio/vox-io/releases/download/";
@@ -32,8 +32,7 @@ fn newest(list: &Value, now: &str) -> Option<Update> {
 }
 
 fn get(url: &str) -> Result<ureq::Response> {
-    let a = ureq::AgentBuilder::new().try_proxy_from_env(true).https_only(true).timeout_connect(Duration::from_secs(10)).timeout_read(Duration::from_secs(20)).build();
-    Ok(a.get(url).set("User-Agent", "vox-io").call()?)
+    Ok(crate::web::get(url, "vox-io", "*/*", None)?)
 }
 
 pub fn check(now: &str) -> Result<Option<Update>> {
