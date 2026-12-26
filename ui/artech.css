@@ -148,7 +148,7 @@
   #cfg>.foot{grid-area:by;flex-direction:column;align-items:flex-start;align-self:end;gap:12px;margin:0;padding:0 20px 20px}#cfg .foot .sponsor{flex-direction:column;align-items:flex-start;justify-self:start;padding:0;font-size:11.5px;text-align:start}.about{flex-direction:column;align-items:flex-start;font-size:11.5px}.about .text{padding:2px 0;font-size:12.5px}
   .hit{border-radius:12px;overflow:hidden;background:var(--cell2)}#find{padding:0 16px 12px}#shelf button{border-radius:99px}#find input{border-radius:99px;background:var(--cell2);padding:10px 16px}
   #cfg .body{grid-area:body;gap:12px;padding:16px;border-inline-start:1px solid var(--line)}.col{gap:12px}
-  fieldset{gap:14px;border:0;border-radius:16px;background:var(--cell2);box-shadow:none}fieldset>h3{font-weight:500}fieldset>.acts{margin-inline-start:-12px}fieldset>.acts:has(.key){margin-inline-start:0}fieldset>div>.text:first-child{margin-inline-start:-12px}
+  fieldset{gap:14px;border:0;border-radius:16px;background:var(--cell2);box-shadow:none}fieldset>h3{font-weight:500}fieldset>.acts{margin-inline-start:-12px}fieldset>.acts:has(.key){margin-inline-start:0}fieldset>div>.text:first-child{margin-inline-start:-12px}.res{border-radius:12px;background:var(--cell3,#ffffff08);box-shadow:none}#check .acts{margin-inline-start:0}
   #cfg .f:has(>.seg){grid-template-columns:minmax(0,1fr);gap:8px}
   .cmd,.lang{border-radius:14px;background:var(--cell3);box-shadow:none}.cmd .key{min-height:36px;background:#24302b}.cmd.live{background:#0a3429}.cmd.live small,.cmd.has small{color:var(--hi)}
   .lang:hover{background:#1f2c27}.lang[aria-pressed=true]{background:var(--cell3);box-shadow:0 0 0 2px var(--green)}

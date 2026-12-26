@@ -179,6 +179,10 @@ pub struct Shared {
     pub mic_db: AtomicU32,
     /// As the device delivers it: highest sample since the last look, samples at the top, and times sound got lost.
     pub raw_peak: AtomicU32,
+    /// The same for the microphone check.
+    pub top: AtomicU32,
+    /// Frames of 10 ms that sounded like speech.
+    pub talk: AtomicU32,
     pub clip: AtomicU32,
     pub lost: AtomicU32,
     /// Goes up whenever a device is opened or replaced; odd with headphones.
@@ -201,7 +205,7 @@ impl Shared {
     pub fn new(cfg: AudioCfg) -> Arc<Self> {
         Arc::new(Self {
             cfg: Mutex::new(cfg), cfg_ver: AtomicU32::new(1), gen: AtomicU32::new(0), muted: false.into(), deaf: false.into(), ptt: false.into(), latch: false.into(), voice: Default::default(), voice_ver: AtomicU32::new(1), job: Default::default(), replay: AtomicU32::new(0), who: AtomicU32::new(3), emit: Default::default(),
-            monitor: false.into(), tx: false.into(), out_ok: false.into(), in_ok: false.into(), mic_db: AtomicU32::new((-100f32).to_bits()), raw_peak: AtomicU32::new(0), clip: AtomicU32::new(0), lost: AtomicU32::new(0), route: AtomicU32::new(0), echo_db: AtomicU32::new(0), echo_on: false.into(), echo_told: false.into(), full: AtomicU32::new(0),
+            monitor: false.into(), tx: false.into(), out_ok: false.into(), in_ok: false.into(), mic_db: AtomicU32::new((-100f32).to_bits()), raw_peak: AtomicU32::new(0), top: AtomicU32::new(0), talk: AtomicU32::new(0), clip: AtomicU32::new(0), lost: AtomicU32::new(0), route: AtomicU32::new(0), echo_db: AtomicU32::new(0), echo_on: false.into(), echo_told: false.into(), full: AtomicU32::new(0),
             mix: Default::default(), far: Default::default(), game: Default::default(), face: Default::default(), sink: Mutex::new(None),
         })
     }
@@ -340,7 +344,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
                 cl.far(&far);
             }
             let muted = sh.muted.load(Relaxed);
-            let (db, vad) = cl.near(&mut f);
+            let (db, vad) = cl.near(&mut f); if vad > 0.6 { sh.talk.fetch_add(1, Relaxed); }
             if cfg.studio { studio.run(&mut f, !muted && vad > 0.6); }
             sh.mic_db.store(db.to_bits(), Relaxed);
             sh.echo_on.store(cl.echo(), Relaxed); sh.echo_db.store(cl.echo_level().to_bits(), Relaxed);
@@ -520,7 +524,13 @@ pub fn devices(input: bool) -> Vec<Dev> {
     else { h.output_devices().map(|i| i.filter_map(f).collect()).unwrap_or_default() }
 }
 
-fn pick(id: &Option<String>, input: bool) -> Result<cpal::Device> {
+/// Id, name, whether it belongs to a headset, and whether it sounds like a telephone, as far as its rate tells.
+pub(crate) fn microphones() -> Vec<(String, String, bool, bool)> {
+    let f = |d: cpal::Device| { let n = d.description().ok()?; Some((d.id().ok()?.to_string(), n.name().to_string(), n.device_type() == cpal::DeviceType::Headset, d.default_input_config().is_ok_and(|c| c.sample_rate() <= 16000))) };
+    cpal::default_host().input_devices().map(|i| i.filter_map(f).collect()).unwrap_or_default()
+}
+
+pub(crate) fn pick(id: &Option<String>, input: bool) -> Result<cpal::Device> {
     let h = cpal::default_host();
     if let Some(d) = id.as_ref().and_then(|i| i.parse().ok()).and_then(|i| h.device_by_id(&i)) { return Ok(d); }
     if input { h.default_input_device() } else { h.default_output_device() }.ok_or_else(|| anyhow!("no device"))
@@ -553,7 +563,7 @@ where f32: FromSample<T> {
         let all: Vec<f32> = x.iter().map(|v| f32::from_sample_(*v)).collect();
         let mono = one.take(&all);
         let top = mono.iter().fold(0f32, |m, v| m.max(v.abs()));
-        sh.raw_peak.fetch_max(top.to_bits(), Relaxed); // positive floats sort like their bits
+        sh.top.fetch_max(top.to_bits(), Relaxed); sh.raw_peak.fetch_max(top.to_bits(), Relaxed); // positive floats sort like their bits
         if top >= 0.99 { sh.clip.fetch_add(mono.iter().filter(|v| v.abs() >= 0.99).count() as u32, Relaxed); }
         let mut o = Vec::with_capacity(mono.len() * 2);
         rs.push(&mono, &mut o);

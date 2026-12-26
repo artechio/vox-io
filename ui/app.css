@@ -314,3 +314,7 @@ fieldset>h3{font-weight:600;font-size:16px}
 @media(max-height:640px){#kinds,#shelf{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}:is(#kinds,#shelf) button{flex:none}}
 @media(max-width:1040px){#support{padding-inline:20px}#support .who-pays strong{font-size:21px}#support .go{padding-inline:16px}}
 @media(min-width:861px){#connect{position:sticky;top:0;align-self:start;height:100%;max-height:calc(100vh - 44px);min-height:min-content}} /* in sight, however long the column beside it is */
+
+/* microphone check */
+.check{display:grid;gap:6px}.check:empty{display:none}.res{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:44px;padding:8px 12px;background:var(--cell2);box-shadow:var(--rim)}.res>span{flex:1 1 170px;line-height:1.5}.res::before{content:"";flex:none;width:7px;height:7px;background:var(--faint,var(--dim))}.res.bad::before{background:#ff9d4d}.res.good::before{background:var(--green)}.res b{font-size:20px}
+#micText small button{all:unset!important;padding:1px 5px!important;margin:0 -5px!important;cursor:pointer!important;text-decoration:underline!important;text-underline-offset:3px!important}#micText small:has(button){overflow:visible!important}#micText small button:focus-visible{outline:2px solid currentColor!important;outline-offset:-2px!important}

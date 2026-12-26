@@ -1,5 +1,8 @@
 # What is new
 
+## 0.16.0
+- Microphone check that also fixes what is wrong
+
 ## 0.15.0
 - Contacts, with a name of your own choice
 - Studio voice

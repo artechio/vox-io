@@ -58,7 +58,7 @@ const padName = p => PADS.some(d => d.path === p.path && d.name === p.name) ? tr
 const VK = { ptt: 'حرف زدن', mute: 'میکروفون', deaf: 'صدای بقیه', morph: 'تغییر صدا', over: 'نمایش روی بازی' };
 
 let saveT; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => call('save_prefs', { prefs }).catch(() => toast(tr('تنظیمات ذخیره نشد'))), 250); };
-const setAudio = p => { Object.assign(prefs.audio, p); call('set_audio', { cfg: prefs.audio }); save(); };
+const setAudio = p => { if ('input' in p) dropCheck(); Object.assign(prefs.audio, p); call('set_audio', { cfg: prefs.audio }); save(); };
 const net = cmd => call('net', { cmd }), bot = cmd => call('bot', { cmd });
 
 function toast(t) { if (!t) return; const e = el('.toast', {}, t); const b = $('#toasts'); b.append(e); b.matches(':popover-open') && b.hidePopover(); b.showPopover(); /* again, so it lands above open dialogs */ setTimeout(() => e.remove(), 4200); while ($('#toasts').children.length > 2) $('#toasts').firstChild.remove(); }
@@ -585,8 +585,8 @@ function drawDock() {
   const self = mine(), need = Number(state?.channels.find(c => c.id === self?.channel)?.talkPower || 0), away = self?.away != null, barred = !!self && !self.granted && need > self.power, lost = !muted && (away || barred);
   m.className = muted || lost ? 'no' : mic.tx ? 'tx' : ''; m.style.setProperty('--m', lvl(mic.db));
   if (m.dataset.t !== String(muted)) { m.dataset.t = muted; m.lastElementChild.tagName === 'svg' && m.lastElementChild.remove(); m.append(svg(muted ? [...I.mic, I.off] : I.mic)); }
-  const [t, sub] = muted ? [tr('میکروفون بسته'), prefs.audio.commands ? tr('فرمان‌ها رو می‌شنوه') : ''] : mic.inOk === false ? [tr('میکروفون نیست'), tr('تنظیمات رو نگاه کن')] : away ? [tr('نیستی'), tr('صدات نمی‌ره')] : barred ? [tr('اجازه‌ی حرف زدن نداری'), ''] : mic.hot ? [tr('مایکت زیادی بلنده'), tr('توی ویندوز کمش کن')] : stranger ? [tr('صدای تو نیست'), tr('رد نمی‌شه')] : latched ? [tr('کلید نگه داشته شده'), ''] : ptt && !mic.tx ? [tr('با کلید'), keyName(prefs.keys.ptt) || tr('هنوز کلید نداری')] : mic.tx ? [tr('صدات می‌ره'), MORPHS[prefs.audio.morph] ? tr(MORPHS[prefs.audio.morph]) : ''] : [tr('گوش می‌ده'), prefs.audio.only_me ? tr('فقط به صدای تو') : ''];
-  const box = $('#micText'); if (box.dataset.t !== t + sub) { box.dataset.t = t + sub; box.replaceChildren(el('span.led', {}, t), sub ? el('small', { dir: 'auto' }, sub) : ''); }
+  const [t, sub] = muted ? [tr('میکروفون بسته'), prefs.audio.commands ? tr('فرمان‌ها رو می‌شنوه') : ''] : mic.inOk === false ? [tr('میکروفون نیست'), tr('تنظیمات رو نگاه کن')] : away ? [tr('نیستی'), tr('صدات نمی‌ره')] : barred ? [tr('اجازه‌ی حرف زدن نداری'), ''] : mic.hot ? [tr('مایکت زیادی بلنده'), el('button.text', { type: 'button', onclick: openCheck }, tr('چکش کن'))] : stranger ? [tr('صدای تو نیست'), tr('رد نمی‌شه')] : latched ? [tr('کلید نگه داشته شده'), ''] : ptt && !mic.tx ? [tr('با کلید'), keyName(prefs.keys.ptt) || tr('هنوز کلید نداری')] : mic.tx ? [tr('صدات می‌ره'), MORPHS[prefs.audio.morph] ? tr(MORPHS[prefs.audio.morph]) : ''] : [tr('گوش می‌ده'), prefs.audio.only_me ? tr('فقط به صدای تو') : ''];
+  const box = $('#micText'); const said = t + (sub.textContent ?? sub); if (box.dataset.t !== said) { box.dataset.t = said; box.replaceChildren(el('span.led', {}, t), sub ? el('small', { dir: 'auto' }, sub) : ''); }
   box.style.setProperty('--m', muted || lost ? 0 : lvl(mic.db)); $('#dock').dataset.s = muted || lost ? 'no' : mic.tx ? 'tx' : '';
   $('#vol').classList.toggle('off', deaf); $('#ears').className = deaf ? 'no' : ''; drawMini();
   if ($('#ears').dataset.t !== String(deaf)) { $('#ears').dataset.t = deaf; $('#ears').replaceChildren(svg(deaf ? [...I.ear, I.off] : I.ear)); $('#ears').title = deaf ? tr('صدای بقیه قطعه') : tr('صدای بقیه'); }

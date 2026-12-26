@@ -20,6 +20,7 @@ pub mod update;
 pub mod clear;
 pub mod studio;
 pub mod machine;
+pub mod mic;
 pub mod web;
 pub mod voicecmd;
 pub mod voiceid;
@@ -43,6 +44,8 @@ pub struct Engine {
     here: Arc<Mutex<Option<(u64, String)>>>,
     clips: Mutex<HashMap<String, Arc<Vec<f32>>>>,
     tries: std::sync::atomic::AtomicU32,
+    /// The microphone as it was in Windows before it was put right.
+    before: Mutex<Option<mic::Before>>,
 }
 
 fn on_thread<F: std::future::Future<Output = ()>>(name: &str, f: impl FnOnce() -> F + Send + 'static) {
@@ -81,7 +84,7 @@ impl Engine {
                 }
             });
         }
-        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Mutex::new(None), last: Default::default(), here: Default::default(), clips: Default::default(), tries: Default::default() })
+        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Mutex::new(None), last: Default::default(), here: Default::default(), clips: Default::default(), tries: Default::default(), before: Default::default() })
     }
 
     pub fn set_cfg(&self, c: AudioCfg) {
@@ -148,6 +151,9 @@ impl Engine {
         let mut m = self.sh.mix.lock().unwrap(); m.fx.retain(|f| f.id != "~v"); m.fx.push(Fx { id: "~v".into(), data: Arc::new(d), local: 0, mic: n, vol: 1.0 }); true
     }
     pub fn try_no(&self) -> u32 { self.tries.fetch_add(1, Relaxed) + 1 }
+    pub fn mic_check(&self) -> serde_json::Value { mic::check(&self.sh, 6) }
+    pub fn mic_fix(&self, id: String, state: String, peak: f32) -> bool { let Some(b) = mic::fix(id, state, peak) else { return false }; let mut o = self.before.lock().unwrap(); *o = Some(b.after(o.take())); true }
+    pub fn mic_undo(&self) -> bool { let mut o = self.before.lock().unwrap(); let ok = o.as_ref().is_some_and(mic::undo); if ok { *o = None; } ok }
     /// A clip that is not on the board yet, for your ears only; the same one again stops it.
     /// `no` is from `try_no`, taken before the clip was fetched: a slow one must not cut off what was pressed later.
     pub fn try_clip(&self, no: u32, id: &str, path: &std::path::Path) -> Result<bool, String> {

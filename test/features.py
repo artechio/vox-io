@@ -212,7 +212,7 @@ async def dock(b):
         for w in (720, 861, 960, 1120, 1400):
             await g.set_viewport_size({'width': w, 'height': 600}); await g.wait_for_timeout(600)
             bad = await g.evaluate("""()=>{const b=$('#micText'),B=b.getBoundingClientRect(),D=$('#dock').getBoundingClientRect(),out=[];
-             for(const [t,s] of [['اجازه‌ی حرف زدن نداری',''],['مایکت زیادی بلنده','توی ویندوز کمش کن'],['میکروفون بسته','فرمان‌ها رو می‌شنوه'],['کلید نگه داشته شده','']]){b.replaceChildren(el('span.led',{},tr(t)),s?el('small',{dir:'auto'},tr(s)):'');
+             for(const [t,s] of [['اجازه‌ی حرف زدن نداری',''],['مایکت زیادی بلنده','چکش کن'],['میکروفون بسته','فرمان‌ها رو می‌شنوه'],['کلید نگه داشته شده','']]){b.replaceChildren(el('span.led',{},tr(t)),s?el('small',{dir:'auto'},tr(s)):'');
               const p=getComputedStyle(b,'::before'),c=getComputedStyle(b),pad=parseFloat(c.paddingLeft),mw=artech()&&p.content!=='none'?parseFloat(p.width):0,m0=c.direction==='rtl'?B.left+pad:B.right-pad-mw;
               for(const e of b.children){if(!e.getClientRects().length)continue;const r=document.createRange();r.selectNodeContents(e);const T=r.getBoundingClientRect();if(T.left<B.left||T.right>B.right||T.top<B.top||T.bottom>B.bottom||e.scrollHeight>e.clientHeight+2&&e.matches('small')||mw>1&&T.left<m0+mw-1&&T.right>m0+1)out.push(e.textContent)}}
              for(const e of $('#dock').querySelectorAll('button,input,output')){const r=e.getBoundingClientRect();if(r.width&&(r.left<D.left||r.right>D.right||e.matches('input')&&r.width<50))out.push(e.id||e.tagName)}return out}"""); assert not bad, (theme, lang, w, bad)
@@ -303,6 +303,23 @@ async def people(b):
 async def studio(b):
     # the studio voice is off until switched on
     g = await page(b); await join(g); await g.click('#cfgBtn'); sw = g.locator('#cfg .f', has_text='Studio voice').locator('input'); assert not await sw.is_checked(); await sw.click(); assert await g.evaluate("()=>prefs.audio.studio===true&&last('set_audio').cfg.studio===true"); await g.screenshot(path='/tmp/shots/studio.png'); return g
+async def check(b):
+    # the microphone check: what is wrong, one click to put it right, and the way back
+    g = await page(b); await join(g); await g.click('#cfgBtn'); c = g.locator('#check'); go = c.locator('.acts button').first
+    async def see(mic): await g.evaluate("m=>{window.demoMic=m}", mic); await go.click(); assert await until(g, "()=>!$('#check .acts button').disabled"); return await c.locator('.check').inner_text()
+    laptop = {'id': 'lap', 'state': 'loud', 'peak': 3, 'can': True, 'inside': True, 'effects': True, 'better': {'id': 'h', 'name': 'Headset Microphone (Realtek)'}}
+    t = await see(laptop); assert all(w in t for w in ('too loud', 'Headset Microphone (Realtek) is connected', 'Studio voice is off', 'Audio enhancements')), t; await g.screenshot(path='/tmp/shots/check.png')
+    await c.get_by_text('Turn it down').click(); assert await g.evaluate("()=>{const a=calls.filter(c=>c[0]==='mic_fix').pop()[1];return a.id==='lap'&&a.state==='loud'&&a.peak===3}") and await until(g, "()=>$('#check').innerText.includes('Turned down')")
+    assert 'level is good' in await see({'state': 'ok', 'peak': -12}); await g.evaluate("()=>{$('#cfg').close();openSettings()}"); await c.get_by_text('Undo').click(); assert await c.get_by_text("Undo").is_hidden()  # the way back outlives another check and closing
+    assert await until(g, "()=>$('#check').innerText.includes('Back to what it was')") and await g.evaluate("()=>calls.some(c=>c[0]==='mic_undo')")
+    await see(laptop)
+    await c.get_by_text('Turn it on').click(); assert await until(g, "()=>prefs.audio.studio===true&&$('#studioSw').checked&&$('#check').innerText.includes('Studio voice is on')")
+    await c.get_by_text('Change', exact=True).click(); assert await until(g, "()=>prefs.audio.input==='h'")
+    assert 'itself cuts' in await see({'state': 'loud', 'peak': 0, 'can': False}); await see({'state': 'none', 'peak': -40}); await c.get_by_text('Windows settings').click(); assert await g.evaluate("()=>calls.some(c=>c[0]==='mic_windows')")
+    t = await see({'state': 'muted', 'peak': -100, 'can': True}); assert 'muted in Windows' in t and 'Studio' not in t; await g.evaluate("()=>{window.noFix=true}"); await c.get_by_text('Unmute it').click(); assert await until(g, "()=>$('#check').innerText.includes('did not work')")
+    assert (await see({'state': 'ok', 'peak': -12})).strip() == 'Your level is good'; await g.evaluate("()=>$('#cfg').close()")
+    # from the strip, when the microphone is too loud
+    n = await g.evaluate("()=>{fire('mic',{db:-5,tx:true,inOk:true,outOk:true,who:3,hot:true});return calls.filter(c=>c[0]==='mic_check').length}"); await g.locator('#micText button').click(); assert await until(g, f"()=>$('#cfg').open&&calls.filter(c=>c[0]==='mic_check').length==={n}+1"); return g
 async def bright(b):
     # a dull voice: switched for one person, kept for the next visit, never offered for a bot or yourself
     g = await page(b); await join(g); sw = g.locator('#pop label', has_text='Clear up their voice').locator('input'); await ctx(g, '.who[data-id="2"]'); assert not await sw.is_checked(); await sw.click()
@@ -331,5 +348,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, news, default) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, news, default) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
 if __name__ == "__main__": asyncio.run(main())
