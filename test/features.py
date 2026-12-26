@@ -106,6 +106,11 @@ async def hear(b):
     await g.evaluate("()=>{const s=structuredClone(state);const a=s.clients.find(c=>c.id===5);a.uid='u2Arman_x';a.name='Arman_x';fire('state',s)}"); assert await g.evaluate("()=>tab===5")
     await g.evaluate("()=>{const s=structuredClone(state);const a=s.clients.find(c=>c.id===5),b=s.clients.find(c=>c.id===2);a.id=2;b.id=5;fire('state',s)}")
     n = await g.evaluate("()=>calls.filter(c=>c[0]==='toast').length"); await g.evaluate("()=>{prefs.notify.win=false;fire('chat',{kind:'private',from:2,peer:2,name:'Arman_x',text:'x'})}"); assert n == await g.evaluate("()=>calls.filter(c=>c[0]==='toast').length"); return g
+async def default(b):
+    # a new install and settings from before 0.9 open in Artech; a theme somebody picked stays
+    async def theme(prefs):
+        g = await b.new_page(); await g.add_init_script(f'window.demoPrefs={prefs}'); await g.add_init_script(path=str(R/'test/mock.js')); await g.goto(f'file://{R}/ui/index.html'); await until(g, "()=>prefs&&prefs.led"); t = await g.evaluate("()=>document.documentElement.dataset.theme"); await g.close(); return t
+    assert [await theme(x) for x in ('{}', '{"theme":"old","lang":"en"}', '{"led":true,"theme":"panel"}', '{"led":true,"theme":"gone"}')] == ['artech', 'artech', 'panel', 'artech']; return await page(b)
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files'])
@@ -113,5 +118,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (chat, rail, rooms, admin, settings, logo, hear))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (chat, rail, rooms, admin, settings, logo, hear, default))))); await b.close()
 asyncio.run(main())

@@ -18,7 +18,7 @@ A light, modern voice client for Windows that works with TS3 servers.
 - For admins: kick, ban, move, groups, talk permission, admin keys. The server decides who may do what
 - Several identities; import yours from the official client and your rights come along
 - Notifications as sounds, spoken, or from Windows
-- Six themes: LED, Light, Artech, Amber, Blueprint, Ink
+- Six themes: Artech, LED, Light, Amber, Blueprint, Ink
 - English first, Persian as a second language
 
 It is early software. Voice works on a real server; many other parts have not been tried widely yet.
