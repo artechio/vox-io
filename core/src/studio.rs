@@ -10,10 +10,10 @@ fn even(d: f32) -> f32 {
     if d > 0.0 { -0.6 * d } else if d > -10.0 { -0.45 * d } else { (4.5 + (d + 10.0) * 0.3).max(0.0) }
 }
 impl Studio {
-    /// 10 ms, in place, without delay.
-    pub fn run(&mut self, x: &mut [f32; FRAME]) {
+    /// 10 ms, in place, without delay. Only what the user says counts, not the room or others in it while they listen.
+    pub fn run(&mut self, x: &mut [f32; FRAME], speech: bool) {
         if x.iter().all(|v| v.abs() < 1e-9) { (self.ess.z, self.now, self.hiss) = ([0.0; 2], 0.0, 0.0); }
-        self.tone.mono(x); let usual = self.tone.usual; if usual <= 0.0 { return; }
+        self.tone.mono(x, speech); let usual = self.tone.usual; if usual <= 0.0 { return; }
         // The S is about as strong as this in a voice that is easy to listen to.
         let most = usual * 0.05;
         for (i, v) in x.iter_mut().enumerate() {
@@ -39,7 +39,7 @@ mod tests {
         for k in 0..2400 {
             let w = k / 30; let g = if w % 2 == 1 { 0.0005 } else if w / 8 % 2 == 0 { 0.8 } else { 0.2 };
             let mut f = [0f32; FRAME]; for v in &mut f { r = r.wrapping_mul(1664525).wrapping_add(1013904223); low += ((r >> 8) as f32 / 8388608.0 - 1.0 - low) * 0.08; *v = low * g; }
-            a.extend(f); st.run(&mut f); b.extend(f);
+            a.extend(f); st.run(&mut f, w % 2 == 0); b.extend(f);
         }
         let part = |x: &[f32], w: usize| level(&x[(w * 30 + 10) * FRAME..(w * 30 + 28) * FRAME]);
         let (loud, quiet, none) = (64, 74, 65); let was = part(&a, loud) - part(&a, quiet); let is = part(&b, loud) - part(&b, quiet);
@@ -47,5 +47,11 @@ mod tests {
         assert!(part(&b, none) < part(&a, none) + 9.0, "{} {}", part(&a, none), part(&b, none)); assert!(b.iter().all(|v| v.abs() < 1.5));
     }
     #[test]
-    fn nothing_in_nothing_out() { let mut s = Studio::default(); let mut f = [0f32; FRAME]; for _ in 0..500 { s.run(&mut f); } assert!(f.iter().all(|v| *v == 0.0)); }
+    fn listening_for_a_while_changes_nothing() {
+        let mut r = 9u32; let mut st = Studio::default(); let mut low = 0.0f32;
+        let mut say = |st: &mut Studio, n: usize, g: f32, speech: bool| { let (mut a, mut b) = (vec![], vec![]); for _ in 0..n { let mut f = [0f32; FRAME]; for v in &mut f { r = r.wrapping_mul(1664525).wrapping_add(1013904223); low += ((r >> 8) as f32 / 8388608.0 - 1.0 - low) * 0.08; *v = low * g; } a.extend(f); st.run(&mut f, speech); b.extend(f); } level(&b) - level(&a) };
+        say(&mut st, 1000, 0.5, true); let was = say(&mut st, 100, 0.5, true); say(&mut st, 3000, 0.03, false); let is = say(&mut st, 100, 0.5, true); assert!((was - is).abs() < 1.0, "{was} {is}");
+    }
+    #[test]
+    fn nothing_in_nothing_out() { let mut s = Studio::default(); let mut f = [0f32; FRAME]; for _ in 0..500 { s.run(&mut f, true); } assert!(f.iter().all(|v| *v == 0.0)); }
 }

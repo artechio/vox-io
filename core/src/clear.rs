@@ -52,6 +52,8 @@ pub struct Clear {
     pub(crate) usual: f32,
     aim: [f32; N],
     most: f32,
+    /// How fast the loudest speech is forgotten.
+    fall: f32,
     /// What is changed in each place, and the filters for it.
     gain: [f32; N],
     bells: [Two; N],
@@ -60,30 +62,30 @@ pub struct Clear {
 }
 impl Default for Clear {
     fn default() -> Self {
-        Self { ears: AT.map(|f| [Two::band(f, 1.8); 3]), heard: [0.0; N], quiet: [1e-3; N], count: 0.0, top: 0.0, usual: 0.0, aim: SPEECH, most: UP, gain: [0.0; N], bells: AT.map(|f| Two::bell(f, WIDE, 0.0)), level: (1.0, 1.0), n: 0 }
+        Self { ears: AT.map(|f| [Two::band(f, 1.8); 3]), heard: [0.0; N], quiet: [1e-3; N], count: 0.0, top: 0.0, usual: 0.0, aim: SPEECH, most: UP, fall: 0.998, gain: [0.0; N], bells: AT.map(|f| Two::bell(f, WIDE, 0.0)), level: (1.0, 1.0), n: 0 }
     }
 }
 impl Clear {
     /// For the user's own voice: a little warmer and brighter than average speech, and less is done.
-    pub(crate) fn studio() -> Self { let mut a = SPEECH; for (a, b) in a.iter_mut().zip([0.0, 2.0, 1.0, 0.0, 0.0, 0.5, 1.5, 2.0, 3.0]) { *a += b; } Self { aim: a, most: 12.0, ..Self::default() } }
+    pub(crate) fn studio() -> Self { let mut a = SPEECH; for (a, b) in a.iter_mut().zip([0.0, 2.0, 1.0, 0.0, 0.0, 0.5, 1.5, 2.0, 3.0]) { *a += b; } Self { aim: a, most: 12.0, fall: 0.99995, ..Self::default() } }
     /// 10 ms of 48 kHz stereo, in place; a voice is the same on both sides.
     pub fn run(&mut self, x: &mut [f32]) {
         if x.len() != FRAME * 2 { return; }
         let mut m = [0f32; FRAME]; for (m, c) in m.iter_mut().zip(x.chunks_exact(2)) { *m = (c[0] + c[1]) * 0.5; }
-        self.mono(&mut m); for (m, c) in m.iter().zip(x.chunks_exact_mut(2)) { c[0] = *m; c[1] = *m; }
+        self.mono(&mut m, true); for (m, c) in m.iter().zip(x.chunks_exact_mut(2)) { c[0] = *m; c[1] = *m; }
     }
-    /// The same for one channel. Says whether it was speech.
-    pub(crate) fn mono(&mut self, x: &mut [f32; FRAME]) -> bool {
+    /// The same for one channel. Learns only from what may be speech.
+    pub(crate) fn mono(&mut self, x: &mut [f32; FRAME], speech: bool) {
         // What a decoder makes of silence is not quite nothing.
-        if x.iter().all(|v| v.abs() < 1e-9) { for b in self.ears.iter_mut().flatten().chain(&mut self.bells) { b.z = [0.0; 2]; } return false; }
+        if x.iter().all(|v| v.abs() < 1e-9) { for b in self.ears.iter_mut().flatten().chain(&mut self.bells) { b.z = [0.0; 2]; } return; }
         let (mut e, mut all) = ([0f32; N], 0.0);
         for &v in x.iter() {
             all += v * v;
             for (f, e) in self.ears.iter_mut().zip(&mut e) { let y = f.iter_mut().fold(v, |v, f| f.go(v)); *e += y * y; }
         }
         let f = FRAME as f32; all /= f; e = e.map(|v| v / f); // A knock must not count as the loudest speech, and a laugh not for long.
-        self.top = all.min(self.top * 1.26 + 1e-6).max(self.top * 0.998);
-        let talk = all > 1e-5 && all > self.top * 0.01;
+        if speech { self.top = all.min(self.top * 1.26 + 1e-6).max(self.top * self.fall); }
+        let talk = speech && all > 1e-5 && all > self.top * 0.01;
         if talk {
             self.count = (self.count + 1.0).min(LONG); let k = 1.0 / self.count;
             self.usual = if self.usual > 0.0 { self.usual * (all / self.usual).powf(k.max(0.004)) } else { all };
@@ -99,7 +101,6 @@ impl Clear {
             v *= lv.0 + (lv.1 - lv.0) * t; *x = v;
         }
         for b in self.ears.iter_mut().flatten().chain(&mut self.bells) { b.rest(); }
-        talk
     }
     fn learn(&mut self) {
         let h = self.heard.map(db);

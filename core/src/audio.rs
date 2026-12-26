@@ -324,9 +324,10 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
             ver = v;
             let n = sh.cfg.lock().unwrap().clone();
             if (n.noise != cfg.noise) || n.echo != cfg.echo || n.agc != cfg.agc { cl.again(&cfg, &n); }
+            if n.mic_gain != cfg.mic_gain { under = Under::default(); studio = Default::default(); }
             cfg = n;
         }
-        let r = sh.route.load(Relaxed); if r != route { route = r; cl.moved(r & 1 == 1); }
+        let r = sh.route.load(Relaxed); if r != route { route = r; under = Under::default(); studio = Default::default(); cl.moved(r & 1 == 1); }
         if sh.echo_told.swap(false, Relaxed) { cl.told(); }
         let mut n = 0;
         while fifo.len() - n >= FRAME {
@@ -340,7 +341,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
             }
             let muted = sh.muted.load(Relaxed);
             let (db, vad) = cl.near(&mut f);
-            if cfg.studio { studio.run(&mut f); }
+            if cfg.studio { studio.run(&mut f, !muted && vad > 0.6); }
             sh.mic_db.store(db.to_bits(), Relaxed);
             sh.echo_on.store(cl.echo(), Relaxed); sh.echo_db.store(cl.echo_level().to_bits(), Relaxed);
             let vv = sh.voice_ver.load(Relaxed);
@@ -587,20 +588,22 @@ fn open_out<T: SizedSample + FromSample<f32> + Send + 'static>(d: &cpal::Device,
 
 /// Windows hands over a voice that is louder than full scale in one piece, but everything after it cuts such peaks off flat, which sounds
 /// covered and scratchy. So the voice is turned down before; it comes back slowly, or its loudness would pump.
-pub struct Under { g: f32 }
-impl Default for Under { fn default() -> Self { Self { g: 1.0 } } }
+pub struct Under { g: f32, /** Pieces since it first became too loud, and whether that came back: a voice, and not a knock. */ age: u32, loud: bool }
+impl Default for Under { fn default() -> Self { Self { g: 1.0, age: 0, loud: false } } }
 impl Under {
     const TOP: f32 = 0.9;
     pub fn run(&mut self, x: &mut [f32]) {
-        let top = x.iter().fold(0f32, |m, v| m.max(v.abs())); let was = self.g;
+        let top = x.iter().fold(0f32, |m, v| m.max(v.abs())); let was = self.g; self.age = self.age.saturating_add(1);
+        if top * was > Self::TOP && was >= 1.0 { (self.age, self.loud) = (0, false); }
+        if top > Self::TOP && self.age > 15 { self.loud = true; }
         if top * was > Self::TOP {
             self.g = Self::TOP / top;
             // Down until the first sample that is too loud, so nothing is cut and nothing clicks.
             let at = x.iter().position(|v| v.abs() * was > Self::TOP).unwrap_or(0).max(1) as f32;
             for (i, v) in x.iter_mut().enumerate() { *v *= was + (self.g - was) * (i as f32 / at).min(1.0); }
         } else {
-            // 1 dB in 5 seconds.
-            self.g = (was * 1.00023).min(1.0); let n = x.len().max(1) as f32; if was < 1.0 { for (i, v) in x.iter_mut().enumerate() { *v *= was + (self.g - was) * i as f32 / n; } }
+            // 1 dB in 5 seconds; after a mere knock within a second.
+            self.g = (was * if !self.loud && self.age > 100 { 1.035 } else { 1.00023 }).min(1.0); let n = x.len().max(1) as f32; if was < 1.0 { for (i, v) in x.iter_mut().enumerate() { *v *= was + (self.g - was) * i as f32 / n; } }
         }
     }
 }
@@ -743,6 +746,11 @@ mod tests {
         // Still a plain tone: nothing but its loudness is different.
         let (l, t) = (&loud[4800..], &tone(1.8)[4800..]); let k = l.iter().zip(t).map(|(a, b)| a * b).sum::<f32>() / t.iter().map(|b| b * b).sum::<f32>();
         assert!(l.iter().zip(t).all(|(a, b)| (a - b * k).abs() < 0.02), "{k}");
+    }
+    #[test]
+    fn a_knock_is_soon_over_and_a_loud_voice_stays_down() {
+        let go = |every: usize| { let mut u = Under::default(); for k in 0..600 { let mut x = [0.1f32; FRAME]; if k == 20 || k > 20 && k % every == 0 { x[100] = 2.0; } u.run(&mut x); } u.g };
+        assert_eq!(go(10000), 1.0); assert!(go(50) < 0.5);
     }
     #[test]
     fn only_what_nobody_cleaned_is_cleaned() {
