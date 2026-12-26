@@ -20,6 +20,13 @@ const CLEAR: f32 = 1.5;
 /// Pieces with a voice in them before anything is said about it, and pieces for which one delay has to stand out: about 1.5 s together.
 const TALK: f32 = 120.0;
 const FIRM: u32 = 30;
+/// Nobody asked for it: then it takes more, and counts only pieces in which something could come back.
+const PROVEN: f32 = 0.5;
+const PROOF: f32 = 100.0;
+/// Early likeness means little: this many pieces come first.
+const HEARD: f32 = 200.0;
+/// Below this likeness it is over.
+const OVER: f32 = 0.3;
 /// Likeness of the last half second from which it is the echo that is heard.
 const HERE: f32 = 0.4;
 type Bands = [f32; BANDS];
@@ -62,8 +69,8 @@ impl Own {
 }
 
 /// One way back: how late the echo comes and how loud it is.
-struct Way { /** Sums per delay, over the pieces with a voice in them: ours squared, theirs squared, both, and how many. */ s: Vec<[f32; 4]>, lag: Option<usize>, g: Bands, /** For how many pieces the same delay stood out. */ firm: (usize, u32), /** The sums at that delay over the last half second. */ near: [f32; 3] }
-impl Default for Way { fn default() -> Self { Self { s: vec![[0.0; 4]; LAGS], lag: None, g: [0.0; BANDS], firm: (0, 0), near: [0.0; 3] } } }
+struct Way { /** Sums per delay, over the pieces with a voice in them: ours squared, theirs squared, both, and how many. */ s: Vec<[f32; 4]>, lag: Option<usize>, g: Bands, /** For how many pieces the same delay stood out. */ firm: (usize, u32), /** At which delay it was proven, and how far that got. */ proof: (usize, f32), proven: bool, /** The sums at that delay over the last half second. */ near: [f32; 3] }
+impl Default for Way { fn default() -> Self { Self { s: vec![[0.0; 4]; LAGS], lag: None, g: [0.0; BANDS], firm: (0, 0), proof: (0, 0.0), proven: false, near: [0.0; 3] } } }
 impl Way {
     /// `p` is what came from them, `y` its quick part.
     fn learn(&mut self, own: &Own, p: &Bands, y: &Bands) {
@@ -78,9 +85,15 @@ impl Way {
         // An echo has one delay. Two voices with a similar rhythm are alike at many.
         let next = all.iter().enumerate().filter(|(l, _)| l.abs_diff(at) > 12).fold(0.0, |m, (_, r)| r.max(m));
         self.firm = if best > SURE && best > next * CLEAR { if self.firm.0.abs_diff(at) <= 2 { (at, self.firm.1 + 1) } else { (at, 0) } } else { (at, 0) };
+        if own.past[at + FIRST].2 {
+            if self.proof.0.abs_diff(at) > 2 { self.proof.1 -= 4.0; if self.proof.1 <= 0.0 { self.proof = (at, 0.0); } }
+            else if best > PROVEN && best > next * CLEAR && self.s[at][3] > HEARD { self.proof.1 = (self.proof.1 + 1.0).min(PROOF); }
+            else { self.proof.1 = (self.proof.1 - 1.0).max(0.0); }
+        }
         // The delay hardly ever changes, so it is kept until another one is just as clear.
         if self.firm.1 >= FIRM { if self.lag.is_none_or(|l| l.abs_diff(at) > 3) { self.g = [0.0; BANDS]; } self.lag = Some(at); }
         else if self.lag.is_some_and(|l| all[l.saturating_sub(2)..(l + 3).min(LAGS)].iter().all(|r| *r < 0.15)) { self.lag = None; }
+        self.proven = self.lag.is_some_and(|l| all[l.saturating_sub(2)..(l + 3).min(LAGS)].iter().any(|r| *r > OVER) && (self.proven || self.proof.1 >= PROOF && l.abs_diff(self.proof.0) <= 3));
         let Some(l) = self.lag else { return };
         // Learn how loud the echo is only while it is what we hear. The person's own speech would count as a loud echo and then be muted.
         let (_, x, talk) = &own.past[l + FIRST]; if !talk { return; }
@@ -99,8 +112,9 @@ impl Way {
 
 /// One person who sends it back. Their loudspeaker plays everybody, so the voices of the others return as well, by a shorter way.
 #[derive(Default)]
-pub struct Back { ear: Ear, slow: Bands, me: Way, rest: Way, /** What everybody else said, as it was heard here. */ others: Own, /** What came from this person just now. */ now: Vec<f32>, hold: u32, wet: Option<f32> }
+pub struct Back { /** Nobody asked for it: only what is proven to be an echo is taken out. */ careful: bool, ear: Ear, slow: Bands, me: Way, rest: Way, /** What everybody else said, as it was heard here. */ others: Own, /** What came from this person just now. */ now: Vec<f32>, hold: u32, wet: Option<f32> }
 impl Back {
+    pub fn new(careful: bool) -> Self { Self { careful, ..Default::default() } }
     /// 10 ms of their stereo, in place.
     pub fn run(&mut self, own: &Own, x: &mut [f32]) {
         self.now.clear(); self.now.extend(x.chunks_exact(2).map(|c| (c[0] + c[1]) * 0.5));
@@ -112,6 +126,8 @@ impl Back {
         // What is left of it counts as said by this person, or the echo of one would hide the voice of another.
         for (n, c) in self.now.iter_mut().zip(x.chunks_exact(2)) { *n = (c[0] + c[1]) * 0.5; }
     }
+    /// An echo is known to come from this person.
+    pub fn found(&self) -> bool { self.me.proven || self.rest.proven }
     /// Called after every piece with the sum of everybody as `run` left them. Somebody who sent nothing was silent, and that is worth knowing too.
     pub fn rest(&mut self, own: &Own, all: &[f32]) {
         if self.now.is_empty() { self.learn(own, &[0.0; BANDS]); self.wet = None; self.others.say(all); }
@@ -121,7 +137,7 @@ impl Back {
     fn learn(&mut self, own: &Own, p: &Bands) { let y = quick(&mut self.slow, p); self.me.learn(own, p, &y); self.rest.learn(&self.others, p, &y); }
     fn echo(&mut self, own: &Own, p: &Bands) -> bool {
         let (mut all, mut mine, mut any) = (0.0, 0.0, false);
-        for b in 0..BANDS { let (m, r) = (self.me.sent(own, b), self.rest.sent(&self.others, b)); any |= m.max(r) > 1e-6; all += soft(p[b]); mine += soft(p[b].min((m * self.me.g[b] + r * self.rest.g[b]) * 4.0)); }
+        for b in 0..BANDS { let (m, r) = (if self.careful && !self.me.proven { 0.0 } else { self.me.sent(own, b) }, if self.careful && !self.rest.proven { 0.0 } else { self.rest.sent(&self.others, b) }); any |= m.max(r) > 1e-6; all += soft(p[b]); mine += soft(p[b].min((m * self.me.g[b] + r * self.rest.g[b]) * 4.0)); }
         let now = mine > all * 0.85 && all > 0.0 && any;
         self.hold = if now { 6 } else { self.hold.saturating_sub(1) };
         now || self.hold > 3
@@ -137,8 +153,8 @@ mod tests {
         (0..secs * 48000).map(|i| { if i % beat == 0 { v = (n() + 0.4).max(0.0); } n() * v * 0.4 }).collect()
     }
     /// How much of the echo and of the person is left after twelve seconds, taking turns of two seconds. The echo comes 400 ms late, in another tone.
-    fn left(gain: f32) -> (f32, f32) {
-        let (me, them) = (talk(30, 5), talk(30, 77)); let (mut own, mut b) = (Own::default(), Back::default()); let mut lp = 0.0;
+    fn left(gain: f32, careful: bool) -> (f32, f32, bool) {
+        let (me, them) = (talk(30, 5), talk(30, 77)); let (mut own, mut b) = (Own::default(), Back::new(careful)); let mut lp = 0.0;
         let mut e = [[0f32; 2]; 2]; let on = |i: usize| i / 96000 % 2 == 0;
         for k in 0..3000 {
             own.say(&(k * 480..(k + 1) * 480).map(|i| if on(i) { me[i] } else { 0.0 }).collect::<Vec<_>>()); own.tick();
@@ -146,12 +162,14 @@ mod tests {
             let was = x.iter().map(|v| v * v).sum::<f32>(); b.run(&own, &mut x); let x_all: Vec<f32> = x.iter().step_by(2).copied().collect(); b.rest(&own, &x_all);
             if k > 1200 { let r = &mut e[(!on(k * 480) && !on((k * 480).saturating_sub(24000))) as usize]; r[0] += was; r[1] += x.iter().map(|v| v * v).sum::<f32>(); }
         }
-        (e[0][1] / e[0][0].max(1e-9), e[1][1] / e[1][0])
+        (e[0][1] / e[0][0].max(1e-9), e[1][1] / e[1][0], b.found())
     }
     #[test]
     fn my_echo_goes_and_the_person_stays() {
-        let (echo, them) = left(0.4); assert!(echo < 0.02 && them > 0.9, "{echo} {them}");
-        assert_eq!(left(0.0).1, 1.0);
+        for careful in [false, true] {
+            let (echo, them, found) = left(0.4, careful); assert!(echo < 0.02 && them > 0.9 && found, "{echo} {them}");
+            let (_, them, found) = left(0.0, careful); assert!(them == 1.0 && !found);
+        }
     }
     /// Their loudspeaker plays a friend, 250 ms after we heard that friend, and the user says nothing.
     #[test]

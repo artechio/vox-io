@@ -158,7 +158,7 @@ function onState(s) {
   const before = mine()?.channel, first = !state; state = s; drawDock(); if (first) drawServers();
   for (const c of s.clients) if (c.uid && prefs.volumes[c.uid] != null && !peers.has(c.id)) net({ op: 'volume', id: c.id, volume: prefs.volumes[c.uid] });
   for (const c of s.clients) if (c.uid && prefs.clean[c.uid] != null && !peers.has(c.id)) net({ op: 'clean', id: c.id, on: prefs.clean[c.uid] });
-  for (const c of s.clients) if (c.uid && prefs.undo[c.uid] && !peers.has(c.id)) net({ op: 'undo', id: c.id, on: true });
+  for (const c of s.clients) if (c.uid && prefs.undo[c.uid] != null && !peers.has(c.id)) net({ op: 'undo', id: c.id, on: prefs.undo[c.uid] });
   for (const c of s.clients) if (c.uid && prefs.boards[c.uid] === false && !peers.has(c.id)) net({ op: 'board', id: c.id, on: false });
   for (const c of s.clients) if (faces.has(c.uid) && !s.clients.some(o => o.uid === c.uid && o.face === faces.get(c.uid).hash)) { faces.delete(c.uid); faceChat(); }
   keepUids(); if (trying?.carry != null && s.clients.find(c => c.id === trying.carry)?.channel === trying.c.id) trying = null;
@@ -322,6 +322,9 @@ function place(p, at) {
 /** A click writes to somebody, and on yourself switches the microphone; everything else about them is on the right button (or the menu key). */
 function greet(id) { const c = peers.get(id); if (!c) return; if (id === state.me) setMute(!muted); else if (isBot(c)) panel('music', true); else openChat(id); }
 function whoMenu(id, e) { e.preventDefault(); e.stopPropagation(); const x = e.clientX, y = e.clientY; person(id, x || y ? { getBoundingClientRect: () => ({ right: x + 130, top: y - 28 }) } : e.currentTarget); }
+/** From whom an echo comes, and whether the user already heard that one comes from here. */
+let echoing = new Set(), echoTold = false;
+function onEchoTold(e) { if (!e.off || echoTold) return; echoTold = true; const t = tr('صدای بقیه از میکروفونت برمی‌گرده؛ «حذف اکو» رو توی تنظیمات روشن کن'); note('channel', t, 'mic'); toast(t); }
 function person(id, at) {
   const c = peers.get(id); if (!c) return; const p = $('#pop'), close = () => p.hidePopover();
   if (id === state.me) p.replaceChildren(el('h2', { dir: 'auto' }, c.name),
@@ -332,11 +335,14 @@ function person(id, at) {
     el('button.text', { onclick: () => { close(); net({ op: 'away', on: c.away == null, text: '' }); } }, c.away == null ? tr('نیستم') : tr('برگشتم')),
     el('button.text', { onclick: async () => { close(); const token = await ask(tr('کلید مدیر'), { dir: 'ltr', ok: tr('ثبت کن'), hint: tr('همون کلیدی که سرور بار اول نشون داد، یا مدیر بهت داده.') }); if (token?.trim()) net({ op: 'key', token }); } }, tr('کلید مدیر دارم')));
   else {
+    // Automatic unless the user says otherwise; only their word is stored.
+    const self = (t, op, title = '') => el('.own', { title: title && tr(title) }, el('span', {}, tr(t)), seg(String(prefs[op][c.uid] ?? 'auto'), [['auto', tr('خودکار')], ['true', tr('روشن')], ['false', tr('خاموش')]], x => {
+      const on = x === 'auto' ? null : x === 'true'; if (c.uid) { if (on == null) delete prefs[op][c.uid]; else prefs[op][c.uid] = on; } net({ op, id, on }); save(); }));
     const v = Math.round((prefs.volumes[c.uid] ?? 1) * 100), out = el('output', {}, pct(v));
     p.replaceChildren(el('h2', { dir: 'auto' }, c.name), c.game ? el('p', { dir: 'auto' }, tr('توی {0}', c.game)) : '', c.groups.length ? el('p', { dir: 'auto' }, c.groups.join(tr('، '))) : '',
       el('label.row', {}, tr('صدا'), el('input', { type: 'range', min: 0, max: 200, step: 5, value: v, oninput: e => { const x = e.target.value / 100; out.textContent = pct(e.target.value); if (c.uid) prefs.volumes[c.uid] = x; net({ op: 'volume', id, volume: x }); save(); }, onchange: () => drawTiles() }), out),
-      isBot(c) ? '' : el('label.row', {}, tr('حذف نویزش'), el('input.sw', { type: 'checkbox', checked: prefs.clean[c.uid] ?? (prefs.audio.clean_in && !c.vox), onchange: e => { const on = e.target.checked; if (c.uid) prefs.clean[c.uid] = on; net({ op: 'clean', id, on }); save(); } })),
-      isBot(c) ? '' : el('label.row', { title: tr('وقتی صدای خودت ازش برمی‌گرده') }, tr('حذف اکوش'), el('input.sw', { type: 'checkbox', checked: !!prefs.undo[c.uid], onchange: e => { const on = e.target.checked; if (c.uid) { if (on) prefs.undo[c.uid] = true; else delete prefs.undo[c.uid]; } net({ op: 'undo', id, on }); save(); } })),
+      isBot(c) ? '' : self('حذف نویزش', 'clean'), isBot(c) ? '' : self('حذف اکوش', 'undo', 'وقتی صدای خودت ازش برمی‌گرده'),
+      echoing.has(id) ? el('p', {}, tr('الان ازش اکو میاد')) : '',
       c.vox && !isBot(c) ? el('label.row', {}, tr('ساندبوردش'), el('input.sw', { type: 'checkbox', checked: prefs.boards[c.uid] !== false, onchange: e => { const on = e.target.checked; if (c.uid) { if (on) delete prefs.boards[c.uid]; else prefs.boards[c.uid] = false; } net({ op: 'board', id, on }); save(); } })) : '',
       el('button.text', { onclick: () => { close(); openChat(id); } }, tr('پیام خصوصی')),
       el('button.text', { onclick: async () => { close(); const t = await ask(tr('به {0} سیخونک بزن', c.name), { ok: tr('بزن'), placeholder: tr('بیا دیگه') }); if (t != null) net({ op: 'poke', id, text: t }); } }, tr('سیخونک')),
@@ -724,6 +730,7 @@ $('#ownBtn').onclick = () => {
   body.dataset.panel = want || 'chat'; body.classList.toggle('noside', !want); if (want) panel(want, true);
   fill($('#fxLocal')); if (!THEMES[prefs.theme]) prefs.theme = 'artech'; root.dataset.rail = prefs.rail; root.dataset.theme = prefs.theme; root.dataset.mode = THEMES[prefs.theme][1]; paintLogo(); ids = await call('identity', { act: 'list', id: '', name: '' }).catch(() => ids) || ids; drawVol(); setLang(prefs.lang || 'en'); pushKeys();
   on('status', onStatus); on('state', onState); on('chat', onChat); on('people', onPeople); on('music', onMusic); on('icon', onIcon); on('face', onFace); on('face_sent', onFaceSent); on('game', g => { game = g; }); on('info', onInfo); on('toast', c => { setMini(false); fromToast(c); }); on('mini', () => setMini(true)); on('mini_at', at => { if (small) { prefs.mini.at = at; clearTimeout(moved); moved = setTimeout(save, 400); } }); on('leaving', () => { leaving = true; }); on('mic', onMic); on('hotkey', onHotkey); on('voice', v => v.what === 'missed' ? hearing?.(tr('شنیدم، ولی شبیه هیچ فرمانی نبود')) : onVoice?.(v)); on('command', onCommand);
+  on('echoes', v => { echoing = new Set(v); }); on('echo_told', onEchoTold);
   on('talk', t => { talk = t; paint(); if (state) follow(); if (small) drawMini(); }); on('error', onError);
   on('net', n => { $('#net').textContent = tr('پینگ {0}', fa(Math.round(n.ping))) + (n.loss > .5 ? tr('، {0} صدا گم می‌شه', pct(n.loss.toFixed(0))) : ''); });
   new ResizeObserver(() => drawTiles(false)).observe($('#tiles')); addEventListener('resize', () => wake(400)); wake(); if (!prefs.guided || !known) guide();

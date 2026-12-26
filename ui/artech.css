@@ -152,7 +152,7 @@
   .lang:hover{background:#1f2c27}.lang[aria-pressed=true]{background:var(--cell3);box-shadow:0 0 0 2px var(--green)}
   .show{margin:0;background:#000;box-shadow:none;border-inline-start:1px solid var(--line)}.show b{font-size:72px;font-weight:500}.show .led{font-size:24px;color:var(--hi)}.show canvas{inset-inline:28px;width:calc(100% - 56px)}
   .step h2{font-size:40px;}.map>*{border-color:var(--line)}
-  #pop{border:1px solid #2a332f;border-radius:16px;background:#0b100e;padding:12px}#pop :is(h2,p,.row){padding-inline:10px}#pop h2{font-weight:500;padding-top:4px}#pop .dev[aria-pressed=true]{background:none;font-weight:500}#pop .dev[aria-pressed=true]::before{content:"";display:inline-block;width:8px;height:8px;margin-inline-end:9px;background:var(--green)}
+  #pop{border:1px solid #2a332f;border-radius:16px;background:#0b100e;padding:12px}#pop :is(h2,p,.row,.own>span){padding-inline:10px}#pop .own button::before{content:none}#pop h2{font-weight:500;padding-top:4px}#pop .dev[aria-pressed=true]{background:none;font-weight:500}#pop .dev[aria-pressed=true]::before{content:"";display:inline-block;width:8px;height:8px;margin-inline-end:9px;background:var(--green)}
   #toasts{inset:auto 0 104px}.toast{border-radius:14px;background:var(--paper);color:#111714;font-weight:500}
   #tip{border-radius:18px;background:var(--paper);color:#111714}#tip h2{font-weight:500}#tip .go{background:#111714;color:var(--paper)}#tip .text{color:#111714}#tip .text:hover{background:#d3dbd7}
 

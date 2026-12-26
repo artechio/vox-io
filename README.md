@@ -6,10 +6,10 @@ A light, modern voice client for Windows that works with TS3 servers.
 
 > Unofficial. Not made by, affiliated with or endorsed by TeamSpeak Systems GmbH. "TeamSpeak" is their trademark.
 
-- Noise removal, and echo cancelling that steps aside once it is sure there is no echo; somebody else's echo of your voice can be removed on your side, too
+- Noise removal, and echo cancelling that steps aside once it is sure there is no echo; an echo from somebody else is noticed and removed on your side, too
 - Only your own voice passes, once it has learned it
 - Voice commands and push-to-talk
-- Noise removal for the people you listen to, whatever client they use
+- Noise removal for the people you listen to, when their own client did not do it
 - Shows others on Vox I/O which game you are in; can be switched off
 - Mini player: a small window that stays on top, with who is talking, microphone, volume and music
 - Can keep running next to the clock when you close it

@@ -64,13 +64,16 @@ pub fn steam_link(u: &str) -> bool {
 
 const ME: &str = "vox-io";
 /// What a Vox I/O client tells about itself. Other clients never show this field.
-pub fn tag(g: Option<&Game>) -> String {
-    let Some(g) = g else { return ME.into() };
-    match g.app { Some(a) => format!("{ME} app={a} game={}", g.name), None => format!("{ME} game={}", g.name) }
+/// `raw`: it does not remove its own noise, so whoever listens has to. Up to 0.13 that word is unknown and hides the game.
+pub fn tag(g: Option<&Game>, raw: bool) -> String {
+    let me = if raw { "vox-io raw" } else { ME };
+    let Some(g) = g else { return me.into() };
+    match g.app { Some(a) => format!("{me} app={a} game={}", g.name), None => format!("{me} game={}", g.name) }
 }
+pub fn is_raw(meta: &str) -> bool { meta == "vox-io raw" || meta.starts_with("vox-io raw ") }
 pub fn is_vox(meta: &str) -> bool { meta == ME || meta.starts_with("vox-io ") }
 pub fn read(meta: &str) -> Option<Game> {
-    let r = meta.strip_prefix("vox-io ")?;
+    let r = meta.strip_prefix("vox-io ")?; let r = r.strip_prefix("raw ").unwrap_or(r);
     let (app, r) = match r.strip_prefix("app=") { Some(x) => { let (a, r) = x.split_once(' ')?; (a.parse().ok(), r) } None => (None, r) };
     Some(Game { name: tidy(r.strip_prefix("game=")?)?, app })
 }
@@ -91,10 +94,10 @@ mod tests {
     #[test]
     fn the_tag_survives_and_strangers_are_not_vox() {
         let g = |n: &str, app| Game { name: n.into(), app };
-        for x in [g("Dota 2", Some(570)), g("Minecraft", None)] { assert_eq!(read(&tag(Some(&x))).unwrap(), x); assert!(is_vox(&tag(Some(&x)))); }
-        assert!(is_vox(&tag(None)) && read(&tag(None)).is_none());
+        for x in [g("Dota 2", Some(570)), g("Minecraft", None)] { for raw in [false, true] { let t = tag(Some(&x), raw); assert_eq!(read(&t).unwrap(), x); assert!(is_vox(&t) && is_raw(&t) == raw); } }
+        for raw in [false, true] { let t = tag(None, raw); assert!(is_vox(&t) && read(&t).is_none() && is_raw(&t) == raw); }
         assert!(!is_vox("") && !is_vox("vox-iox") && !is_vox("vox-io-bot") && read("game=x").is_none());
-        assert_eq!(read(&tag(Some(&g(&"a\n".repeat(90), None)))).unwrap().name.len(), 40);
+        assert_eq!(read(&tag(Some(&g(&"a\n".repeat(90), None)), false)).unwrap().name.len(), 40);
     }
     #[test]
     fn steam_number_and_links() {

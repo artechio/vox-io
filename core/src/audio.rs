@@ -47,13 +47,15 @@ pub struct AudioCfg {
     pub commands: bool,
     /// Remove noise from people whose client did not do it.
     pub clean_in: bool,
+    /// Remove the echo of people from whom one comes back.
+    pub undo_in: bool,
     /// Music bots and the soundboards of others, for these ears only.
     pub hear_music: bool,
     pub hear_fx: bool,
 }
 impl Default for AudioCfg {
     fn default() -> Self {
-        Self { input: None, output: None, noise: "strong".into(), echo: true, agc: true, mode: "voice".into(), threshold: -48.0, mic_gain: 1.0, out_gain: 1.0, fx_local: 0.6, only_me: false, commands: false, clean_in: true, hear_music: true, hear_fx: true }
+        Self { input: None, output: None, noise: "strong".into(), echo: true, agc: true, mode: "voice".into(), threshold: -48.0, mic_gain: 1.0, out_gain: 1.0, fx_local: 0.6, only_me: false, commands: false, clean_in: true, undo_in: true, hear_music: true, hear_fx: true }
     }
 }
 
@@ -80,18 +82,24 @@ pub struct Clean {
     /// What the user picked for one person.
     pub pick: HashMap<ClientId, bool>,
     pub vox: HashSet<ClientId>,
+    /// Those of them who leave their noise in.
+    pub raw: HashSet<ClientId>,
+    /// Find the echo of anybody without being asked.
+    pub undo: bool,
+    /// What the user picked for one person's echo.
+    pub undo_pick: HashMap<ClientId, bool>,
     pub music: HashSet<ClientId>,
     /// When music last came from somebody. What is still waiting to be played keeps its mark for a moment.
     heard: HashMap<ClientId, Instant>,
     /// People in a channel set to music quality: other clients send plain speech as music there.
     pub plain: HashSet<ClientId>,
     den: HashMap<ClientId, Box<DenoiseState<'static>>>,
-    /// People who send the user's own voice back, and that voice.
-    back: HashMap<ClientId, Back>,
+    /// Who may send the user's own voice back, for how many pieces they said nothing, and that voice.
+    back: HashMap<ClientId, (Back, u32)>,
     own: Own,
 }
 impl Clean {
-    pub fn wants(&self, id: &ClientId) -> bool { !self.music.contains(id) && self.pick.get(id).copied().unwrap_or(self.on && !self.vox.contains(id)) }
+    pub fn wants(&self, id: &ClientId) -> bool { !self.music.contains(id) && self.pick.get(id).copied().unwrap_or(self.on && (!self.vox.contains(id) || self.raw.contains(id))) }
     /// Vox I/O marks its voice as music while a soundboard plays into it. Anybody else who sends music is a bot.
     fn hushed(&self, id: &ClientId) -> bool { self.music.contains(id) && if self.vox.contains(id) { self.no_fx || self.board_off.contains(id) } else { self.no_music } }
     /// Every packet that comes in, before it is queued.
@@ -100,9 +108,15 @@ impl Clean {
         if music && (self.vox.contains(&id) || !self.plain.contains(&id)) { self.music.insert(id); self.heard.insert(id, Instant::now()); }
         else if !music && self.heard.get(&id).is_none_or(|t| t.elapsed() > Duration::from_millis(200)) || music { self.music.remove(&id); self.heard.remove(&id); }
     }
-    pub fn forget(&mut self, id: &ClientId) { self.heard.remove(id); self.plain.remove(id); self.board_off.remove(id); self.pick.remove(id); self.vox.remove(id); self.music.remove(id); self.den.remove(id); self.back.remove(id); }
-    pub fn undo_echo(&mut self, id: ClientId, on: bool) { if on { self.back.entry(id).or_default(); } else { self.back.remove(&id); } }
-    pub fn clear(&mut self) { *self = Self { on: self.on, no_music: self.no_music, no_fx: self.no_fx, ..Default::default() }; }
+    pub fn forget(&mut self, id: &ClientId) { self.heard.remove(id); self.plain.remove(id); self.board_off.remove(id); self.pick.remove(id); self.vox.remove(id); self.raw.remove(id); self.undo_pick.remove(id); self.music.remove(id); self.den.remove(id); self.back.remove(id); }
+    pub fn undo_echo(&mut self, id: ClientId, on: Option<bool>) { match on { Some(v) => { self.undo_pick.insert(id, v); } None => { self.undo_pick.remove(&id); } } self.back.remove(&id); }
+    /// Is anybody's echo looked for at all?
+    fn listens(&self) -> bool { self.undo || self.undo_pick.values().any(|v| *v) }
+    /// Bots play what nobody here said, but the word of the user counts.
+    fn undoes(&self, id: &ClientId) -> bool { self.undo_pick.get(id).copied().unwrap_or(self.undo && !self.music.contains(id)) }
+    /// People from whom an echo comes right now.
+    pub fn echoes(&self) -> Vec<ClientId> { let mut v: Vec<_> = self.back.iter().filter(|(_, b)| b.0.found()).map(|(k, _)| *k).collect(); v.sort_by_key(|k| k.0); v }
+    pub fn clear(&mut self) { *self = Self { on: self.on, no_music: self.no_music, no_fx: self.no_fx, undo: self.undo, ..Default::default() }; }
     /// 10 ms of 48 kHz stereo, in place.
     fn run(&mut self, id: &ClientId, x: &mut [f32]) {
         if x.len() != FRAME * 2 || !self.wants(id) { return; }
@@ -146,6 +160,8 @@ pub struct Shared {
     /// Echo against the voice in dB, and whether the canceller is in use.
     pub echo_db: AtomicU32,
     pub echo_on: AtomicBool,
+    /// Somebody else's client says that an echo comes from here.
+    pub echo_told: AtomicBool,
     /// Packets the network part was too busy to take.
     pub full: AtomicU32,
     pub mix: Mutex<Mix>,
@@ -159,7 +175,7 @@ impl Shared {
     pub fn new(cfg: AudioCfg) -> Arc<Self> {
         Arc::new(Self {
             cfg: Mutex::new(cfg), cfg_ver: AtomicU32::new(1), gen: AtomicU32::new(0), muted: false.into(), deaf: false.into(), ptt: false.into(), latch: false.into(), voice: Default::default(), voice_ver: AtomicU32::new(1), job: Default::default(), replay: AtomicU32::new(0), who: AtomicU32::new(3), emit: Default::default(),
-            monitor: false.into(), tx: false.into(), out_ok: false.into(), in_ok: false.into(), mic_db: AtomicU32::new((-100f32).to_bits()), raw_peak: AtomicU32::new(0), clip: AtomicU32::new(0), lost: AtomicU32::new(0), route: AtomicU32::new(0), echo_db: AtomicU32::new(0), echo_on: false.into(), full: AtomicU32::new(0),
+            monitor: false.into(), tx: false.into(), out_ok: false.into(), in_ok: false.into(), mic_db: AtomicU32::new((-100f32).to_bits()), raw_peak: AtomicU32::new(0), clip: AtomicU32::new(0), lost: AtomicU32::new(0), route: AtomicU32::new(0), echo_db: AtomicU32::new(0), echo_on: false.into(), echo_told: false.into(), full: AtomicU32::new(0),
             mix: Default::default(), far: Default::default(), game: Default::default(), face: Default::default(), sink: Mutex::new(None),
         })
     }
@@ -174,6 +190,7 @@ impl Cleaner {
     /// For measuring: the canceller all the time.
     pub fn always(&mut self) { self.dry = None; }
     pub fn echo(&self) -> bool { self.wet > 0.0 }
+    pub fn told(&mut self) { self.watch.told(); }
     pub fn echo_level(&self) -> f32 { self.watch.level() }
     /// Another microphone or speaker: what was known about the echo is worth nothing.
     pub fn moved(&mut self, headphones: bool) { self.watch = EchoWatch::new(); if headphones { self.watch.headphones(); } }
@@ -283,6 +300,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
             cfg = n;
         }
         let r = sh.route.load(Relaxed); if r != route { route = r; cl.moved(r & 1 == 1); }
+        if sh.echo_told.swap(false, Relaxed) { cl.told(); }
         let mut n = 0;
         while fifo.len() - n >= FRAME {
             let mut f = [0f32; FRAME];
@@ -379,7 +397,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
                         s.mic += 2;
                     }
                 }
-                if !m.clean.back.is_empty() { if open || (any && !muted) { m.clean.own.say(&f); } else { m.clean.own.say(&[0.0; FRAME]); } }
+                if m.clean.listens() { if open || (any && !muted) { m.clean.own.say(&f); } else { m.clean.own.say(&[0.0; FRAME]); } }
                 let out_ok = sh.out_ok.load(Relaxed);
                 m.fx.retain(|s| s.mic < s.data.len() || (out_ok && s.local < s.data.len()));
                 any
@@ -417,16 +435,20 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
         for (id, q) in m.handler.get_mut_queues().iter_mut() { q.volume = if m.clean.hushed(id) { 0.0 } else { m.volumes.get(id).copied().unwrap_or(1.0) }; }
         let (levels, clean) = (&mut m.levels, &mut m.clean);
         for l in levels.values_mut() { *l *= 0.9; }
-        let undo = !clean.back.is_empty(); let mut all = [0f32; FRAME];
+        let undo = clean.listens(); if !undo { clean.back.clear(); } let mut all = [0f32; FRAME];
         if undo { clean.own.tick(); }
         let gone = m.handler.fill_buffer_with_proc(out, |id, x| {
-            if undo && x.len() == FRAME * 2 { if let Some(b) = clean.back.get_mut(id) { b.run(&clean.own, x); } for (a, c) in all.iter_mut().zip(x.chunks_exact(2)) { *a += (c[0] + c[1]) * 0.5; } }
+            if undo && x.len() == FRAME * 2 {
+                if clean.undoes(id) { let careful = clean.undo_pick.get(id) != Some(&true); let b = clean.back.entry(*id).or_insert_with(|| (Back::new(careful), 0)); b.1 = 0; b.0.run(&clean.own, x); }
+                for (a, c) in all.iter_mut().zip(x.chunks_exact(2)) { *a += (c[0] + c[1]) * 0.5; }
+            }
             clean.run(id, x);
             let l = (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt();
             let e = levels.entry(*id).or_insert(0.0);
             *e = e.max(l);
         });
-        for b in clean.back.values_mut() { b.rest(&clean.own, &all); }
+        // Whoever has been silent for a minute has no echo either: it would have been heard.
+        if undo { let own = &clean.own; clean.back.retain(|_, b| { b.0.rest(own, &all); b.1 += 1; b.1 < 6000 }); }
         for id in gone { levels.remove(&id); clean.den.remove(&id); clean.music.remove(&id); clean.heard.remove(&id); }
         if deaf { out.fill(0.0); }
         for v in out.iter_mut() { *v *= gain; }
@@ -641,6 +663,23 @@ mod tests {
         let mut bare = Cleaner::new(&AudioCfg { echo: false, ..Default::default() }); let b = run(&mut bare, &far, &near);
         println!("echo sent {:.0} dB, without removal {:.0} dB", rms_db(&o[96000..]), rms_db(&b[96000..]));
         assert!(rms_db(&o[96000..]) < rms_db(&b[96000..]) - 20.0);
+    }
+    #[test]
+    fn told_of_an_echo_it_comes_back() {
+        // No echo that could be heard here, so the canceller stepped aside; the other side knows better.
+        let (mut r, mut near) = (Rng(5), voice(30, 3)); near.iter_mut().enumerate().for_each(|(i, v)| if i / 48000 % 5 > 2 { *v *= 1e-3; });
+        let far: Vec<f32> = (0..near.len()).map(|i| r.n() * 0.2 * (i as f32 / 11000.0).sin().abs()).collect();
+        let mut c = Cleaner::new(&cfg("off", true)); let _ = run(&mut c, &far, &near); assert!(!c.echo());
+        c.told(); let _ = run(&mut c, &far[..96000], &near[..96000]); assert!(c.echo());
+    }
+    #[test]
+    fn only_what_nobody_cleaned_is_cleaned() {
+        let (a, b, c) = (ClientId(1), ClientId(2), ClientId(3)); let mut k = Clean { on: true, undo: true, ..Default::default() };
+        k.vox = [b, c].into(); k.raw = [c].into();
+        assert_eq!([a, b, c].map(|i| k.wants(&i)), [true, false, true]);
+        k.pick = [(a, false), (b, true)].into(); assert_eq!([a, b, c].map(|i| k.wants(&i)), [false, true, true]);
+        k.undo_echo(a, Some(false)); k.packet(c, true, false); assert_eq!([a, b, c].map(|i| k.undoes(&i)), [false, true, false]);
+        k.undo = false; k.undo_echo(a, None); assert!(!k.listens()); k.undo_echo(c, Some(true)); assert!(k.listens() && k.undoes(&c) && !k.undoes(&a));
     }
     #[test]
     fn a_one_sided_microphone_is_not_halved() {

@@ -42,7 +42,7 @@ fn on_thread<F: std::future::Future<Output = ()>>(name: &str, f: impl FnOnce() -
     });
 }
 
-fn hear(sh: &Shared, c: &AudioCfg) { let m = &mut sh.mix.lock().unwrap().clean; m.on = c.clean_in; m.no_music = !c.hear_music; m.no_fx = !c.hear_fx; }
+fn hear(sh: &Shared, c: &AudioCfg) { let m = &mut sh.mix.lock().unwrap().clean; m.on = c.clean_in; m.undo = c.undo_in; m.no_music = !c.hear_music; m.no_fx = !c.hear_fx; }
 impl Engine {
     pub fn new(cfg: AudioCfg, voice: voicecmd::Voice, emit: Emit) -> Arc<Self> {
         let sh = Shared::new(cfg);
@@ -70,7 +70,11 @@ impl Engine {
         Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Mutex::new(None), last: Default::default(), here: Default::default(), clips: Default::default() })
     }
 
-    pub fn set_cfg(&self, c: AudioCfg) { hear(&self.sh, &c); *self.sh.cfg.lock().unwrap() = c; self.sh.cfg_ver.fetch_add(1, Relaxed); }
+    pub fn set_cfg(&self, c: AudioCfg) {
+        hear(&self.sh, &c); let raw = c.noise == "off";
+        let was = { let mut o = self.sh.cfg.lock().unwrap(); std::mem::replace(&mut *o, c).noise == "off" }; self.sh.cfg_ver.fetch_add(1, Relaxed);
+        if raw != was { self.cmd(NetCmd::Game); } // the others then remove it, or stop doing so
+    }
 
     /// Returns the identity to save.
     pub fn connect(&self, mut req: ConnectReq) -> String {

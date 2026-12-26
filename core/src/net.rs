@@ -32,7 +32,7 @@ pub enum NetCmd {
     /// The soundboard of one person, for these ears only.
     Board { id: u16, on: bool },
     /// The user's own voice comes back from this person and is left out.
-    Undo { id: u16, on: bool },
+    Undo { id: u16, on: Option<bool> },
     // Moderation. The server decides who may; a refusal comes back as an error.
     Kick { id: u16, server: bool, #[serde(default)] text: String },
     /// Zero seconds is for good.
@@ -115,6 +115,7 @@ pub fn picture(b: &[u8]) -> Option<String> {
     Some(format!("data:image/{t};base64,{}", base64::engine::general_purpose::STANDARD.encode(b)))
 }
 
+fn tag(sh: &Shared) -> String { let raw = sh.cfg.lock().unwrap().noise == "off"; game::tag(sh.game.lock().unwrap().as_ref(), raw) }
 /// Vox I/O says so when it connects; other clients leave the field empty.
 fn is_vox(c: &data::Client) -> bool { game::is_vox(&c.metadata) }
 
@@ -130,7 +131,7 @@ fn snapshot(con: &Connection) -> Option<Value> {
         let g = game::read(&c.metadata);
         json!({ "id": c.id.0, "name": c.name, "channel": c.channel.0.to_string(), "uid": c.uid.as_ref().map(|u| u.to_string()),
             "mic": !c.input_muted && c.input_hardware_enabled, "ears": !c.output_muted && c.output_hardware_enabled,
-            "away": c.away_message, "rec": c.is_recording, "groups": groups, "gids": c.server_groups.iter().map(|g| g.0).collect::<Vec<_>>(), "cg": c.channel_group.0, "desc": c.description, "country": c.country_code, "power": c.talk_power, "granted": c.talk_power_granted, "vox": is_vox(c), "face": (!c.avatar_hash.is_empty()).then_some(&c.avatar_hash), "game": g.as_ref().map(|g| &g.name), "app": g.as_ref().and_then(|g| g.app) })
+            "away": c.away_message, "rec": c.is_recording, "groups": groups, "gids": c.server_groups.iter().map(|g| g.0).collect::<Vec<_>>(), "cg": c.channel_group.0, "desc": c.description, "country": c.country_code, "power": c.talk_power, "granted": c.talk_power_granted, "vox": is_vox(c), "raw": game::is_raw(&c.metadata), "face": (!c.avatar_hash.is_empty()).then_some(&c.avatar_hash), "game": g.as_ref().map(|g| &g.name), "app": g.as_ref().and_then(|g| g.app) })
     }).collect();
     clients.sort_by_key(|c| c["name"].as_str().unwrap_or("").to_lowercase());
     let mut sg: Vec<_> = s.server_groups.values().filter(|g| g.group_type == GroupType::Regular).collect();
@@ -178,6 +179,28 @@ pub async fn say_goodbye(con: &mut Connection) {
     }
 }
 
+/// A word from one Vox I/O client to another, by the way TS3 has for plugins.
+const NAME: &str = "vox-io";
+const ECHO: &str = "echo";
+/// Another Vox I/O in the same channel. Nobody else has a say about our microphone.
+fn near(con: &Connection, id: ClientId) -> bool { con.get_state().is_ok_and(|s| id != s.own_client && s.clients.get(&id).is_some_and(|c| is_vox(c) && s.clients.get(&s.own_client).is_some_and(|m| m.channel == c.channel))) }
+
+/// From whom an echo comes. The page shows it, and their own client is told: there it can be taken out for everybody.
+#[derive(Default)]
+struct Echoes { told: Vec<ClientId>, since: HashMap<ClientId, u32> }
+impl Echoes {
+    /// Every two seconds. An echo has to last for 14 before it is said, and is said again after a minute.
+    fn look(&mut self, con: &mut Connection, sh: &Shared, emit: &Emit) {
+        let now = sh.mix.lock().unwrap().clean.echoes();
+        if now != self.told { emit("echoes", json!(now.iter().map(|c| c.0).collect::<Vec<_>>())); self.told = now.clone(); }
+        self.since.retain(|k, _| now.contains(k));
+        for id in now {
+            let n = self.since.entry(id).or_insert(0); *n += 1;
+            if *n % 30 == 7 && near(con, id) { let _ = c2s::OutPluginCommandRequestMessage::new(&mut std::iter::once(c2s::OutPluginCommandRequestPart { name: NAME.into(), data: ECHO.into(), target: tsclientlib::PluginTargetMode::Client, target_client_id: Some(id) })).send(con); }
+        }
+    }
+}
+
 pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut rx: mpsc::UnboundedReceiver<NetCmd>, me: Arc<std::sync::Mutex<Option<(u64, String)>>>, gen: u32) {
     // Whatever an old connection still has to say must not reach the screen of the next one.
     let emit: Emit = { let (e, s) = (emit, sh.clone()); Arc::new(move |n, v| if s.gen.load(Relaxed) == gen { e(n, v) }) };
@@ -200,6 +223,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
     let mut log = tokio::time::interval_at(tokio::time::Instant::now() + Duration::from_secs(30), Duration::from_secs(30));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut talking = false;
+    let mut heard = Echoes::default();
     let (ftx, mut frx) = mpsc::unbounded_channel();
     let mut faces = Faces::new(ftx);
     let mut pics = tokio::time::interval(Duration::from_millis(1000));
@@ -236,7 +260,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         emit("status", json!({ "state": "on" }));
                         // The button may have been pressed while we were connecting.
                         if told != mutes() && on_cmd(&mut con, NetCmd::Mutes, &sh, &emit).is_ok() { told = mutes(); }
-                        if sh.game.lock().unwrap().is_some() { let _ = on_cmd(&mut con, NetCmd::Game, &sh, &emit); }
+                        if tag(&sh) != "vox-io" { let _ = on_cmd(&mut con, NetCmd::Game, &sh, &emit); }
                     }
                     for e in evs { on_event(&con, e, &sh, &emit, &mut bye); }
                 }
@@ -260,6 +284,11 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                     { let mut m = sh.mix.lock().unwrap(); m.handler.reset(); m.volumes.clear(); m.levels.clear(); m.clean.clear(); }
                     emit("status", json!({ "state": "reconnecting" }));
                 }
+                Some(Ok(StreamItem::MessageEvent(InMessage::PluginCommand(m)))) => for p in m.iter() {
+                    if p.name != NAME || p.data != ECHO || !p.invoker_id.is_some_and(|i| near(&con, i)) { continue; }
+                    sh.echo_told.store(true, Relaxed);
+                    emit("echo_told", json!({ "off": !sh.cfg.lock().unwrap().echo }));
+                },
                 Some(Ok(StreamItem::MessageEvent(InMessage::ClientConnectionInfo(m)))) => for i in m.iter() {
                     emit("info", json!({ "id": i.client_id.0, "ping": i.ping.map(|d| d.as_seconds_f32() * 1000.0), "time": i.connected_time.map(|d| d.whole_seconds()), "idle": i.idle_time.whole_seconds(), "ip": i.ip.as_ref().map(|x| x.to_string()) }));
                 },
@@ -291,8 +320,9 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 if dirty && up { voice.room(&con);
                     if let Ok(s) = con.get_state() {
                         let hifi = |c: &data::Client| s.channels.get(&c.channel).is_some_and(|h| h.codec == tsclientlib::Codec::OpusMusic) && c.metadata != "vox-io-bot";
+                        let raw = s.clients.values().filter(|c| game::is_raw(&c.metadata)).map(|c| c.id).collect();
                         let (vox, plain) = (s.clients.values().filter(|c| is_vox(c)).map(|c| c.id).collect(), s.clients.values().filter(|c| hifi(c)).map(|c| c.id).collect());
-                        let c = &mut sh.mix.lock().unwrap().clean; (c.vox, c.plain) = (vox, plain);
+                        let c = &mut sh.mix.lock().unwrap().clean; (c.vox, c.plain, c.raw) = (vox, plain, raw);
                     }
                     if let Some(s) = snapshot(&con) {
                     let own = s["me"].as_u64();
@@ -305,7 +335,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                     m.handler.get_queues().keys().map(|k| (k.0.to_string(), m.levels.get(k).copied().unwrap_or(0.0).max(0.001))).collect() };
                 if !levels.is_empty() || talking { talking = !levels.is_empty(); emit("talk", json!(levels)); }
             }
-            _ = stat.tick() => if up { if let Ok(s) = con.get_network_stats() {
+            _ = stat.tick() => if up { heard.look(&mut con, &sh, &emit); if let Ok(s) = con.get_network_stats() {
                 emit("net", json!({ "ping": s.rtt.as_secs_f32() * 1000.0, "loss": s.get_packetloss() * 100.0 }));
             } }
         }
@@ -370,7 +400,7 @@ fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(
         NetCmd::Clean { id, on } => { let p = &mut sh.mix.lock().unwrap().clean.pick; match on { Some(v) => { p.insert(ClientId(id), v); } None => { p.remove(&ClientId(id)); } } }
         NetCmd::Mutes => { let u = s.client_update().set_input_muted(sh.muted.load(Relaxed)).set_output_muted(sh.deaf.load(Relaxed)); u.send_with_result(con)?; }
         NetCmd::Game => {
-            let t = game::tag(sh.game.lock().unwrap().as_ref());
+            let t = tag(sh);
             // Sent without waiting for an answer: a server that refuses it is not worth an error on screen.
             c2s::OutClientUpdateMessage::new(&mut std::iter::once(c2s::OutClientUpdatePart { metadata: Some(t.into()), name: None, input_muted: None, output_muted: None, is_away: None, away_message: None, input_hardware_enabled: None,
                 output_hardware_enabled: None, is_channel_commander: None, avatar_hash: None, phonetic_name: None, talk_power_request: None, talk_power_request_message: None, is_recording: None, badges: None })).send(con)?;

@@ -43,6 +43,8 @@ impl EchoWatch {
     pub fn far(&mut self, x: &[f32]) { self.fr.push(x, &mut self.fq); }
     /// Nobody can hear the speaker through this microphone, says Windows (headphones). An echo that is found still counts.
     pub fn headphones(&mut self) { self.clear = true; }
+    /// Somebody hears an echo from here, so what was proven is wrong.
+    pub fn told(&mut self) { self.clear = false; self.none = 0; self.need = DOUBT; }
     /// True unless it is proven that there is no echo.
     pub fn near(&mut self, x: &[f32]) -> bool {
         self.nr.push(x, &mut self.nq);

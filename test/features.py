@@ -91,7 +91,11 @@ async def hear(b):
     await g.locator('.who.me').click(); assert await g.evaluate("()=>muted&&!$('#pop').matches(':popover-open')"); await g.locator('.who.me').click(button='right'); assert 'Change' in await g.inner_text('#pop') or 'name' in await g.inner_text('#pop'); await g.keyboard.press('Escape'); await g.locator('.who.me').click(); assert await g.evaluate('()=>!muted')
     # one person's soundboard, moving somebody by menu and by hand, playing a recorded command
     await g.locator('.who', has_text='Arman_x').click(button='right'); await g.locator('#pop .row', has_text='Their soundboard').locator('.sw').click(); assert await g.evaluate("()=>JSON.stringify(net_())==='{\"op\":\"board\",\"id\":2,\"on\":false}'&&prefs.boards.u2Arman_x===false")
-    await g.locator('#pop .row', has_text='Remove echo').locator('.sw').click(); assert await g.evaluate("()=>JSON.stringify(net_())==='{\"op\":\"undo\",\"id\":2,\"on\":true}'&&prefs.undo.u2Arman_x===true")
+    assert await g.locator('#pop .own [aria-pressed=true]').all_inner_texts() == ['Auto', 'Auto']
+    for t, on in (('On', 'true'), ('Off', 'false'), ('Auto', 'null')):
+        for row, op in (('Remove noise', 'clean'), ('Remove echo', 'undo')): await g.locator('#pop .own', has_text=row).get_by_text(t, exact=True).click(); assert await g.evaluate("([op,on])=>JSON.stringify(net_())===`{\"op\":\"${op}\",\"id\":2,\"on\":${on}}`&&String(prefs[op].u2Arman_x??null)===on", [op, on]), (t, op)
+    await g.locator('#pop .own', has_text='Remove echo').get_by_text('On', exact=True).click()
+    await g.evaluate("()=>{fire('echoes',[2]);fire('echo_told',{off:false});fire('echo_told',{off:true});fire('echo_told',{off:true})}"); assert await g.evaluate("()=>$('#toasts').textContent.match(/sends everybody/g).length===1")
     await g.locator('#pop .text', has_text='Manage').click(); await g.locator('#pop .text', has_text='Move to a channel').click(); await g.locator('#pop .text', has_text='Dota 2').click(); assert await until(g, "()=>{const n=net_();return n.op==='move'&&n.id===2&&n.channel===4}")
     await g.locator('.who', has_text='KianBoy').drag_to(g.locator('.room', has_text='AFK')); assert await until(g, "()=>{const n=net_();return n.op==='move'&&n.id===5&&n.channel===7}")
     await g.evaluate("()=>{window.vs={me:false,cmds:['mute'],clips:['mute']}}"); await g.click('#cfgBtn'); await g.click('#cfg [data-tab=voice] >> nth=0'); await g.locator('#cfg .cmd .text', has_text='▶').click(); assert await g.evaluate("()=>last('voice_play').action==='mute'")
