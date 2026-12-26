@@ -1,3 +1,4 @@
+pub mod back;
 pub mod apps;
 pub mod audio;
 pub mod decode;

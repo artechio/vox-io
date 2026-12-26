@@ -1,0 +1,133 @@
+//! Somebody without echo removal sends the user's own voice back. It comes a moment later, through their room and two codecs,
+//! so it cannot be subtracted; but its rise and fall is still that of the user's voice. Once the delay is known,
+//! whatever is no louder than the expected echo is left out. What the person says themselves is louder and passes.
+use crate::echo::{fft, C};
+use std::collections::VecDeque;
+
+const N: usize = 512;
+const BANDS: usize = 14;
+/// Edges in steps of 94 Hz: 190 Hz to 6 kHz.
+const EDGE: [usize; BANDS + 1] = [2, 3, 4, 5, 6, 8, 10, 13, 16, 20, 25, 32, 40, 50, 64];
+/// The echo comes 40 ms to 2 s later, counted in pieces of 10 ms.
+const FIRST: usize = 4;
+const LAGS: usize = 196;
+/// How much of a room rings after the voice.
+const RING: usize = 12;
+/// Likeness from which it is an echo. Of 224 pairs of real voices without one, a single pair came above it.
+const SURE: f32 = 0.5;
+/// So much more than at any other delay.
+const CLEAR: f32 = 1.5;
+type Bands = [f32; BANDS];
+
+struct Ear { win: Vec<f32>, tw: Vec<C>, z: Vec<C> }
+impl Default for Ear {
+    fn default() -> Self {
+        let tau = std::f32::consts::TAU;
+        Self { win: (0..480).map(|i| 0.5 - 0.5 * (tau * i as f32 / 480.0).cos()).collect(), tw: (0..N / 2).map(|k| { let a = tau * k as f32 / N as f32; (a.cos(), -a.sin()) }).collect(), z: vec![(0.0, 0.0); N] }
+    }
+}
+impl Ear {
+    fn hear(&mut self, x: impl Iterator<Item = f32>) -> Bands {
+        self.z.fill((0.0, 0.0)); for ((z, x), w) in self.z.iter_mut().zip(x).zip(&self.win) { z.0 = x * w; }
+        fft(&mut self.z, &self.tw);
+        std::array::from_fn(|b| self.z[EDGE[b]..EDGE[b + 1]].iter().map(|c| c.0 * c.0 + c.1 * c.1).sum::<f32>() / N as f32)
+    }
+}
+/// Loudness as the ear takes it, so that a vowel does not outweigh everything else.
+fn soft(p: f32) -> f32 { (p + 1e-9).powf(0.2) }
+
+/// Only the syllables count, not who has the word: two people who take turns would look like opposites.
+fn quick(slow: &mut Bands, p: &Bands) -> Bands { std::array::from_fn(|b| { let v = soft(p[b]); slow[b] += (v - slow[b]) * 0.05; v - slow[b] }) }
+
+/// What the user sent, piece by piece.
+#[derive(Default)]
+pub struct Own { q: VecDeque<f32>, ear: Ear, past: VecDeque<(Bands, Bands, bool)>, slow: Bands, /** Pieces since the user last said something. */ still: usize }
+impl Own {
+    pub fn say(&mut self, x: &[f32]) { if self.q.len() > 48000 { self.q.clear(); } self.q.extend(x); }
+    /// Another 10 ms passed at the speaker.
+    pub fn tick(&mut self) {
+        // The microphone delivers in bursts; more than 100 ms is a clock that runs faster.
+        if self.q.len() > 4800 { let d = self.q.len() - 960; self.q.drain(..d); }
+        let n = self.q.len().min(480); let p = self.ear.hear(self.q.drain(..n));
+        self.still = if p.iter().sum::<f32>() > 1e-5 { 0 } else { self.still + 1 };
+        self.past.push_front((p, quick(&mut self.slow, &p), self.still < 20)); self.past.truncate(FIRST + LAGS + RING);
+    }
+}
+
+/// One person who sends it back.
+pub struct Back { ear: Ear, /** Sums per delay, over the pieces in which the user talked: own squared, theirs squared, both, and how many. */ s: Vec<[f32; 4]>, slow: Bands, lag: Option<usize>, g: Bands, /** For how many pieces the same delay stood out. */ firm: (usize, u32), hold: u32, wet: f32, seen: bool }
+impl Default for Back {
+    fn default() -> Self { Self { ear: Ear::default(), s: vec![[0.0; 4]; LAGS], slow: [0.0; BANDS], lag: None, g: [0.0; BANDS], firm: (0, 0), hold: 0, wet: 1.0, seen: false } }
+}
+impl Back {
+    /// 10 ms of their stereo, in place.
+    pub fn run(&mut self, own: &Own, x: &mut [f32]) {
+        self.seen = true;
+        let p = self.ear.hear(x.chunks_exact(2).map(|c| (c[0] + c[1]) * 0.5)); self.learn(own, &p);
+        let to = if self.echo(own, &p) { 0.0 } else { 1.0 };
+        let n = (x.len() / 2) as f32;
+        for (i, c) in x.chunks_exact_mut(2).enumerate() { let v = self.wet + (to - self.wet) * i as f32 / n; c[0] *= v; c[1] *= v; }
+        self.wet = to;
+    }
+    /// Called after every piece; somebody who sent nothing was silent, and that is worth knowing too.
+    pub fn rest(&mut self, own: &Own) { if !std::mem::take(&mut self.seen) { self.learn(own, &[0.0; BANDS]); self.wet = 1.0; } }
+    fn learn(&mut self, own: &Own, p: &Bands) {
+        let y = quick(&mut self.slow, p);
+        // Only while something could come back.
+        if own.still > LAGS || own.past.len() < FIRST + LAGS + RING { return; }
+        let a = 1.0 - 1.0 / 800.0; let yy: f32 = y.iter().map(|v| v * v).sum(); let (mut best, mut at) = (0.0, 0); let mut all = [0f32; LAGS];
+        for (l, s) in self.s.iter_mut().enumerate() {
+            let (_, x, talk) = &own.past[l + FIRST];
+            if *talk { let (mut xx, mut xy) = (0.0, 0.0); for b in 0..BANDS { xx += x[b] * x[b]; xy += x[b] * y[b]; } *s = [s[0] * a + xx, s[1] * a + yy, s[2] * a + xy, s[3] * a + 1.0]; }
+            let r = if s[3] < 200.0 { 0.0 } else { s[2] / (s[0] * s[1]).sqrt().max(1e-9) }; all[l] = r; if r > best { (best, at) = (r, l); }
+        }
+        // An echo has one delay. Two voices with a similar rhythm are alike at many.
+        let next = all.iter().enumerate().filter(|(l, _)| l.abs_diff(at) > 12).fold(0.0, |m, (_, r)| r.max(m));
+        self.firm = if best > SURE && best > next * CLEAR { if self.firm.0.abs_diff(at) <= 2 { (at, self.firm.1 + 1) } else { (at, 0) } } else { (at, 0) };
+        // The delay hardly ever changes, so it is kept until another one is just as clear.
+        if self.firm.1 >= 60 { if self.lag.is_none_or(|l| l.abs_diff(at) > 3) { self.g = [0.0; BANDS]; } self.lag = Some(at); }
+        else if self.lag.is_some_and(|l| all[l.saturating_sub(2)..(l + 3).min(LAGS)].iter().all(|r| *r < 0.15)) { self.lag = None; }
+        let Some(l) = self.lag else { return };
+        // How loud the echo is: most pieces are below it.
+        for b in 0..BANDS {
+            let e = Self::sent(own, l, b); if e < 1e-6 { continue; } let q = p[b] / e;
+            if self.g[b] == 0.0 { self.g[b] = q.max(1e-6); } else if q > self.g[b] { self.g[b] *= 1.05; } else { self.g[b] *= 0.988; }
+        }
+    }
+    fn sent(own: &Own, l: usize, b: usize) -> f32 { let l = l + FIRST; (l.saturating_sub(3)..l + RING).map(|i| own.past[i].0[b] * if i > l + 3 { 0.7f32.powi((i - l - 3) as i32) } else { 1.0 }).fold(0.0, f32::max) }
+    fn echo(&mut self, own: &Own, p: &Bands) -> bool {
+        let Some(l) = self.lag else { return false };
+        let (mut all, mut mine) = (0.0, 0.0);
+        for b in 0..BANDS { let e = Self::sent(own, l, b) * self.g[b] * 4.0; all += soft(p[b]); mine += soft(p[b].min(e)); }
+        let now = mine > all * 0.85 && all > 0.0 && (0..BANDS).any(|b| Self::sent(own, l, b) > 1e-6);
+        self.hold = if now { 6 } else { self.hold.saturating_sub(1) };
+        now || self.hold > 3
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Syllables of noise.
+    fn talk(secs: usize, seed: u32) -> Vec<f32> {
+        let mut r = seed; let mut n = move || { r ^= r << 13; r ^= r >> 17; r ^= r << 5; r as f32 / u32::MAX as f32 - 0.5 }; let (mut v, beat) = (0.0, 6000 + seed as usize * 37); // everybody has their own rhythm
+        (0..secs * 48000).map(|i| { if i % beat == 0 { v = (n() + 0.4).max(0.0); } n() * v * 0.4 }).collect()
+    }
+    /// How much of the echo and of the person is left after twelve seconds, taking turns of two seconds. The echo comes 400 ms late, in another tone.
+    fn left(gain: f32) -> (f32, f32) {
+        let (me, them) = (talk(30, 5), talk(30, 77)); let (mut own, mut b) = (Own::default(), Back::default()); let mut lp = 0.0;
+        let mut e = [[0f32; 2]; 2]; let on = |i: usize| i / 96000 % 2 == 0;
+        for k in 0..3000 {
+            own.say(&(k * 480..(k + 1) * 480).map(|i| if on(i) { me[i] } else { 0.0 }).collect::<Vec<_>>()); own.tick();
+            let mut x: Vec<f32> = (k * 480..(k + 1) * 480).flat_map(|i| { let q = i.checked_sub(19200).filter(|q| on(*q)).map_or(0.0, |q| me[q]); lp += (q - lp) * 0.4; let v = lp * gain + if on(i) || on(i.saturating_sub(24000)) { 0.0 } else { them[i] }; [v, v] }).collect();
+            let was = x.iter().map(|v| v * v).sum::<f32>(); b.run(&own, &mut x); b.rest(&own);
+            if k > 1200 { let r = &mut e[(!on(k * 480) && !on((k * 480).saturating_sub(24000))) as usize]; r[0] += was; r[1] += x.iter().map(|v| v * v).sum::<f32>(); }
+        }
+        (e[0][1] / e[0][0].max(1e-9), e[1][1] / e[1][0])
+    }
+    #[test]
+    fn my_echo_goes_and_the_person_stays() {
+        let (echo, them) = left(0.4); assert!(echo < 0.02 && them > 0.9, "{echo} {them}");
+        assert_eq!(left(0.0).1, 1.0);
+    }
+}

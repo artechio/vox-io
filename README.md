@@ -6,7 +6,7 @@ A light, modern voice client for Windows that works with TS3 servers.
 
 > Unofficial. Not made by, affiliated with or endorsed by TeamSpeak Systems GmbH. "TeamSpeak" is their trademark.
 
-- Noise removal, and echo cancelling that only steps in when there is an echo
+- Noise removal, and echo cancelling that steps aside once it is sure there is no echo; somebody else's echo of your voice can be removed on your side, too
 - Only your own voice passes, once it has learned it
 - Voice commands and push-to-talk
 - Noise removal for the people you listen to, whatever client they use

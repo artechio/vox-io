@@ -146,6 +146,7 @@ function onState(s) {
   const before = mine()?.channel, first = !state; state = s; drawDock(); if (first) drawServers();
   for (const c of s.clients) if (c.uid && prefs.volumes[c.uid] != null && !peers.has(c.id)) net({ op: 'volume', id: c.id, volume: prefs.volumes[c.uid] });
   for (const c of s.clients) if (c.uid && prefs.clean[c.uid] != null && !peers.has(c.id)) net({ op: 'clean', id: c.id, on: prefs.clean[c.uid] });
+  for (const c of s.clients) if (c.uid && prefs.undo[c.uid] && !peers.has(c.id)) net({ op: 'undo', id: c.id, on: true });
   for (const c of s.clients) if (c.uid && prefs.boards[c.uid] === false && !peers.has(c.id)) net({ op: 'board', id: c.id, on: false });
   keepUids(); if (trying?.carry != null && s.clients.find(c => c.id === trying.carry)?.channel === trying.c.id) trying = null;
   peers.clear(); for (const c of s.clients) peers.set(c.id, c); reunite(s.clients); quietBot(s.clients);
@@ -320,6 +321,7 @@ function person(id, at) {
     p.replaceChildren(el('h2', { dir: 'auto' }, c.name), c.game ? el('p', { dir: 'auto' }, tr('توی {0}', c.game)) : '', c.groups.length ? el('p', { dir: 'auto' }, c.groups.join(tr('، '))) : '',
       el('label.row', {}, tr('صدا'), el('input', { type: 'range', min: 0, max: 200, step: 5, value: v, oninput: e => { const x = e.target.value / 100; out.textContent = pct(e.target.value); if (c.uid) prefs.volumes[c.uid] = x; net({ op: 'volume', id, volume: x }); save(); }, onchange: () => drawTiles() }), out),
       isBot(c) ? '' : el('label.row', {}, tr('حذف نویزش'), el('input.sw', { type: 'checkbox', checked: prefs.clean[c.uid] ?? (prefs.audio.clean_in && !c.vox), onchange: e => { const on = e.target.checked; if (c.uid) prefs.clean[c.uid] = on; net({ op: 'clean', id, on }); save(); } })),
+      isBot(c) ? '' : el('label.row', { title: tr('وقتی صدای خودت ازش برمی‌گرده') }, tr('حذف اکوش'), el('input.sw', { type: 'checkbox', checked: !!prefs.undo[c.uid], onchange: e => { const on = e.target.checked; if (c.uid) { if (on) prefs.undo[c.uid] = true; else delete prefs.undo[c.uid]; } net({ op: 'undo', id, on }); save(); } })),
       c.vox && !isBot(c) ? el('label.row', {}, tr('ساندبوردش'), el('input.sw', { type: 'checkbox', checked: prefs.boards[c.uid] !== false, onchange: e => { const on = e.target.checked; if (c.uid) { if (on) delete prefs.boards[c.uid]; else prefs.boards[c.uid] = false; } net({ op: 'board', id, on }); save(); } })) : '',
       el('button.text', { onclick: () => { close(); openChat(id); } }, tr('پیام خصوصی')),
       el('button.text', { onclick: async () => { close(); const t = await ask(tr('به {0} سیخونک بزن', c.name), { ok: tr('بزن'), placeholder: tr('بیا دیگه') }); if (t != null) net({ op: 'poke', id, text: t }); } }, tr('سیخونک')),
@@ -682,7 +684,7 @@ $('#ownBtn').onclick = () => {
 /* ---------- start ---------- */
 (async () => {
   const b = await call('boot'), p = b.prefs || {};
-  const known = !!p.lang; prefs = { theme: 'artech', servers: [], rail: 'right', nickname: '', volumes: {}, clean: {}, boards: {}, game: true, keepRooms: true, panel: 'chat', botName: 'بات موزیک', botVolume: .5, ...p, notify: { mode: 'sound', volume: .6, voice: '', deaf: false, win: p.notify?.mode !== 'off', off: ['chat'], ...p.notify }, keys: { ptt: null, mute: null, deaf: null, ...p.keys }, pads: p.pads || PADS, audio: { ...b.audio, ...p.audio } };
+  const known = !!p.lang; prefs = { theme: 'artech', servers: [], rail: 'right', nickname: '', volumes: {}, clean: {}, boards: {}, undo: {}, game: true, keepRooms: true, panel: 'chat', botName: 'بات موزیک', botVolume: .5, ...p, notify: { mode: 'sound', volume: .6, voice: '', deaf: false, win: p.notify?.mode !== 'off', off: ['chat'], ...p.notify }, keys: { ptt: null, mute: null, deaf: null, ...p.keys }, pads: p.pads || PADS, audio: { ...b.audio, ...p.audio } };
   if (!prefs.led) { prefs.led = true; prefs.theme = 'artech'; } // settings from before 0.9 start with the default; a choice made after that is kept
   $('#connect').nickname.value = prefs.nickname; $('#fxLocal').value = prefs.audio.fx_local; const want = prefs.panel;
   body.dataset.panel = want || 'chat'; body.classList.toggle('noside', !want); if (want) panel(want, true);

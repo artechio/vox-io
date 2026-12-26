@@ -16,14 +16,15 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - The in-app downloads of the chat block .exe files, so hand over an installer as a zip.
 
 ## Checks (local)
-- `cargo test -p voxio-core --lib` (36 tests)
+- `cargo test -p voxio-core --lib` (39 tests)
 - `python3 test/shots.py` runs the interface flows, `python3 test/shots.py themes` takes all themes in both languages. Needs Playwright; writes to /tmp/shots.
 - `python3 test/features.py` checks single features (chat, server rail, channel passwords, moderation, settings).
 - `echo_eval` in `core/examples` shows what echo removal does to real speech; compare with PESQ. Others there: gate_eval, cmd_eval, worker_eval, spk_eval need sample recordings; parse feeds odd server messages to the library.
 
 ## How things work
 - Audio: cpal (loudest channel, never a mix) → echo cancel/noise/gain (sonora) → RNNoise → speaker gate (GE2E LSTM in `voiceid.rs`) → Opus. Voice commands: MFCC templates + DTW (`voicecmd.rs`).
-- Echo: the canceller ruins the voice when others talk and there is no echo (headset; PESQ 1.1-1.5 instead of about 4). `echo.rs` listens for a real echo (louder than -42 dB; less is leakage of a headset), and only then its output is used; otherwise the plain path, 8 ms late to match.
+- Echo: the canceller ruins the voice when others talk and there is no echo (headset; PESQ 1.1-1.5 instead of about 4), but an echo that gets through is worse. So it is on from the start and `echo.rs` lets the plain path in (8 ms late to match) only after about 6 s in which others talk, the user is silent and nothing comes back; at once if Windows calls the output headphones. An echo found later, or another device, brings the canceller back. The echo is measured against the user's own voice, never against the speaker: a quiet microphone is made louder afterwards. 0.11.0 did it the other way round (canceller only after an echo was found) and a tester with loudspeakers sent everybody's voice back. **The fix is measured in simulated rooms, not confirmed by the tester yet.**
+- Echo of somebody else (`back.rs`, `NetCmd::Undo`, a switch per person): finds the delay by comparing the syllables of the sent voice with theirs, then mutes what is no louder than the expected echo. When both talk at once, part of their voice goes with it. **Not tried on a real server.**
 - The gate keeps up to 160 ms before it opened (not with push-to-talk). Only "only my voice" catches up through `Held`; hurrying roughens the start of a phrase.
 - Voice commands: three takes in a row are more alike than the same words later, so the limit has a floor (`FLOOR` in `voicecmd.rs`). The last take is kept to be played back.
 - Own ears: `hear_music`, `hear_fx` in the audio settings and `NetCmd::Board` for one person. A client marks its voice as OpusMusic while its soundboard plays; the bot announces itself as `vox-io-bot`. **The switch of codec in the middle of a voice is not tried on a real server.**

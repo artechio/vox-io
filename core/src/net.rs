@@ -31,6 +31,8 @@ pub enum NetCmd {
     Clean { id: u16, on: Option<bool> },
     /// The soundboard of one person, for these ears only.
     Board { id: u16, on: bool },
+    /// The user's own voice comes back from this person and is left out.
+    Undo { id: u16, on: bool },
     // Moderation. The server decides who may; a refusal comes back as an error.
     Kick { id: u16, server: bool, #[serde(default)] text: String },
     /// Zero seconds is for good.
@@ -147,8 +149,8 @@ impl Voice {
     /// Quiet when nothing moved since the last time.
     fn report(&mut self, sh: &Shared) {
         if self.told != Some(self.count()) {
-            tracing::warn!("voice: {} sent, {} held back (muted or away), {} failed; {} received, {} unplayable; mic open {}, loudest {:.0} dB; speaker open {}; at the mic: peak {:.0} dB, {} clipped, {} losses; {} dropped before the network",
-                self.sent, self.held, self.failed, self.got, self.bad, sh.in_ok.load(Relaxed), self.peak, sh.out_ok.load(Relaxed), 20.0 * f32::from_bits(sh.raw_peak.swap(0, Relaxed)).max(1e-5).log10(), sh.clip.load(Relaxed), sh.lost.load(Relaxed), sh.full.load(Relaxed));
+            tracing::warn!("voice: {} sent, {} held back (muted or away), {} failed; {} received, {} unplayable; mic open {}, loudest {:.0} dB; speaker open {}; at the mic: peak {:.0} dB, {} clipped, {} losses; {} dropped before the network; echo removal {}, echo {:.0} dB against the voice",
+                self.sent, self.held, self.failed, self.got, self.bad, sh.in_ok.load(Relaxed), self.peak, sh.out_ok.load(Relaxed), 20.0 * f32::from_bits(sh.raw_peak.swap(0, Relaxed)).max(1e-5).log10(), sh.clip.load(Relaxed), sh.lost.load(Relaxed), sh.full.load(Relaxed), if sh.echo_on.load(Relaxed) { "in use" } else { "not in use" }, f32::from_bits(sh.echo_db.load(Relaxed)));
             self.told = Some(self.count());
         }
         self.peak = -100.0;
@@ -354,6 +356,7 @@ fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(
         NetCmd::Rename { name } => { let u = s.client_update().set_name(&name); u.send_with_result(con)?; }
         NetCmd::Volume { id, volume } => { sh.mix.lock().unwrap().volumes.insert(ClientId(id), volume.clamp(0.0, 3.0)); }
         NetCmd::Board { id, on } => { let b = &mut sh.mix.lock().unwrap().clean.board_off; if on { b.remove(&ClientId(id)); } else { b.insert(ClientId(id)); } }
+        NetCmd::Undo { id, on } => sh.mix.lock().unwrap().clean.undo_echo(ClientId(id), on),
         NetCmd::Clean { id, on } => { let p = &mut sh.mix.lock().unwrap().clean.pick; match on { Some(v) => { p.insert(ClientId(id), v); } None => { p.remove(&ClientId(id)); } } }
         NetCmd::Mutes => { let u = s.client_update().set_input_muted(sh.muted.load(Relaxed)).set_output_muted(sh.deaf.load(Relaxed)); u.send_with_result(con)?; }
         NetCmd::Game => {

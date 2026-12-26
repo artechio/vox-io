@@ -373,6 +373,8 @@ const EN = {
  "کانال داره می‌شنوه": "The channel hears it",
  "پخش فرمان {0}": "Play what you recorded for {0}",
  "ساندبوردش": "Their soundboard",
+ "حذف اکوش": "Remove echo",
+ "وقتی صدای خودت ازش برمی‌گرده": "When your own voice comes back from them",
  "شنیدم، ولی شبیه هیچ فرمانی نبود": "Heard you, but it did not match a command",
  "شناختم: {0}": "Got it: {0}",
  "ببرش به کانال…": "Move to a channel…",
