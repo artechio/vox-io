@@ -300,6 +300,16 @@ async def people(b):
     await g.evaluate("()=>{const s=structuredClone(state);s.clients.find(c=>c.id===5).bot=true;fire('state',s)}"); assert await g.locator('.who[data-id="5"] img[src="bot.svg"]').count() == 1
     # a closed file port is said as such
     await g.evaluate("()=>{facing=true;fire('face_sent',{ok:false,code:'port'})}"); assert await until(g, "()=>$('#toasts').textContent.includes('30033')"); return g
+async def studio(b):
+    # the studio voice is off until switched on
+    g = await page(b); await join(g); await g.click('#cfgBtn'); sw = g.locator('#cfg .f', has_text='Studio voice').locator('input'); assert not await sw.is_checked(); await sw.click(); assert await g.evaluate("()=>prefs.audio.studio===true&&last('set_audio').cfg.studio===true"); await g.screenshot(path='/tmp/shots/studio.png'); return g
+async def bright(b):
+    # a dull voice: switched for one person, kept for the next visit, never offered for a bot or yourself
+    g = await page(b); await join(g); sw = g.locator('#pop label', has_text='Clear up their voice').locator('input'); await ctx(g, '.who[data-id="2"]'); assert not await sw.is_checked(); await sw.click()
+    assert await g.evaluate("()=>JSON.stringify(net_())==='{\"op\":\"bright\",\"id\":2,\"on\":true}'&&prefs.bright[peers.get(2).uid]===true"); await g.evaluate("()=>$('#pop').hidePopover()")
+    n = await g.evaluate("()=>{const s=structuredClone(demoState),q=()=>calls.filter(c=>c[0]==='net'&&c[1].cmd.op==='bright').length,a=q();fire('state',structuredClone(s));const b=q();s.clients.find(c=>c.id===2).id=66;fire('state',s);return [b-a,q()-b,net_().id]}"); assert n[:2] == [0, 1], n
+    await ctx(g, '.who[data-id="66"]'); assert await sw.is_checked(); await sw.click(); assert await g.evaluate("()=>!Object.keys(prefs.bright).length&&net_().on===false"); await g.evaluate("()=>$('#pop').hidePopover()")
+    await ctx(g, '.who.me'); assert await sw.count() == 0; return g
 async def news(b):
     # the list of what is new: the same in the app and in CHANGELOG.md, offered once after an update and never on a new install
     g = await page(b); up = '#update'; assert await g.locator(up).is_hidden(); await g.evaluate("()=>{prefs.news='0.12.0';drawUpdate()}"); assert await g.inner_text(up) == 'New in 0.13.0'; await g.click(up)
@@ -321,5 +331,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, news, default) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, news, default) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
 if __name__ == "__main__": asyncio.run(main())

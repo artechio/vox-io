@@ -17,6 +17,8 @@ pub mod report;
 pub mod sounds;
 pub mod support;
 pub mod update;
+pub mod clear;
+pub mod studio;
 pub mod machine;
 pub mod web;
 pub mod voicecmd;

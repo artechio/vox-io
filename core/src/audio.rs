@@ -1,4 +1,5 @@
 //! Microphone pipeline (echo cancel, denoise, level, gate, opus) and playback mixer.
+use crate::clear::Clear;
 use crate::back::{Back, Own};
 use crate::dsp::{rms_db, soft_clip, Resampler};
 use crate::echo::EchoWatch;
@@ -57,12 +58,14 @@ pub struct AudioCfg {
     pub hear_fx: bool,
     /// Music bots are quieter while somebody talks.
     pub duck: bool,
+    /// The own voice as from a studio.
+    pub studio: bool,
     /// One of `morph::KINDS`, or empty.
     pub morph: String,
 }
 impl Default for AudioCfg {
     fn default() -> Self {
-        Self { input: None, output: None, noise: "strong".into(), echo: true, agc: true, mode: "voice".into(), threshold: -48.0, mic_gain: 1.0, out_gain: 1.0, fx_local: 0.6, only_me: false, commands: false, clean_in: true, undo_in: true, hear_music: true, hear_fx: true, duck: true, morph: String::new() }
+        Self { input: None, output: None, noise: "strong".into(), echo: true, agc: true, mode: "voice".into(), threshold: -48.0, mic_gain: 1.0, out_gain: 1.0, fx_local: 0.6, only_me: false, commands: false, clean_in: true, undo_in: true, hear_music: true, hear_fx: true, duck: true, studio: false, morph: String::new() }
     }
 }
 
@@ -109,6 +112,8 @@ pub struct Clean {
     /// Who may send the user's own voice back, for how many pieces they said nothing, and that voice.
     back: HashMap<ClientId, (Back, u32)>,
     own: Own,
+    /// Dull voices the user wants clear.
+    bright: HashMap<ClientId, Clear>,
 }
 impl Clean {
     pub fn wants(&self, id: &ClientId) -> bool { !self.music.contains(id) && self.pick.get(id).copied().unwrap_or(self.on && (!self.vox.contains(id) || self.raw.contains(id))) }
@@ -122,7 +127,8 @@ impl Clean {
         if music && (self.vox.contains(&id) || !self.plain.contains(&id)) { self.music.insert(id); self.heard.insert(id, Instant::now()); }
         else if !music && self.heard.get(&id).is_none_or(|t| t.elapsed() > Duration::from_millis(200)) || music { self.music.remove(&id); self.heard.remove(&id); }
     }
-    pub fn forget(&mut self, id: &ClientId) { self.heard.remove(id); self.plain.remove(id); self.board_off.remove(id); self.pick.remove(id); self.vox.remove(id); self.raw.remove(id); self.undo_pick.remove(id); self.music.remove(id); self.den.remove(id); self.back.remove(id); }
+    pub fn forget(&mut self, id: &ClientId) { self.heard.remove(id); self.plain.remove(id); self.board_off.remove(id); self.pick.remove(id); self.vox.remove(id); self.raw.remove(id); self.undo_pick.remove(id); self.music.remove(id); self.den.remove(id); self.back.remove(id); self.bright.remove(id); }
+    pub fn brighten(&mut self, id: ClientId, on: bool) { if on { self.bright.entry(id).or_default(); } else { self.bright.remove(&id); } }
     pub fn undo_echo(&mut self, id: ClientId, on: Option<bool>) { match on { Some(v) => { self.undo_pick.insert(id, v); } None => { self.undo_pick.remove(&id); } } self.back.remove(&id); }
     /// Is anybody's echo looked for at all?
     fn listens(&self) -> bool { self.undo || self.undo_pick.values().any(|v| *v) }
@@ -279,7 +285,7 @@ pub fn opus(ch: Channels, app: Application, bps: i32) -> Encoder {
 pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
     let mut cfg = sh.cfg.lock().unwrap().clone();
     let mut ver = sh.cfg_ver.load(Relaxed);
-    let mut cl = Cleaner::new(&cfg);
+    let mut under = Under::default(); let mut studio = crate::studio::Studio::default(); let mut cl = Cleaner::new(&cfg);
     let mut enc = opus(Channels::Mono, Application::Voip, 72_000);
     let _ = enc.set_packet_loss_perc(5);
     let mut fifo: Vec<f32> = Vec::new();
@@ -326,6 +332,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
         while fifo.len() - n >= FRAME {
             let mut f = [0f32; FRAME];
             for (d, s) in f.iter_mut().zip(&fifo[n..n + FRAME]) { *d = s * cfg.mic_gain; }
+            under.run(&mut f);
             n += FRAME;
             loop {
                 let far: Vec<f32> = { let mut q = sh.far.lock().unwrap(); if q.len() < FRAME { break; } q.drain(..FRAME).collect() };
@@ -333,6 +340,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
             }
             let muted = sh.muted.load(Relaxed);
             let (db, vad) = cl.near(&mut f);
+            if cfg.studio { studio.run(&mut f); }
             sh.mic_db.store(db.to_bits(), Relaxed);
             sh.echo_on.store(cl.echo(), Relaxed); sh.echo_db.store(cl.echo_level().to_bits(), Relaxed);
             let vv = sh.voice_ver.load(Relaxed);
@@ -467,6 +475,7 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
                 for (a, c) in all.iter_mut().zip(x.chunks_exact(2)) { *a += (c[0] + c[1]) * 0.5; }
             }
             clean.run(id, x);
+            if !clean.music.contains(id) { if let Some(c) = clean.bright.get_mut(id) { c.run(x); } }
             let l = (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt();
             let e = levels.entry(*id).or_insert(0.0);
             *e = e.max(l);
@@ -574,6 +583,26 @@ fn open_out<T: SizedSample + FromSample<f32> + Send + 'static>(d: &cpal::Device,
     }, move |e| on_err(e, &bad, &s2), Some(Duration::from_secs(5)))?;
     s.play()?;
     Ok(s)
+}
+
+/// Windows hands over a voice that is louder than full scale in one piece, but everything after it cuts such peaks off flat, which sounds
+/// covered and scratchy. So the voice is turned down before; it comes back slowly, or its loudness would pump.
+pub struct Under { g: f32 }
+impl Default for Under { fn default() -> Self { Self { g: 1.0 } } }
+impl Under {
+    const TOP: f32 = 0.9;
+    pub fn run(&mut self, x: &mut [f32]) {
+        let top = x.iter().fold(0f32, |m, v| m.max(v.abs())); let was = self.g;
+        if top * was > Self::TOP {
+            self.g = Self::TOP / top;
+            // Down until the first sample that is too loud, so nothing is cut and nothing clicks.
+            let at = x.iter().position(|v| v.abs() * was > Self::TOP).unwrap_or(0).max(1) as f32;
+            for (i, v) in x.iter_mut().enumerate() { *v *= was + (self.g - was) * (i as f32 / at).min(1.0); }
+        } else {
+            // 1 dB in 5 seconds.
+            self.g = (was * 1.00023).min(1.0); let n = x.len().max(1) as f32; if was < 1.0 { for (i, v) in x.iter_mut().enumerate() { *v *= was + (self.g - was) * i as f32 / n; } }
+        }
+    }
 }
 
 /// Which device it is explains a lot: a Bluetooth headset in telephone mode, a laptop microphone, eight channels.
@@ -700,6 +729,20 @@ mod tests {
         c.told(); let _ = run(&mut c, &far[..96000], &near[..96000]); assert!(c.echo());
         for _ in 0..4 { let _ = run(&mut c, &far, &near); } assert!(!c.echo()); c.told(); assert!(c.watch.near(&[0.0; FRAME]));
         for _ in 0..9 { c.watch.headphones(); c.told(); } assert!(!c.watch.near(&[0.0; FRAME]), "not without end");
+    }
+    #[test]
+    fn a_voice_is_made_clear_until_it_is_switched_off() {
+        let mut k = Clean::default(); let a = ClientId(1); k.brighten(a, true); k.brighten(a, true); assert_eq!(k.bright.len(), 1); k.brighten(a, false); assert!(k.bright.is_empty());
+        k.brighten(a, true); k.forget(&a); assert!(k.bright.is_empty());
+    }
+    #[test]
+    fn a_voice_above_full_scale_is_turned_down_and_not_cut() {
+        let tone = |a: f32| -> Vec<f32> { (0..48000).map(|i| (i as f32 * 0.05).sin() * a).collect() }; let run = |x: &mut [f32]| { let mut u = Under::default(); for c in x.chunks_exact_mut(FRAME) { u.run(c); } };
+        let (mut loud, mut soft) = (tone(1.8), tone(0.5)); run(&mut loud); run(&mut soft); assert_eq!(soft, tone(0.5));
+        assert!(loud.iter().all(|v| v.abs() <= 0.901)); assert!(loud.windows(2).all(|w| (w[1] - w[0]).abs() < 0.1));
+        // Still a plain tone: nothing but its loudness is different.
+        let (l, t) = (&loud[4800..], &tone(1.8)[4800..]); let k = l.iter().zip(t).map(|(a, b)| a * b).sum::<f32>() / t.iter().map(|b| b * b).sum::<f32>();
+        assert!(l.iter().zip(t).all(|(a, b)| (a - b * k).abs() < 0.02), "{k}");
     }
     #[test]
     fn only_what_nobody_cleaned_is_cleaned() {

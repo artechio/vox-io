@@ -2,6 +2,9 @@
 
 ## 0.15.0
 - Contacts, with a name of your own choice
+- Studio voice
+- Clear up the dull voice of one person
+- A loud microphone is no longer cut off
 - Who is muted or cannot hear, shown beside the names
 - A picture for the music bot
 - This list of what is new
