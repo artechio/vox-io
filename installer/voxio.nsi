@@ -3,6 +3,16 @@ Unicode true
 !include FileFunc.nsh
 Name "Vox I/O"
 OutFile "..\dist\VoxIO-Setup.exe"
+; Who made this and what it is, in the properties of the file. Virus scanners distrust an installer that says nothing.
+!define VER "0.14.0"
+VIProductVersion "${VER}.0"
+VIFileVersion "${VER}.0"
+VIAddVersionKey "ProductName" "Vox I/O"
+VIAddVersionKey "CompanyName" "Artech I/O Studio"
+VIAddVersionKey "FileDescription" "Vox I/O Setup"
+VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
+VIAddVersionKey "FileVersion" "${VER}"
+VIAddVersionKey "ProductVersion" "${VER}"
 InstallDir "$LOCALAPPDATA\Programs\VoxIO"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -60,8 +70,9 @@ Section
   CreateShortcut "$SMPROGRAMS\Vox IO.lnk" "$INSTDIR\VoxIO.exe"
   CreateShortcut "$DESKTOP\Vox IO.lnk" "$INSTDIR\VoxIO.exe"
   WriteRegStr HKCU "${UN}" DisplayName "Vox I/O"
+  WriteRegStr HKCU "${UN}" Publisher "Artech I/O Studio"
   WriteRegStr HKCU "${UN}" DisplayIcon "$INSTDIR\VoxIO.exe"
-  WriteRegStr HKCU "${UN}" DisplayVersion "0.13.0"
+  WriteRegStr HKCU "${UN}" DisplayVersion "${VER}"
   WriteRegStr HKCU "${UN}" UninstallString '"$INSTDIR\uninstall.exe"'
   ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\${WV}" pv
   StrCmp $0 "" 0 done

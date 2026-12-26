@@ -5,6 +5,8 @@ pub mod audio;
 pub mod decode;
 pub mod dsp;
 pub mod echo;
+pub mod even;
+pub mod find;
 pub mod face;
 pub mod game;
 pub mod ids;
@@ -133,6 +135,13 @@ impl Engine {
         self.sh.replay.store(y.len() as u32 / 480 + 100, Relaxed); // it must not hear itself and act on it
         let mut m = self.sh.mix.lock().unwrap(); m.fx.retain(|f| f.id != "~v"); m.fx.push(Fx { id: "~v".into(), data: Arc::new(d), local: 0, mic: n, vol: 1.0 }); true
     }
+    /// A clip that is not on the board yet, for your ears only; the same one again stops it.
+    pub fn try_clip(&self, id: &str, path: &std::path::Path) -> Result<bool, String> {
+        let id = format!("~t{id}"); let was = { let mut m = self.sh.mix.lock().unwrap(); let was = m.fx.iter().any(|f| f.id == id); m.fx.retain(|f| !f.id.starts_with("~t")); was };
+        if was { return Ok(false); }
+        let d = find::clip(path).map_err(|e| e.to_string())?; let n = d.len();
+        let mut m = self.sh.mix.lock().unwrap(); m.fx.retain(|f| !f.id.starts_with("~t")); m.fx.push(Fx { id, data: Arc::new(d), local: 0, mic: n, vol: 0.6 }); Ok(true)
+    }
     /// A sound for something that happened. Only you hear it, also with the others switched off.
     pub fn notify(&self, name: &str, vol: f32) {
         let Some(d) = sounds::note(name) else { return };
@@ -154,8 +163,8 @@ impl Engine {
             Some(d) => d,
             None => {
                 let d = Arc::new(match path.strip_prefix("builtin:") {
-                    Some(n) => sounds::builtin(n).ok_or("missing")?,
-                    None => decode::load_clip(path, 60).map_err(|e| e.to_string())?,
+                    Some(n) => { let mut x = sounds::builtin(n).ok_or("missing")?; even::calm(&mut x); x }
+                    None => { let mut x = decode::load_clip(path, 60).map_err(|e| e.to_string())?; even::even(&mut x); x }
                 });
                 self.clips.lock().unwrap().insert(path.into(), d.clone());
                 d

@@ -31,20 +31,21 @@ pub(crate) fn fft(x: &mut [C], tw: &[C]) {
     }
 }
 
-pub struct EchoWatch { /** Least and most the far side was ahead lately, and for how many pieces. */ ahead: (isize, isize, u32), fr: Resampler, nr: Resampler, fq: Vec<f32>, nq: Vec<f32>, far: VecDeque<f32>, near: VecDeque<f32>, win: Vec<f32>, tw: Vec<C>, s: Vec<C>, /** For its strength: what both sides share, and the power of the far one. Moments of a loud microphone count less. */ both: Vec<C>, pow: Vec<f32>, /** The same, but quick to forget: somebody who takes the headset off must not wait for the long one. */ both2: Vec<C>, pow2: Vec<f32>, /** Loudest of late on either side. */ voice: f32, loud: f32, seen: u32, none: u32, need: u32, last: f32, clear: bool }
+pub struct EchoWatch { /** Least and most the far side was ahead lately, and for how many pieces. */ ahead: (isize, isize, u32), fr: Resampler, nr: Resampler, fq: Vec<f32>, nq: Vec<f32>, far: VecDeque<f32>, near: VecDeque<f32>, win: Vec<f32>, tw: Vec<C>, s: Vec<C>, /** For its strength: what both sides share, and the power of the far one. Moments of a loud microphone count less. */ both: Vec<C>, pow: Vec<f32>, /** The same, but quick to forget: somebody who takes the headset off must not wait for the long one. */ both2: Vec<C>, pow2: Vec<f32>, /** Loudest of late on either side. */ voice: f32, loud: f32, seen: u32, none: u32, need: u32, last: f32, clear: bool, told: bool }
 impl EchoWatch {
     pub fn new() -> Self {
         let tau = std::f32::consts::TAU;
         Self { fr: Resampler::new(48000, 8000, 1), nr: Resampler::new(48000, 8000, 1), fq: vec![], nq: vec![], ahead: (isize::MAX, isize::MIN, 0), far: vec![0.0; N].into(), near: vec![0.0; N].into(),
-            win: (0..N).map(|i| 0.5 - 0.5 * (tau * i as f32 / N as f32).cos()).collect(), tw: (0..N / 2).map(|k| { let a = tau * k as f32 / N as f32; (a.cos(), -a.sin()) }).collect(), s: vec![(0.0, 0.0); N], both: vec![(0.0, 0.0); N], pow: vec![0.0; N], both2: vec![(0.0, 0.0); N], pow2: vec![0.0; N], voice: 0.0, loud: 0.0, seen: 0, none: 0, need: PROOF, last: 1.0, clear: false }
+            win: (0..N).map(|i| 0.5 - 0.5 * (tau * i as f32 / N as f32).cos()).collect(), tw: (0..N / 2).map(|k| { let a = tau * k as f32 / N as f32; (a.cos(), -a.sin()) }).collect(), s: vec![(0.0, 0.0); N], both: vec![(0.0, 0.0); N], pow: vec![0.0; N], both2: vec![(0.0, 0.0); N], pow2: vec![0.0; N], voice: 0.0, loud: 0.0, seen: 0, none: 0, need: PROOF, last: 1.0, clear: false, told: false }
     }
     /// How loud the echo is against the voice, in dB.
     pub fn level(&self) -> f32 { 10.0 * self.last.max(1e-10).log10() }
     pub fn far(&mut self, x: &[f32]) { self.fr.push(x, &mut self.fq); }
     /// Nobody can hear the speaker through this microphone, says Windows (headphones). An echo that is found still counts.
     pub fn headphones(&mut self) { self.clear = true; }
-    /// Somebody hears an echo from here, so what was proven is wrong.
-    pub fn told(&mut self) { self.clear = false; self.none = 0; self.need = DOUBT; }
+    /// Somebody hears an echo from here, so what was proven may be wrong. Once per device: whoever says it again and again,
+    /// or hears the voice through the air of the same room, must not keep the canceller on.
+    pub fn told(&mut self) { if self.told { return; } self.told = true; self.clear = false; self.none = 0; self.need = DOUBT; }
     /// True unless it is proven that there is no echo.
     pub fn near(&mut self, x: &[f32]) -> bool {
         self.nr.push(x, &mut self.nq);

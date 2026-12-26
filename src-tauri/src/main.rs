@@ -5,7 +5,7 @@ mod sys;
 mod tray;
 mod toast;
 
-use voxio_core::{voicecmd::{Job, Voice}, audio::{self, AudioCfg}, music::MusicCmd, net::{ConnectReq, NetCmd}, update, game, ids::Ids, report, apps, Emit, Engine};
+use voxio_core::{voicecmd::{Job, Voice}, audio::{self, AudioCfg}, music::MusicCmd, net::{ConnectReq, NetCmd}, update, find, game, ids::Ids, report, apps, Emit, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{fs, path::PathBuf, sync::{atomic::{AtomicBool, Ordering::Relaxed}, Arc, Mutex}, time::Duration};
@@ -26,7 +26,7 @@ fn save(p: PathBuf, s: &str) -> Result<(), String> {
 #[tauri::command]
 fn boot(a: State<App>) -> Value {
     let prefs = fs::read_to_string(a.dir.join("prefs.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(json!({}));
-    json!({ "prefs": prefs, "audio": *a.eng.sh.cfg.lock().unwrap() })
+    json!({ "prefs": prefs, "version": env!("CARGO_PKG_VERSION"), "audio": *a.eng.sh.cfg.lock().unwrap() })
 }
 #[tauri::command]
 fn save_prefs(a: State<App>, prefs: Value) -> Result<(), String> { save(a.dir.join("prefs.json"), &serde_json::to_string_pretty(&prefs).unwrap_or_default()) }
@@ -110,6 +110,15 @@ fn fx(a: State<App>, id: String, path: String, volume: f32) -> Result<bool, Stri
 fn fx_stop(a: State<App>) { a.eng.fx_stop() }
 #[tauri::command]
 fn fx_playing(a: State<App>) -> Vec<String> { a.eng.fx_playing() }
+/// Sounds from the web: a page of them, one to listen to, one to keep, one that is not wanted any more.
+#[tauri::command(async)]
+fn sound_find(q: String, page: u32) -> Result<Vec<find::Found>, String> { find::search(&q, page.max(1)).map_err(|e| { tracing::warn!("sound search: {e}"); e.to_string() }) }
+#[tauri::command(async)]
+fn sound_try(a: State<App>, url: String) -> Result<bool, String> { let p = find::fetch(&url, &a.dir.join("sounds")).map_err(|e| { tracing::warn!("sound: {e}"); e.to_string() })?; a.eng.try_clip(&url, &p) }
+#[tauri::command(async)]
+fn sound_keep(a: State<App>, url: String) -> Result<String, String> { find::fetch(&url, &a.dir.join("sounds")).map(|p| p.to_string_lossy().into_owned()).map_err(|e| { tracing::warn!("sound: {e}"); e.to_string() }) }
+#[tauri::command(async)]
+fn sound_drop(a: State<App>, path: String) { find::drop(&path, &a.dir.join("sounds")); }
 #[tauri::command(async)]
 fn bot_start(a: State<App>, name: String, volume: f32) -> Result<(), String> {
     let p = a.dir.join("bot-identity.json");
@@ -189,9 +198,9 @@ fn leave(app: &tauri::AppHandle) {
 
 /// The version waiting to be installed, if any. A copy that was built by hand is left alone.
 #[tauri::command(async)]
-fn update_check() -> Option<String> {
-    if cfg!(debug_assertions) { return None; }
-    update::check(env!("CARGO_PKG_VERSION")).map_err(|e| tracing::warn!("update check: {e}")).ok().flatten().map(|u| u.version)
+fn update_check() -> Result<Option<String>, String> {
+    if cfg!(debug_assertions) { return Ok(None); }
+    update::check(env!("CARGO_PKG_VERSION")).map(|u| u.map(|u| u.version)).map_err(|e| { tracing::warn!("update check: {e}"); e.to_string() })
 }
 /// Downloads and checks the installer, starts it and leaves. It waits for us to close, then opens the new version.
 #[tauri::command(async)]
@@ -342,7 +351,7 @@ fn main() {
             let h = w.app_handle();
             if h.state::<App>().hide.load(Relaxed) && tray::there(h) { let _ = w.hide(); } else { leave(h); }
         })
-        .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, set_audio, protect, connect, disconnect, net, mutes, monitor, fx, fx_stop, fx_playing,
+        .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, set_audio, protect, connect, disconnect, net, mutes, monitor, fx, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
             bot_start, bot_stop, bot, pick, set_keys, open_link, win,
             voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray])
         .run(tauri::generate_context!())

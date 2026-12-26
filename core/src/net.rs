@@ -191,10 +191,10 @@ struct Echoes { told: Vec<ClientId>, since: HashMap<ClientId, u32> }
 impl Echoes {
     /// Every two seconds. An echo has to last for 14 before it is said, and is said again after a minute.
     fn look(&mut self, con: &mut Connection, sh: &Shared, emit: &Emit) {
-        let now = sh.mix.lock().unwrap().clean.echoes();
+        let all = sh.mix.lock().unwrap().clean.echoes(); let now: Vec<_> = all.iter().map(|e| e.0).collect();
         if now != self.told { emit("echoes", json!(now.iter().map(|c| c.0).collect::<Vec<_>>())); self.told = now.clone(); }
         self.since.retain(|k, _| now.contains(k));
-        for id in now {
+        for (id, _) in all.into_iter().filter(|e| e.1) {
             let n = self.since.entry(id).or_insert(0); *n += 1;
             if *n % 30 == 7 && near(con, id) { let _ = c2s::OutPluginCommandRequestMessage::new(&mut std::iter::once(c2s::OutPluginCommandRequestPart { name: NAME.into(), data: ECHO.into(), target: tsclientlib::PluginTargetMode::Client, target_client_id: Some(id) })).send(con); }
         }

@@ -16,7 +16,7 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - The in-app downloads of the chat block .exe files, so hand over an installer as a zip.
 
 ## Checks (local)
-- `cargo test -p voxio-core --lib` (47 tests)
+- `cargo test -p voxio-core --lib` (54 tests)
 - `python3 test/shots.py` runs the interface flows, `python3 test/shots.py themes` takes all themes in both languages. Needs Playwright; writes to /tmp/shots.
 - `python3 test/features.py [names]` checks single features (pictures, chat, server rail, channel passwords, moderation, settings).
 - `echo_eval` in `core/examples` shows what echo removal does to real speech; compare with PESQ. Others there: gate_eval, cmd_eval, worker_eval, spk_eval need sample recordings; parse feeds odd server messages to the library.
@@ -35,7 +35,9 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - Identities: `core/src/ids.rs`, stored encrypted in `identities.json`. The old `identity.json` stays as it was. Import and export use the official client's .ini.
 - Moderation: `NetCmd::Kick`, `Ban`, `Group`… The app shows every action to everybody; the server refuses what is not allowed.
 - Sound of a program: `core/src/apps.rs` (WASAPI process loopback), queue entry `app:<pid>:<name>`. The bot is then silent for the user, who already hears the program. Spotify is DRM-locked and SoundCloud wants a secret API key, so links cannot be played directly. He tried 0.10.0 and heard nothing; now it listens to the first process of the program instead of the helper, and the music panel says whether sound arrives. **Not confirmed.**
-- Soundboard: `PADS` and `KINDS` in `app.js`, five groups of six; the clips are made in `core/src/board.rs` and `sounds.rs`, all about equally loud. `pad.kind` is a key of `KINDS` or the name of a group the user made; an empty group is not shown. New built-in clips join old settings once (`padSet`). **The clips were checked by spectrogram and level only; nobody has listened to them.**
+- Soundboard: `PADS` and `KINDS` in `app.js`, seven groups of six; the clips are made in `core/src/board.rs` and `sounds.rs`, all about equally loud. He wants it fun but never annoying: every clip from outside goes through `core/src/even.rs` (one loudness, screams held down).
+- Sounds from the web: `core/src/find.rs` reads the pages of myinstants.com (no interface for programs there), the button "Find more" in the soundboard (`FIND`, `drawFound`). A click plays only to the user, "Add" stores it in `sounds/` next to the settings (`pad.src`). Nobody's clips are shipped with the app: they belong to others. If the search finds nothing at all, the site changed: `cargo run -p voxio-core --example find_eval -- <folder> bruh`. Tried against the real site from the cloud, not on Windows yet.
+- Soundboard: `pad.kind` is a key of `KINDS` or the name of a group the user made; an empty group is not shown. New built-in clips join old settings once (`padSet`, 3 by now). **The clips were checked by spectrogram and level only; nobody has listened to them.**
 - Pictures of people: `core/src/face.rs` and `ui/face.js`, kept by the server as TS3 does it (file `/avatar`, its MD5 in `client_flag_avatar`, fetched as `/avatar_<uid>`), so the official client sees them too. One transfer at a time, asked for once a second at most. `prefs.face` is the user's own (256 px JPEG, may be empty); `prefs.faceGone` holds the sums of those taken away, so each server loses them on the next visit but keeps one set with another client. `av` in `app.js` draws picture or letter. A name has a direction of its own (`dir=auto`), so space beside a picture is given with left and right, not start and end. **Not tried on a real server.**
 - Notification sounds: `note` in `sounds.rs`; a mix entry starting with `~` is the app's own sound and also plays when others are off.
 - Log: `core/src/report.rs` shortens it while writing and takes private things out before a bug report.
@@ -46,6 +48,7 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - Lines in the log about people: `note(tab, text, icon)`; the icon names are keys of `I`.
 - Server icons: the server's own icon is fetched after connecting (`icon` event, stored small in the settings); without one `badge` in `app.js` makes a 5×5 lamp sign from the address, the same for everybody.
 - Updates: `core/src/update.rs` reads GitHub releases. A release must have the asset `VoxIO-Setup.exe` (exact name) and a tag like `v0.9.0`; the checksum comes from GitHub. The installer gets `/S /UPDATE`, waits for the app to close and opens it again. Pre-releases count.
+- By hand: `aboutRow` in the settings. Virus scanners: 0.13.0 was called `Wacatac.B!ml` by Microsoft and one more by Trapmine on VirusTotal (2 of 70, both machine guesses, the file is the one GitHub built). The installer is not signed. What helps: report it to Microsoft as a mistake, sign it (SignPath is free for open source); since then the installer says who made it.
 - A cloud session may not create releases; he publishes them himself.
 - Text: the Persian string is the key, English is in `ui/en.js`. A new string needs an entry there.
 - `ui/artech.css` sits on top of `ui/app.css`.

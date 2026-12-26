@@ -114,8 +114,8 @@ impl Clean {
     fn listens(&self) -> bool { self.undo || self.undo_pick.values().any(|v| *v) }
     /// Bots play what nobody here said, but the word of the user counts.
     fn undoes(&self, id: &ClientId) -> bool { self.undo_pick.get(id).copied().unwrap_or(self.undo && !self.music.contains(id)) }
-    /// People from whom an echo comes right now.
-    pub fn echoes(&self) -> Vec<ClientId> { let mut v: Vec<_> = self.back.iter().filter(|(_, b)| b.0.found()).map(|(k, _)| *k).collect(); v.sort_by_key(|k| k.0); v }
+    /// People from whom an echo comes, and whether it was heard just now.
+    pub fn echoes(&self) -> Vec<(ClientId, bool)> { let mut v: Vec<_> = self.back.iter().filter(|(_, b)| b.0.found()).map(|(k, b)| (*k, b.0.fresh(&self.own))).collect(); v.sort_by_key(|k| k.0.0); v }
     pub fn clear(&mut self) { *self = Self { on: self.on, no_music: self.no_music, no_fx: self.no_fx, undo: self.undo, ..Default::default() }; }
     /// 10 ms of 48 kHz stereo, in place.
     fn run(&mut self, id: &ClientId, x: &mut [f32]) {
@@ -447,8 +447,8 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
             let e = levels.entry(*id).or_insert(0.0);
             *e = e.max(l);
         });
-        // Whoever has been silent for a minute has no echo either: it would have been heard.
-        if undo { let own = &clean.own; clean.back.retain(|_, b| { b.0.rest(own, &all); b.1 += 1; b.1 < 6000 }); }
+        // Whoever has been silent for a minute is forgotten, unless what was learned is needed again.
+        if undo { let (own, pick) = (&clean.own, &clean.undo_pick); clean.back.retain(|id, b| { b.0.rest(own, &all); b.1 = b.1.saturating_add(1); b.1 < 6000 || b.0.found() || pick.get(id) == Some(&true) }); }
         for id in gone { levels.remove(&id); clean.den.remove(&id); clean.music.remove(&id); clean.heard.remove(&id); }
         if deaf { out.fill(0.0); }
         for v in out.iter_mut() { *v *= gain; }
@@ -671,6 +671,7 @@ mod tests {
         let far: Vec<f32> = (0..near.len()).map(|i| r.n() * 0.2 * (i as f32 / 11000.0).sin().abs()).collect();
         let mut c = Cleaner::new(&cfg("off", true)); let _ = run(&mut c, &far, &near); assert!(!c.echo());
         c.told(); let _ = run(&mut c, &far[..96000], &near[..96000]); assert!(c.echo());
+        for _ in 0..4 { let _ = run(&mut c, &far, &near); } assert!(!c.echo()); c.told(); assert!(!c.watch.near(&[0.0; FRAME]), "only once");
     }
     #[test]
     fn only_what_nobody_cleaned_is_cleaned() {

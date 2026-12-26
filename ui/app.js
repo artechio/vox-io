@@ -42,13 +42,15 @@ let game = null, ids = { default: '', list: [] };
 const chats = new Map([['channel', []], ['server', []]]); let tab = 'channel'; const fresh = new Set(); const peers = new Map();
 const CMDS = [['mute', 'بستن میکروفون', 'میکروفون بسته'], ['unmute', 'باز کردن میکروفون', 'میکروفون باز'], ['talk', 'نگه داشتن کلید حرف زدن', 'گوش کنید'], ['over', 'ول کردن کلید', 'حرفم تموم'], ['ptt', 'رفتن روی حالت کلید', 'برو روی کلید'], ['voice', 'رفتن روی حالت خودکار', 'برو روی خودکار'], ['deaf', 'قطع صدای بقیه', 'همه ساکت'], ['undeaf', 'وصل صدای بقیه', 'صداها وصل'], ['skip', 'آهنگ بعدی', 'آهنگ بعدی']];
 /** Groups of the soundboard. A group the user makes is known by its name. */
-const KINDS = { win: 'برد', lose: 'باخت', fun: 'شوخی', alarm: 'هشدار', game: 'بازی', mine: 'مال من' };
+const KINDS = { win: 'برد', lose: 'باخت', fun: 'شوخی', meme: 'میم', mood: 'حال‌وهوا', alarm: 'هشدار', game: 'بازی', mine: 'مال من' };
 const PADS = [['horn', 'بوق', 'alarm'], ['ding', 'دینگ', 'win'], ['rimshot', 'با دام تیس', 'fun'], ['sad', 'باختی', 'lose'], ['laser', 'لیزر', 'game'], ['drum', 'طبل', 'fun'],
   ['fanfare', 'شیپور', 'win'], ['applause', 'دست بزن', 'win'], ['levelup', 'لول آپ', 'win'], ['coin', 'سکه', 'win'], ['combo', 'کمبو', 'win'],
   ['gameover', 'گیم اوور', 'lose'], ['buzzer', 'غلطه', 'lose'], ['fall', 'سقوط', 'lose'], ['boo', 'هو', 'lose'], ['powerdown', 'خاموش شد', 'lose'],
   ['crickets', 'جیرجیرک', 'fun'], ['boing', 'فنر', 'fun'], ['raspberry', 'شیشکی', 'fun'], ['quack', 'اردک', 'fun'],
   ['siren', 'آژیر', 'alarm'], ['whistle', 'سوت داور', 'alarm'], ['count', 'شمارش', 'alarm'], ['clock', 'ساعت زنگی', 'alarm'], ['phone', 'تلفن', 'alarm'],
-  ['boom', 'انفجار', 'game'], ['shot', 'تیر', 'game'], ['reload', 'خشاب', 'game'], ['teleport', 'تلپورت', 'game'], ['heart', 'ضربان', 'game']].map(([k, name, kind]) => ({ id: k, name, kind, path: 'builtin:' + k, volume: .8 }));
+  ['boom', 'انفجار', 'game'], ['shot', 'تیر', 'game'], ['reload', 'خشاب', 'game'], ['teleport', 'تلپورت', 'game'], ['heart', 'ضربان', 'game'],
+  ['thud', 'گرومب', 'meme'], ['scratch', 'خط صفحه', 'meme'], ['sting', 'دان دان دان', 'meme'], ['slide', 'سوت کشویی', 'meme'], ['honk', 'بوق دلقک', 'meme'], ['run', 'فرار', 'meme'],
+  ['suspense', 'دلهره', 'mood'], ['violin', 'ویولن غمگین', 'mood'], ['dream', 'رؤیا', 'mood'], ['choir', 'فرشته‌ها', 'mood'], ['elevator', 'آسانسور', 'mood'], ['duel', 'دوئل', 'mood']].map(([k, name, kind]) => ({ id: k, name, kind, path: 'builtin:' + k, volume: .8 }));
 /** Built-in sounds carry a Persian name until someone renames them. */
 const padName = p => PADS.some(d => d.path === p.path && d.name === p.name) ? tr(p.name) : p.name;
 const VK = { ptt: 'حرف زدن', mute: 'میکروفون', deaf: 'صدای بقیه', over: 'نمایش روی بازی' };
@@ -121,7 +123,7 @@ function enterServer(s) { prefs.nickname = s.nickname; const old = prefs.servers
 function wipe() {
   for (const e of cells.values()) e.remove(); cells.clear(); $('#lines').replaceChildren(); guides.m = null; hero = null; state = null; talk = {}; overLines = []; overlay(); drawMini(); $('#net').textContent = ''; $('#barTitle').textContent = 'Vox I/O';
   chatUid.clear(); drawn = null; for (const k of [...chats.keys()]) if (k === 'channel') chats.set(k, []); else if (k !== 'server') chats.delete(k);
-  fresh.clear(); peers.clear(); tab = 'channel'; $('#pop').hidePopover?.(); drawChat(); drawSaved();
+  fresh.clear(); peers.clear(); echoing = new Set(); tab = 'channel'; $('#pop').hidePopover?.(); drawChat(); drawSaved();
 }
 function join(s) {
   if (body.dataset.view === 'app') { if (state) note('server', tr('اتصال قطع شد'), 'plug'); wipe(); $('#rooms').replaceChildren(); for (const q of ['#roomName', '#roomTopic']) $(q).textContent = ''; $('#net').textContent = tr('داره وصل می‌شه…'); }
@@ -336,8 +338,8 @@ function person(id, at) {
     el('button.text', { onclick: async () => { close(); const token = await ask(tr('کلید مدیر'), { dir: 'ltr', ok: tr('ثبت کن'), hint: tr('همون کلیدی که سرور بار اول نشون داد، یا مدیر بهت داده.') }); if (token?.trim()) net({ op: 'key', token }); } }, tr('کلید مدیر دارم')));
   else {
     // Automatic unless the user says otherwise; only their word is stored.
-    const self = (t, op, title = '') => el('.own', { title: title && tr(title) }, el('span', {}, tr(t)), seg(String(prefs[op][c.uid] ?? 'auto'), [['auto', tr('خودکار')], ['true', tr('روشن')], ['false', tr('خاموش')]], x => {
-      const on = x === 'auto' ? null : x === 'true'; if (c.uid) { if (on == null) delete prefs[op][c.uid]; else prefs[op][c.uid] = on; } net({ op, id, on }); save(); }));
+    const self = (t, op, title = '') => el('.own', { title: title && tr(title) }, el('span', {}, tr(t)), Object.assign(seg(String(prefs[op][c.uid] ?? 'auto'), [['auto', tr('خودکار')], ['true', tr('روشن')], ['false', tr('خاموش')]], x => {
+      const on = x === 'auto' ? null : x === 'true'; if (c.uid) { if (on == null) delete prefs[op][c.uid]; else prefs[op][c.uid] = on; } net({ op, id, on }); save(); }), { ariaLabel: tr(t) }));
     const v = Math.round((prefs.volumes[c.uid] ?? 1) * 100), out = el('output', {}, pct(v));
     p.replaceChildren(el('h2', { dir: 'auto' }, c.name), c.game ? el('p', { dir: 'auto' }, tr('توی {0}', c.game)) : '', c.groups.length ? el('p', { dir: 'auto' }, c.groups.join(tr('، '))) : '',
       el('label.row', {}, tr('صدا'), el('input', { type: 'range', min: 0, max: 200, step: 5, value: v, oninput: e => { const x = e.target.value / 100; out.textContent = pct(e.target.value); if (c.uid) prefs.volumes[c.uid] = x; net({ op: 'volume', id, volume: x }); save(); }, onchange: () => drawTiles() }), out),
@@ -413,7 +415,7 @@ function drawChat() {
   if (!l.length) box.replaceChildren(el('p.empty', {}, tr('هنوز کسی چیزی ننوشته.')));
   drawn = { tab, lang, last: l[l.length - 1] };
   if (end || !same) box.scrollTop = box.scrollHeight;
-  $('#sayIn').placeholder = tab === 'channel' ? tr('به بچه‌های کانال بگو') : tab === 'server' ? tr('به کل سرور بگو') : tr('به {0} بگو', chatName(tab));
+  $('#find input').placeholder = tr('یه اسم یا لینک بنویس'); $('#sayIn').placeholder = tab === 'channel' ? tr('به بچه‌های کانال بگو') : tab === 'server' ? tr('به کل سرور بگو') : tr('به {0} بگو', chatName(tab));
 }
 function openChat(k) { if (!chats.has(k)) chats.set(k, []); tab = k; panel('chat', true); $('#sayIn').focus(); }
 /** A server takes about a thousand bytes per message; longer text goes out in pieces, cut between words. */
@@ -457,22 +459,53 @@ let playing = [];
 const kindOf = p => p.kind || PADS.find(d => d.path === p.path)?.kind || 'mine', kindName = k => Object.hasOwn(KINDS, k) ? tr(KINDS[k]) : k.replace(/^=/, ''); // a group of the user named like one of our keys is kept as =key
 /** Groups with something in them: ours first, then those of the user. */
 const kinds = () => { const has = new Set(prefs.pads.map(kindOf)); return [...Object.keys(KINDS).filter(k => has.has(k)), ...[...has].filter(k => !Object.hasOwn(KINDS, k)).sort((a, b) => a.localeCompare(b))]; };
-let kind = '';
+/** The last button beside the groups: sounds from myinstants.com. No group can be called this. */
+const FIND = '\0';
+let kind = '', found = { q: null, page: 0, list: [], more: false, busy: false, bad: false }, findT, findNo = 0;
 function drawPads() {
   if (state) drawTiles();
-  const ks = kinds(); if (!ks.includes(kind)) kind = '';
+  const ks = kinds(); if (kind !== FIND && !ks.includes(kind)) kind = '';
   const pick = k => { const had = $('#kinds').contains(document.activeElement); kind = k; drawPads(); $('#pads').scrollTop = 0; if (had) $('#kinds [aria-pressed=true]').focus(); };
-  $('#kinds').hidden = ks.length < 2;
-  $('#kinds').replaceChildren(...['', ...ks].map(k => el('button', { ariaPressed: String(k === kind), dir: 'auto', onclick: () => pick(k) }, k ? kindName(k) : tr('همه'))));
+  $('#kinds').hidden = false; $('#find').hidden = kind !== FIND; $('#fxLuck').hidden = kind === FIND || prefs.pads.length < 2;
+  $('#kinds').replaceChildren(...['', ...(ks.length < 2 ? [] : ks), FIND].map(k => el('button' + (k === FIND ? '.find' : ''), { ariaPressed: String(k === kind), dir: 'auto', onclick: () => { pick(k); if (k === FIND) { $('#find input').focus(); if (found.q == null) look(''); } } }, k === FIND ? tr('پیدا کن') : k ? kindName(k) : tr('همه'))));
+  if (kind === FIND) return drawFound();
   const one = p => { const b = el('button.pad' + (playing.includes(p.id) ? '.on' : ''), { onclick: () => hit(p), oncontextmenu: e => { e.preventDefault(); padMenu(p, b); }, title: tr('راست‌کلیک: تنظیم این صدا') }, el('span', { dir: 'auto' }, padName(p)), el('kbd', {}, keyName(p.key))); b.dataset.id = p.id; return b; };
   $('#pads').replaceChildren(...ks.filter(k => !kind || k === kind).flatMap(k => [...(kind || ks.length < 2 ? [] : [el('h3', { dir: 'auto' }, kindName(k))]), ...prefs.pads.filter(p => kindOf(p) === k).map(one)]),
     ...(prefs.pads.length ? [] : [el('p.empty', {}, tr('هنوز صدایی نداری.'))]));
 }
+const SHELF = { '': 'داغ', '#memes': 'میم', '#reactions': 'واکنش', '#games': 'بازی', '#movies': 'فیلم', '#anime & manga': 'انیمه', '#viral': 'وایرال', '#sound effects': 'افکت', '#sports': 'ورزش' };
+function drawFound() {
+  const on = $('#shelf [aria-pressed=true]') === document.activeElement;
+  $('#shelf').replaceChildren(...Object.entries(SHELF).map(([q, t]) => el('button', { type: 'button', ariaPressed: String(q === found.q), onclick: e => { e.currentTarget.focus(); $('#find input').value = ''; clearTimeout(findT); look(q); $('#pads').scrollTop = 0; $('#shelf [aria-pressed=true]')?.focus(); } }, tr(t))));
+  if (on) $('#shelf [aria-pressed=true]')?.focus();
+  const has = new Set(prefs.pads.map(p => p.src)), top = $('#pads').scrollTop, was = document.activeElement?.closest?.('.hit')?.dataset.id, at = document.activeElement?.className;
+  const one = f => { const id = '~t' + f.url, own = has.has(f.url); return el('.hit' + (playing.includes(id) ? '.on' : ''), {},
+    el('button.try', { title: tr('فقط خودت می‌شنوی'), onclick: async e => { const b = e.currentTarget; b.ariaBusy = 'true'; try { await call('sound_try', { url: f.url }); pollFx(); } catch { toast(tr('«{0}» پخش نشد', f.name)); } b.ariaBusy = null; } }, svg(I.play), el('span', { dir: 'auto' }, f.name)),
+    el('button.take', { disabled: own, onclick: e => take(f, e.currentTarget) }, own ? tr('داریش') : tr('اضافه کن'))); };
+  const list = found.list.map((f, i) => { const e = one(f); e.dataset.id = '~t' + f.url; return e; });
+  $('#pads').replaceChildren(...list,
+    found.busy ? el('p.empty', { role: 'status' }, tr('داره می‌گرده…')) : found.bad ? el('p.empty', { role: 'status' }, tr('سایت جواب نداد'), el('button.text', { onclick: () => look(found.q, found.page || 1) }, tr('دوباره'))) : !list.length ? el('p.empty', { role: 'status' }, tr('چیزی پیدا نشد')) : found.more ? el('button.text.more', { onclick: () => look(found.q, found.page + 1) }, tr('بیشتر')) : '',
+    el('button.text.more', { onclick: () => call('open_link', { url: 'https://www.myinstants.com/' }) }, tr('از سایت {0}', 'myinstants.com')));
+  $('#pads').scrollTop = top; if (was) [...$('#pads').querySelectorAll('.hit')].find(e => e.dataset.id === was)?.querySelector(at === 'take' ? 'button.take:enabled,button.try' : 'button.try')?.focus();
+}
+/** Asks the site. An answer that comes after the next question is thrown away. */
+async function look(q, page = 1) {
+  const no = ++findNo; found = { q, page, list: page > 1 ? found.list : [], more: false, busy: true, bad: false }; if (kind === FIND) drawPads();
+  const l = await call('sound_find', { q, page }).catch(() => null); if (no !== findNo) return;
+  const fresh = (l || []).filter(f => !found.list.some(o => o.url === f.url)); found = { ...found, page: l ? page : page - 1, list: [...found.list, ...fresh], more: fresh.length > 0, busy: false, bad: !l }; if (kind === FIND) drawPads();
+}
+async function take(f, b) {
+  b.disabled = true; try { const path = await call('sound_keep', { url: f.url }); if (!prefs.pads.some(p => p.src === f.url)) prefs.pads.push({ id: crypto.randomUUID(), kind: 'meme', name: f.name, path, src: f.url, volume: .8 }); save(); toast(tr('رفت توی «{0}»', tr(KINDS.meme))); drawPads(); }
+  catch { b.disabled = false; toast(tr('«{0}» دانلود نشد', f.name)); }
+}
+$('#find').onsubmit = e => { e.preventDefault(); clearTimeout(findT); look($('#find input').value.trim()); };
+$('#find input').oninput = e => { clearTimeout(findT); findT = setTimeout(() => { const q = e.target.value.trim(); if (q !== found.q && !(!q && found.q?.[0] === '#')) look(q); }, 600); };
+$('#fxLuck').onclick = () => { const l = prefs.pads.filter(p => (!kind || kindOf(p) === kind) && !playing.includes(p.id)); if (l.length) hit(l[Math.floor(Math.random() * l.length)]); };
 async function hit(p) {
   if (muted) return toast(tr('میکروفونت بسته‌ست؛ صدا به کسی نمی‌رسه'));
   try { await call('fx', { id: p.id, path: p.path, volume: p.volume }); pollFx(); } catch { toast(tr('«{0}» پخش نشد؛ فایلش جابه‌جا شده؟', padName(p))); }
 }
-let fxT; async function pollFx() { clearTimeout(fxT); const n = (await call('fx_playing')).filter(x => x !== '~'); if (n.join() !== playing.join()) { playing = n; if (state) drawTiles(); for (const b of $('#pads').querySelectorAll('.pad')) b.classList.toggle('on', n.includes(b.dataset.id)); } if (n.length) fxT = setTimeout(pollFx, 150); }
+let fxT; async function pollFx() { clearTimeout(fxT); const n = (await call('fx_playing')).filter(x => x !== '~'); if (n.join() !== playing.join()) { playing = n; if (state) drawTiles(); for (const b of $('#pads').querySelectorAll('.pad,.hit')) b.classList.toggle('on', n.includes(b.dataset.id)); } if (n.length) fxT = setTimeout(pollFx, 150); }
 function padMenu(p, at) {
   const m = $('#pop'), close = () => m.hidePopover();
   m.replaceChildren(el('h2', { dir: 'auto' }, padName(p)), el('label.row', {}, tr('بلندی'), el('input', { type: 'range', min: 0, max: 1.5, step: .05, value: p.volume, oninput: e => { p.volume = +e.target.value; save(); } })),
@@ -480,12 +513,12 @@ function padMenu(p, at) {
     el('label.row', {}, tr('دسته'), el('select', { onkeydown: e => { if (/^Arrow(Up|Down)$/.test(e.key) && !e.target.matches(':open')) { e.preventDefault(); e.target.showPicker(); } }, onchange: async e => { const to = e.target.value; close(); if (to) p.kind = to; else { const n = (await ask(tr('اسم دسته'), { ok: tr('بساز') }))?.trim(); if (!n) return; p.kind = [...new Set([...Object.keys(KINDS), ...kinds()])].find(k => kindName(k) === n) || (Object.hasOwn(KINDS, n) || n[0] === '=' ? '=' + n : n); } if (kind) kind = p.kind; save(); drawPads(); } },
       ...[...new Set([...Object.keys(KINDS), ...kinds()])].map(k => el('option', { value: k, selected: k === kindOf(p) }, kindName(k))), el('option', { value: '' }, tr('دسته‌ی تازه…')))),
     el('button.text', { onclick: async e => { e.target.textContent = tr('کلیدش رو بزن…'); const k = await grab(); if (k !== undefined) p.key = k; save(); pushKeys(); drawPads(); close(); } }, p.key ? tr('کلید: {0}', keyName(p.key)) : tr('کلید میانبر')),
-    el('button.text.del', { onclick: () => { close(); prefs.pads.splice(prefs.pads.indexOf(p), 1); save(); pushKeys(); drawPads(); } }, tr('حذف')));
+    el('button.text.del', { onclick: () => { close(); prefs.pads.splice(prefs.pads.indexOf(p), 1); if (p.src && !prefs.pads.some(x => x.path === p.path)) call('sound_drop', { path: p.path }); save(); pushKeys(); drawPads(); } }, tr('حذف')));
   place(m, at);
 }
 $('#fxAdd').onclick = async () => {
-  for (const path of await call('pick')) prefs.pads.push({ id: crypto.randomUUID(), kind: kind || 'mine', name: path.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), path, volume: .8 });
-  save(); drawPads();
+  for (const path of await call('pick')) prefs.pads.push({ id: crypto.randomUUID(), kind: kind === FIND || !kind ? 'mine' : kind, name: path.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), path, volume: .8 });
+  if (kind === FIND) kind = 'mine'; save(); drawPads();
 };
 
 /* ---------- hotkeys ---------- */
@@ -701,7 +734,17 @@ $('#update').onclick = async () => {
   if (!await ask(tr('برنامه بسته می‌شه و با نسخه‌ی {0} باز می‌شه.', fa(newer)), { ok: tr('نصب کن'), confirm: true })) return;
   fetching = true; drawUpdate(); try { await call('update_install'); } catch { fetching = false; drawUpdate(); toast(tr('به‌روزرسانی نشد؛ یه بار دیگه بزن')); }
 };
-const lookForUpdate = async () => { if (fetching) return; newer = await call('update_check').catch(() => null) || newer; drawUpdate(); };
+/** True when it could be asked. */
+const lookForUpdate = async () => { if (fetching) return true; try { newer = await call('update_check') || newer; drawUpdate(); return true; } catch { return false; } };
+let version = '';
+/** The version, and a button that looks for a newer one now. */
+function aboutRow() {
+  const say = el('span', { role: 'status' }), b = el('button.text', { type: 'button', onclick: async () => {
+    if (newer) return $('#update').click(); b.disabled = true; say.textContent = tr('داره می‌گرده…'); const ok = await lookForUpdate(); b.disabled = false;
+    say.textContent = !ok ? tr('نشد؛ اینترنتت وصله؟') : newer ? '' : tr('تازه‌ترین نسخه رو داری'); name(); } });
+  const name = () => { b.textContent = newer ? tr('به‌روزرسانی به {0}', fa(newer)) : tr('چک کردن آپدیت'); }; name();
+  return el('.about', {}, el('bdi', {}, 'Vox I/O ' + version), b, say);
+}
 
 /* ---------- your own server ---------- */
 $('#connect .sponsor').onclick = visitSponsor;
@@ -724,7 +767,7 @@ $('#ownBtn').onclick = () => {
   const b = await call('boot'), p = b.prefs || {};
   const known = !!p.lang; prefs = { theme: 'artech', servers: [], rail: 'right', nickname: '', volumes: {}, clean: {}, boards: {}, undo: {}, game: true, face: '', faceSum: '', faceGone: [], keepRooms: true, panel: 'chat', botName: 'بات موزیک', botVolume: .5, ...p, notify: { mode: 'sound', volume: .6, voice: '', deaf: false, win: p.notify?.mode !== 'off', off: ['chat'], ...p.notify }, keys: { ptt: null, mute: null, deaf: null, over: null, ...p.keys }, over: { ...OVER, ...p.over }, shut: p.shut === 'tray' ? 'tray' : 'quit', mini: { pin: true, at: null, ...p.mini }, pads: p.pads || structuredClone(PADS), audio: { ...b.audio, ...p.audio } };
   // Sounds that came later join once; what the user took out stays out.
-  if (!prefs.padSet) { prefs.padSet = 2; if (p.pads) prefs.pads = [...p.pads, ...structuredClone(PADS.slice(6)).filter(d => !p.pads.some(x => x.path === d.path))]; }
+  version = b.version || ''; const since = { 3: PADS.length, 2: 30 }[prefs.padSet] ?? 6; prefs.padSet = 3; if (p.pads) prefs.pads = [...p.pads, ...structuredClone(PADS.slice(since)).filter(d => !p.pads.some(x => x.path === d.path))];
   if (!prefs.led) { prefs.led = true; prefs.theme = 'artech'; } // settings from before 0.9 start with the default; a choice made after that is kept
   $('#connect').nickname.value = prefs.nickname; $('#fxLocal').value = prefs.audio.fx_local; const want = prefs.panel;
   body.dataset.panel = want || 'chat'; body.classList.toggle('noside', !want); if (want) panel(want, true);

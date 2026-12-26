@@ -128,6 +128,8 @@ impl Back {
     }
     /// An echo is known to come from this person.
     pub fn found(&self) -> bool { self.me.proven || self.rest.proven }
+    /// And that was heard just now, not only true when the user last said something.
+    pub fn fresh(&self, own: &Own) -> bool { self.me.proven && own.still <= LAGS || self.rest.proven && self.others.still <= LAGS }
     /// Called after every piece with the sum of everybody as `run` left them. Somebody who sent nothing was silent, and that is worth knowing too.
     pub fn rest(&mut self, own: &Own, all: &[f32]) {
         if self.now.is_empty() { self.learn(own, &[0.0; BANDS]); self.wet = None; self.others.say(all); }

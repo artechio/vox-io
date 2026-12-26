@@ -70,6 +70,10 @@ async def settings(b):
     g = await page(b); await join(g); await g.evaluate("()=>{$('#vol input').value=.5;$('#vol input').dispatchEvent(new Event('input'))}"); assert await g.evaluate("()=>prefs.audio.out_gain===.5&&$('#vol output').textContent==='50%'")
     await g.click('#outBtn'); await g.locator('#pop .dev', has_text='Realtek').click(); assert await g.evaluate("()=>prefs.audio.output==="+"'b'")
     await g.click('#outBtn'); assert await g.locator('#pop .dev[aria-pressed=true]').inner_text() == 'Headphones (Realtek Audio)'; await g.locator('#pop .dev').first.click(); assert await g.evaluate("()=>prefs.audio.output===null")
+    # looking for a new version by hand: none, no net, one
+    await g.click('#cfgBtn'); ab, up = g.locator('#cfg .about'), g.locator('#cfg .about button'); assert 'Vox I/O 0.13.0' in await ab.inner_text()
+    await up.click(); assert await until(g, "()=>$('#cfg .about').textContent.includes('latest version')"); await g.evaluate("()=>{window.offline=true}"); await up.click(); assert await until(g, "()=>$('#cfg .about').textContent.includes('Are you online')")
+    await g.evaluate("()=>{window.offline=false;window.demoUpdate='0.20.0'}"); await up.click(); assert await until(g, "()=>$('#cfg .about button').textContent==='Update to 0.20.0'") and await g.locator('#update').is_visible(); await up.click(); assert '0.20.0' in await g.inner_text('#dlg'); await g.click('#dlg .text'); await g.keyboard.press('Escape')
     await g.click('#cfgBtn')
     for k in ('voice', 'notify', 'look', 'safe', 'keys', 'sound'): await g.click(f'#cfg [data-tab={k}] >> nth=0'); assert await g.locator('#cfg fieldset').count() > 0
     await g.click('#cfg [data-tab=notify] >> nth=0'); n = "()=>calls.filter(c=>c[0]==='notify').length"; a = await g.evaluate(n); await g.locator('.note-row .sw').nth(4).click(); await g.evaluate(f"()=>({PM})(2,'x','y')"); assert await g.evaluate(n) == a
@@ -112,10 +116,10 @@ async def hear(b):
     await g.evaluate("()=>{const s=structuredClone(state);const a=s.clients.find(c=>c.id===5),b=s.clients.find(c=>c.id===2);a.id=2;b.id=5;fire('state',s)}")
     n = await g.evaluate("()=>calls.filter(c=>c[0]==='toast').length"); await g.evaluate("()=>{prefs.notify.win=false;fire('chat',{kind:'private',from:2,peer:2,name:'Arman_x',text:'x'})}"); assert n == await g.evaluate("()=>calls.filter(c=>c[0]==='toast').length"); return g
 async def board(b):
-    # five groups of six; a click on a group shows that one, playing does not lose it
+    # seven groups of six; a click on a group shows that one, playing does not lose it
     g = await page(b); await join(g); await g.click('#panels [data-panel=fx]'); ks, pads = g.locator('#kinds button'), g.locator('.pad')
-    assert await ks.all_inner_texts() == ['All', 'Win', 'Fail', 'Jokes', 'Alerts', 'Game'] and await pads.count() == 30 and await g.locator('#pads h3').count() == 5
-    for i in range(1, 6): await ks.nth(i).click(); assert await pads.count() == 6 and await g.locator('#pads h3').count() == 0 and await ks.nth(i).get_attribute('aria-pressed') == 'true'
+    assert await ks.all_inner_texts() == ['All', 'Win', 'Fail', 'Jokes', 'Memes', 'Mood', 'Alerts', 'Game', 'Find more'] and await pads.count() == 42 and await g.locator('#pads h3').count() == 7
+    for i in range(1, 8): await ks.nth(i).click(); assert await pads.count() == 6 and await g.locator('#pads h3').count() == 0 and await ks.nth(i).get_attribute('aria-pressed') == 'true'
     await g.evaluate("()=>{window.fxOn=['boom']}"); await g.locator('.pad', has_text='Explosion').click(); await g.wait_for_timeout(100); assert await pads.count() == 6 and await g.evaluate("()=>last('fx').path==='builtin:boom'"); await g.evaluate("()=>{window.fxOn=[]}")
     # a file goes to the group on screen; into another group and into a new one by the menu, also one that is named like a method
     await g.click('#fxAdd'); assert await pads.count() == 7 and await g.evaluate("()=>prefs.pads.at(-1).kind==='game'")
@@ -123,13 +127,24 @@ async def board(b):
     for n in ('constructor', 'fun', 'Mine', 'سه نفره'):
         await ctx(g, '.pad:has-text("new clip")'); await g.locator('#pop select').select_option(''); await g.fill('#dlg input', n); await g.press('#dlg input', 'Enter'); await until(g, f"()=>kindName(prefs.pads.at(-1).kind)==='{n}'&&document.querySelector('#kinds [aria-pressed=true]').textContent==='{n}'"); assert await pads.count() == 1
     # taken out: the empty group goes, everything is shown again
-    await ctx(g, '.pad'); await g.locator('#pop .del').click(); assert await pads.count() == 30 and await ks.count() == 6
+    await ctx(g, '.pad'); await g.locator('#pop .del').click(); assert await pads.count() == 42 and await ks.count() == 9
     # settings from before: the new ones join once, what was removed or renamed stays that way
-    assert await g.evaluate("()=>prefs.padSet") == 2
-    for old, n, setno in (('[{"id":"horn","name":"Tuut","path":"builtin:horn","volume":1},{"id":"q","name":"mine","path":"C:/q.mp3","volume":1}]', 26, 0), ('[]', 0, 2)):
+    assert await g.evaluate("()=>prefs.padSet") == 3
+    for old, n, setno in (('[{"id":"horn","name":"Tuut","path":"builtin:horn","volume":1},{"id":"q","name":"mine","path":"C:/q.mp3","volume":1}]', 38, 0), ('[{"id":"horn","name":"Tuut","path":"builtin:horn","volume":1},{"id":"q","name":"mine","path":"C:/q.mp3","volume":1}]', 14, 2), ('[]', 0, 3)):
         c = await b.new_context(viewport={'width': 1120, 'height': 720}); o = await c.new_page(); await o.add_init_script('window.demoPrefs={"guided":true,"toured":true,"led":true,"lang":"en","padSet":%d,"pads":%s,"servers":[{"address":"a","nickname":"S"}]}' % (setno, old))
         await o.add_init_script(path=str(R/'test/mock.js')); await o.goto(f'file://{R}/ui/index.html'); await o.wait_for_timeout(200); await join(o); await o.click('#panels [data-panel=fx]')
-        assert await o.locator('.pad').count() == n and await o.locator('#kinds').is_visible() == bool(n); assert not n or await o.evaluate("()=>prefs.pads[0].name==='Tuut'&&kindOf(prefs.pads[0])==='alarm'&&kindOf(prefs.pads[1])==='mine'&&!prefs.pads.some(p=>p.id==='ding')"); await c.close()
+        assert await o.locator('.pad').count() == n and await o.locator('#kinds .find').is_visible(); assert not n or await o.evaluate("()=>prefs.pads[0].name==='Tuut'&&kindOf(prefs.pads[0])==='alarm'&&kindOf(prefs.pads[1])==='mine'&&!prefs.pads.some(p=>p.id==='ding')"); await c.close()
+    # sounds from the web: listen, take, more, an answer that comes too late, no answer
+    await ks.last.click(); hits = g.locator('.hit'); assert await until(g, "()=>document.querySelectorAll('.hit').length===8") and await pads.count() == 0 and await g.locator('#find').is_visible()
+    await hits.nth(1).locator('.try').click(); assert await g.evaluate("()=>last('sound_try').url===found.list[1].url") and await g.evaluate("()=>prefs.pads.length") == 42
+    await g.evaluate("()=>{window.fxOn=['~t'+found.list[1].url];pollFx()}"); assert await until(g, "()=>document.querySelectorAll('.hit.on').length===1"); await g.evaluate("()=>{window.fxOn=[]}")
+    await hits.nth(1).locator('.take').click(); assert await until(g, "()=>prefs.pads.length===43&&prefs.pads.at(-1).kind==='meme'&&prefs.pads.at(-1).name==='Popular sound 2'") and await hits.nth(1).locator('.take').is_disabled()
+    await g.locator('.more', has_text='More').click(); assert await until(g, "()=>document.querySelectorAll('.hit').length===16"); await g.locator('.more', has_text='More').click(); assert await until(g, "()=>!found.busy&&!found.more")
+    await g.locator('#shelf button', has_text='Reactions').click(); assert await until(g, "()=>found.q==='#reactions'&&!found.busy") and await g.locator('#shelf [aria-pressed=true]').inner_text() == 'Reactions'
+    await g.fill('#find input', 'slow'); await g.press('#find input', 'Enter'); await g.fill('#find input', 'bruh'); await g.press('#find input', 'Enter'); await g.wait_for_timeout(500); assert (await hits.first.inner_text()).startswith('bruh') and await g.evaluate("()=>document.activeElement.type") == 'search'
+    await g.fill('#find input', 'none'); assert await until(g, "()=>$('#pads').textContent.includes('Nothing found')"); await g.evaluate("()=>{window.offline=true}"); await g.fill('#find input', 'x'); assert await until(g, "()=>$('#pads').textContent.includes('did not answer')"); await g.evaluate("()=>{window.offline=false}"); await g.locator('#pads .text', has_text='Try again').click(); assert await until(g, "()=>document.querySelectorAll('.hit').length===8")
+    await ks.nth(4).click(); assert await pads.count() == 7; await ctx(g, '.pad:has-text("Popular sound 2")'); await g.locator('#pop .del').click(); assert await g.evaluate("()=>last('sound_drop').path.endsWith('-1-1.mp3')") and await pads.count() == 6
+    await g.click('#fxLuck'); assert await g.evaluate("()=>PADS.find(p=>p.path===last('fx').path).kind") == 'meme'
     return g
 
 async def over(b):
