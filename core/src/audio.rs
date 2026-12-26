@@ -378,6 +378,9 @@ pub fn device_thread(sh: Arc<Shared>, tx: SyncSender<Vec<f32>>) {
     let (mut wi, mut wo) = (None, None);
     let (bi, bo) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
     let mut next_try = Instant::now();
+    // A missing device is tried every two seconds; the log needs to hear about it once.
+    let (mut li, mut lo) = (String::new(), String::new());
+    let say = |last: &mut String, now: String| if *last != now { tracing::warn!("{now}"); *last = now; };
     loop {
         let (ci, co) = { let c = sh.cfg.lock().unwrap(); (c.input.clone(), c.output.clone()) };
         if wi != Some(ci.clone()) || bi.swap(false, Relaxed) { si = None; wi = Some(ci.clone()); next_try = Instant::now(); }
@@ -390,7 +393,8 @@ pub fn device_thread(sh: Arc<Shared>, tx: SyncSender<Vec<f32>>) {
                         SampleFormat::F32 => open_in::<f32>(&d, c.config(), tx.clone(), bi.clone()),
                         SampleFormat::I16 => open_in::<i16>(&d, c.config(), tx.clone(), bi.clone()),
                         SampleFormat::I32 => open_in::<i32>(&d, c.config(), tx.clone(), bi.clone()),
-                        f => Err(anyhow!("format {f}")) } })().map_err(|e| tracing::warn!("mic: {e}")).ok();
+                        f => Err(anyhow!("format {f}")) } })().map_err(|e| say(&mut li, format!("mic: {e:#}"))).ok();
+                if si.is_some() { say(&mut li, "mic: open".into()); }
             }
             if so.is_none() {
                 so = (|| { let d = pick(&co, false)?; let c = d.default_output_config()?;
@@ -398,7 +402,8 @@ pub fn device_thread(sh: Arc<Shared>, tx: SyncSender<Vec<f32>>) {
                         SampleFormat::F32 => open_out::<f32>(&d, c.config(), sh.clone(), bo.clone()),
                         SampleFormat::I16 => open_out::<i16>(&d, c.config(), sh.clone(), bo.clone()),
                         SampleFormat::I32 => open_out::<i32>(&d, c.config(), sh.clone(), bo.clone()),
-                        f => Err(anyhow!("format {f}")) } })().map_err(|e| tracing::warn!("speaker: {e}")).ok();
+                        f => Err(anyhow!("format {f}")) } })().map_err(|e| say(&mut lo, format!("speaker: {e:#}"))).ok();
+                if so.is_some() { say(&mut lo, "speaker: open".into()); }
             }
         }
         sh.in_ok.store(si.is_some(), Relaxed);

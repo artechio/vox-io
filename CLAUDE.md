@@ -26,8 +26,12 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - `vendor/tsclientlib` is patched: unreadable or missing values become defaults instead of dropping the whole message, and a move into an unknown channel still counts (`utils/ts-bookkeeping`).
 
 ## Open problem: voice on a real server
-An older version sent and played no voice. It still thought he was in the default channel, which needs talk power, after the server had moved the user. The library patches above should fix the stale channel. **Not confirmed on a real server yet; ask how 0.7+ behaves.** If it still fails:
-1. `core/src/net.rs` drops voice when `con.can_send_audio()` is false. Send unless muted or away and let the server decide.
-2. tsclientlib ignores incoming unencrypted voice based on the local copy of the channel (`intern_can_receive_unencrypted_audio`). Only do so when the server is ForcedOn.
-3. The strip says "Sending" even when talk power is missing. Show the reason.
-4. Log how many voice packets went out and came in, and whether the microphone and speaker opened. The log is `log.txt` in the app config folder (Settings → Error log).
+An older version sent and played no voice. It still thought he was in the default channel, which needs talk power, after the server had moved the user. Fixed in the code, **not confirmed on a real server yet; ask how the first build after 0.8.0 behaves**:
+- Vendored library: unreadable values no longer drop a message, so the channel stays current. Incoming voice is judged by our own mute setting, and unencrypted voice is refused only when the server is ForcedOn.
+- `core/src/net.rs` sends unless muted or away; talk power is left to the server. A mute pressed while connecting is sent once connected.
+- The strip says so when talk power is missing or he is away.
+- `log.txt` (Settings → Error log) has: mic/speaker open or why not, talk power and encryption of the current channel, first packet each way, and counts every 30 s while they change.
+
+How to read the log if it still fails: 0 sent with a loud mic → our gate; sent but unheard, talk power too low → server permission; received but silent → "unplayable" or the speaker; 0 received while others talk → network or server.
+
+A cloud session cannot test this: its network blocks UDP.

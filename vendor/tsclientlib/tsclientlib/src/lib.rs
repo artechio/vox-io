@@ -944,7 +944,8 @@ impl Connection {
 		if let ConnectionState::Connected { con, book } = &mut self.state {
 			if !Self::intern_can_send_audio(book, &self.options) {
 				let span = self.span.clone();
-				warn!(parent: span, "Sending audio while muted");
+				// Not a warning: the local copy can be wrong, so callers may leave it to the server.
+				debug!(parent: span, "Sending audio while muted");
 			}
 			con.client.send_packet(packet).map_err(Error::SendPacket)?;
 			Ok(())
@@ -1089,26 +1090,13 @@ impl Connection {
 		}
 	}
 
-	/// If the current channel (and server) allow unencrypted voice packets.
+	/// If the server allows unencrypted voice packets.
 	///
-	/// For whisper packets, only the server setting is checked.
+	/// The setting of the channel is not checked: the local copy of it, or of the channel we are
+	/// in, can be stale, and then every voice packet would be thrown away.
 	#[cfg(feature = "audio")]
-	fn intern_can_receive_unencrypted_audio(book: &data::Connection, whisper: bool) -> bool {
-		match book.server.codec_encryption_mode {
-			CodecEncryptionMode::ForcedOn => false,
-			CodecEncryptionMode::ForcedOff => true,
-			CodecEncryptionMode::PerChannel => {
-				if whisper {
-					return true;
-				}
-				if let Some(own_client) = book.clients.get(&book.own_client) {
-					if let Some(own_channel) = book.channels.get(&own_client.channel) {
-						return own_channel.is_unencrypted.unwrap_or(true);
-					}
-				}
-				true
-			}
-		}
+	fn intern_can_receive_unencrypted_audio(mode: CodecEncryptionMode) -> bool {
+		mode != CodecEncryptionMode::ForcedOn
 	}
 
 	fn poll_next(&mut self, cx: &mut Context) -> Poll<Option<Result<StreamItem>>> {
@@ -1217,7 +1205,9 @@ impl Connection {
 						}
 						#[cfg(feature = "audio")]
 						ProtoStreamItem::Audio(audio) => {
-							if !Self::intern_can_receive_audio(book, &self.options) {
+							// Only what we asked for ourselves counts. The server's copy of our own
+							// client is never corrected after the first message.
+							if self.options.output_muted || !self.options.output_hardware_enabled {
 								info!("Received audio packet while output is muted, ignoring");
 							} else {
 								let encrypted = !audio
@@ -1226,11 +1216,10 @@ impl Connection {
 									.header()
 									.flags()
 									.contains(tsproto_packets::packets::Flags::UNENCRYPTED);
-								let whisper = audio.data().packet().header().packet_type()
-									== PacketType::VoiceWhisper;
 								if encrypted
-									|| Self::intern_can_receive_unencrypted_audio(book, whisper)
-								{
+									|| Self::intern_can_receive_unencrypted_audio(
+										book.server.codec_encryption_mode,
+									) {
 									return Poll::Ready(Some(Ok(StreamItem::Audio(audio))));
 								} else {
 									info!(

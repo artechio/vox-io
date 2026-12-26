@@ -9,7 +9,7 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tsclientlib::messages::c2s;
 use tsclientlib::{
-    data, events::{Event, PropertyId, PropertyValue}, prelude::*, ChannelId, ClientId, ClientType, Connection, DisconnectOptions, Error,
+    audio::Error as AudioError, data, events::{Event, PropertyId, PropertyValue}, prelude::*, ChannelId, ClientId, ClientType, Connection, DisconnectOptions, Error,
     Identity, MessageTarget, OutCommandExt, StreamItem,
 };
 use tsproto_packets::packets::AudioData;
@@ -103,6 +103,36 @@ fn snapshot(con: &Connection) -> Option<Value> {
     Some(json!({ "server": s.server.name, "me": s.own_client.0, "channels": channels, "clients": clients }))
 }
 
+/// Counts voice in both directions, so the log can tell where it gets lost. No names, no addresses.
+#[derive(Default)]
+struct Voice { sent: u64, held: u64, failed: u64, got: u64, bad: u64, why: String, peak: f32, told: Option<(u64, u64, u64, u64, u64)>, room: String }
+
+impl Voice {
+    fn count(&self) -> (u64, u64, u64, u64, u64) { (self.sent, self.held, self.failed, self.got, self.bad) }
+    fn fail(&mut self, e: String) { if self.why != e { tracing::warn!("voice problem: {e}"); self.why = e; } }
+    /// Quiet when nothing moved since the last time.
+    fn report(&mut self, sh: &Shared) {
+        if self.told != Some(self.count()) {
+            tracing::warn!("voice: {} sent, {} held back (muted or away), {} failed; {} received, {} unplayable; mic open {}, loudest {:.0} dB; speaker open {}",
+                self.sent, self.held, self.failed, self.got, self.bad, sh.in_ok.load(Relaxed), self.peak, sh.out_ok.load(Relaxed));
+            self.told = Some(self.count());
+        }
+        self.peak = -100.0;
+    }
+    /// What the server lets us do where we are now, as far as we know.
+    fn room(&mut self, con: &Connection) {
+        let Ok(s) = con.get_state() else { return };
+        let r = match s.clients.get(&s.own_client) {
+            None => "own client unknown".into(),
+            Some(c) => match s.channels.get(&c.channel) {
+                None => "own channel unknown".into(),
+                Some(ch) => format!("talk power {} of {}, granted {}, unencrypted {:?}, server encryption {:?}", c.talk_power, ch.needed_talk_power.unwrap_or(0), c.talk_power_granted, ch.is_unencrypted, s.server.codec_encryption_mode),
+            },
+        };
+        if r != self.room { tracing::warn!("channel: {r}"); self.room = r; }
+    }
+}
+
 pub async fn next(con: &mut Connection) -> Option<Result<StreamItem, Error>> { con.events().next().await }
 
 pub async fn say_goodbye(con: &mut Connection) {
@@ -113,7 +143,12 @@ pub async fn say_goodbye(con: &mut Connection) {
 
 pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut rx: mpsc::UnboundedReceiver<NetCmd>, me: Arc<std::sync::Mutex<Option<(u64, String)>>>, gen: u32) {
     emit("status", json!({ "state": "connecting" }));
-    let mut con = match options(&req, id).input_muted(sh.muted.load(Relaxed)).output_muted(sh.deaf.load(Relaxed)).connect() {
+    let mutes = || (sh.muted.load(Relaxed), sh.deaf.load(Relaxed));
+    // What the server last heard from us. The local copy of the server is not asked: it can be stale.
+    let mut told = mutes();
+    let mut away = false;
+    let mut voice = Voice { peak: -100.0, ..Default::default() };
+    let mut con = match options(&req, id).input_muted(told.0).output_muted(told.1).connect() {
         Ok(c) => c,
         Err(e) => { let (code, detail) = err_code(&e); emit("status", json!({ "state": "off", "code": code, "detail": detail })); return; }
     };
@@ -123,6 +158,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
     let mut bye: Option<Value> = None;
     let mut tick = tokio::time::interval(Duration::from_millis(66));
     let mut stat = tokio::time::interval(Duration::from_secs(2));
+    let mut log = tokio::time::interval_at(tokio::time::Instant::now() + Duration::from_secs(30), Duration::from_secs(30));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut talking = false;
     loop {
@@ -132,7 +168,11 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 Some(Err(e)) => { let (code, detail) = err_code(&e); bye = Some(json!({ "state": "off", "code": code, "detail": detail })); break; }
                 Some(Ok(StreamItem::Audio(p))) => {
                     let from = match p.data().data() { AudioData::S2C { from, .. } | AudioData::S2CWhisper { from, .. } => ClientId(*from), _ => continue };
-                    let _ = sh.mix.lock().unwrap().handler.handle_packet(from, p);
+                    if voice.got == 0 { tracing::warn!("first voice packet received"); }
+                    voice.got += 1;
+                    let r = sh.mix.lock().unwrap().handler.handle_packet(from, p);
+                    // Late or doubled packets are normal on a network; the rest would mean silence.
+                    if let Err(e) = r { voice.bad += 1; if matches!(e, AudioError::UnsupportedCodec(_) | AudioError::CreateDecoder(_) | AudioError::GetPacketSample(_)) { voice.fail(e.to_string()); } }
                 }
                 Some(Ok(StreamItem::BookEvents(evs))) => {
                     dirty = true;
@@ -146,6 +186,8 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                             if !welcome.trim().is_empty() { emit("chat", json!({ "kind": "server", "system": true, "text": welcome })); }
                         }
                         emit("status", json!({ "state": "on" }));
+                        // The button may have been pressed while we were connecting.
+                        if told != mutes() && on_cmd(&mut con, NetCmd::Mutes, &sh, &emit).is_ok() { told = mutes(); }
                     }
                     for e in evs { on_event(&con, e, &sh, &emit, &mut bye); }
                 }
@@ -159,13 +201,27 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 }
                 Some(Ok(_)) => {}
             },
-            Some(p) = arx.recv() => { if con.can_send_audio() { let _ = con.send_audio(p); } }
-            c = rx.recv() => match c {
-                None | Some(NetCmd::Quit) => { if sh.gen.load(Relaxed) == gen { *sh.sink.lock().unwrap() = None; emit("status", json!({ "state": "off" })); } say_goodbye(&mut con).await; return; }
-                Some(c) => { if let Err(e) = on_cmd(&mut con, c, &sh, &emit) { let (code, detail) = err_code(&e); emit("error", json!({ "code": code, "detail": detail })); } }
+            // Talk power is for the server to judge. Refusing here on a stale copy made us silent for good.
+            Some(p) = arx.recv() => if sh.muted.load(Relaxed) || away { voice.held += 1; } else {
+                match con.send_audio(p) {
+                    Ok(()) => { if voice.sent == 0 { tracing::warn!("first voice packet sent"); } voice.sent += 1; }
+                    Err(e) => { voice.failed += 1; voice.fail(e.to_string()); }
+                }
             },
+            c = rx.recv() => match c {
+                None | Some(NetCmd::Quit) => { if sh.gen.load(Relaxed) == gen { *sh.sink.lock().unwrap() = None; emit("status", json!({ "state": "off" })); } voice.report(&sh); say_goodbye(&mut con).await; return; }
+                // Not connected yet: sent as soon as we are.
+                Some(NetCmd::Mutes) if !up => {}
+                Some(c) => {
+                    let gone = match &c { NetCmd::Away { on, .. } => *on, _ => away };
+                    let now = if matches!(c, NetCmd::Mutes) { mutes() } else { told };
+                    if let Err(e) = on_cmd(&mut con, c, &sh, &emit) { let (code, detail) = err_code(&e); emit("error", json!({ "code": code, "detail": detail })); } else { away = gone; told = now; }
+                }
+            },
+            _ = log.tick() => voice.report(&sh),
             _ = tick.tick() => {
-                if dirty && up { if let Some(s) = snapshot(&con) {
+                voice.peak = voice.peak.max(f32::from_bits(sh.mic_db.load(Relaxed)));
+                if dirty && up { voice.room(&con); if let Some(s) = snapshot(&con) {
                     let own = s["me"].as_u64();
                     if let Some(c) = s["clients"].as_array().and_then(|a| a.iter().find(|c| c["id"].as_u64() == own)) {
                         *me.lock().unwrap() = c["channel"].as_str().and_then(|c| c.parse().ok()).map(|c| (c, s["server"].as_str().unwrap_or("").to_string()));
@@ -181,6 +237,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
             } }
         }
     }
+    voice.report(&sh);
     if sh.gen.load(Relaxed) != gen { return; }
     *sh.sink.lock().unwrap() = None;
     *me.lock().unwrap() = None;
