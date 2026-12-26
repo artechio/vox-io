@@ -13,6 +13,7 @@ function el(tag, props, ...kids) {
 const svg = d => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 20 20'); s.setAttribute('aria-hidden', 'true'); for (const p of [].concat(d)) { const n = document.createElementNS(s.namespaceURI, 'path'); n.setAttribute('d', p); s.append(n); } return s; };
 const I = {
   mic: ['M10 2.5a2.5 2.5 0 0 1 2.5 2.5v4.5a2.5 2.5 0 0 1-5 0V5A2.5 2.5 0 0 1 10 2.5z', 'M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5'], ear: ['M3 12.5V10a7 7 0 0 1 14 0v2.5', 'M3 12.5h2.5V17H5a2 2 0 0 1-2-2zM17 12.5h-2.5V17h.5a2 2 0 0 0 2-2z'], off: 'M3 3l14 14',
+  come: ['M11 3.5h4.500v13H11', 'M3 10h8.500M8 6.500l3.5 3.5L8 13.500'], go: ['M8.500 3.5H4.500v13h4', 'M8.500 10H17M13.500 6.500L17 10l-3.5 3.500'], move: 'M3 10h13.500M11.500 5l5 5-5 5', plug: ['M10 3v6', 'M6 5.500a6 6 0 1 0 8 0'], ban: ['M10 3a7 7 0 1 0 0 14a7 7 0 0 0 0-14z', 'M5.200 5.200l9.6 9.600'],
   prev: 'M4 4h2.2v12H4zM16.5 4v12L7 10z', next: 'M13.8 4H16v12h-2.2zM3.5 4v12L13 10z', play: 'M5.5 3.5v13L16.5 10z', pause: 'M5 4h3.6v12H5zM11.4 4H15v12h-3.6z', chat: 'M4 4.500h12a1.5 1.5 0 0 1 1.5 1.500v7a1.5 1.5 0 0 1-1.5 1.500H9l-4 3v-3H4A1.5 1.5 0 0 1 2.5 13V6A1.5 1.5 0 0 1 4 4.500z', fx: ['M3.5 3.500h5v5h-5zM11.5 3.500h5v5h-5zM3.5 11.500h5v5h-5z', 'M14 11.500v5M11.5 14h5'], music: ['M7.5 15V4.500L16 3v10', 'M5.3 17a2.2 2 0 1 0 0-4 2.2 2 0 0 0 0 4zM13.8 15a2.2 2 0 1 0 0-4 2.2 2 0 0 0 0 4z'], cfg: ['M3 6h7M14 6h3M3 14h3M10 14h7', 'M12 4v4M8 12v4'], out: ['M8 3.500H4.500v13H8', 'M12 6.500l3.5 3.5-3.5 3.500M15 10H8'], rep: 'M4 9V7.5A2.5 2.5 0 0 1 6.5 5H15l-2.5-2.500M16 11v1.500a2.5 2.5 0 0 1-2.5 2.500H5l2.5 2.5', plus: 'M10 4v12M4 10h12', spk: ['M3 8v4h3l4 3.500V4.500L6 8z', 'M13 7.500a3.5 3.5 0 0 1 0 5M15.300 5a7 7 0 0 1 0 10'], lock: ['M5 9h10v7H5z', 'M7 9V6.500a3 3 0 0 1 6 0V9'],
 };
 let lang = 'fa';
@@ -41,7 +42,7 @@ const CMDS = [['mute', 'بستن میکروفون', 'میکروفون بسته']
 const PADS = [['horn', 'بوق'], ['ding', 'دینگ'], ['rimshot', 'با دام تیس'], ['sad', 'باختی'], ['laser', 'لیزر'], ['drum', 'طبل']].map(([k, name]) => ({ id: k, name, path: 'builtin:' + k, volume: .8 }));
 /** Built-in sounds carry a Persian name until someone renames them. */
 const padName = p => PADS.some(d => d.path === p.path && d.name === p.name) ? tr(p.name) : p.name;
-const VK = { ptt: 'حرف زدن', mute: 'میکروفون', deaf: 'صدای بقیه' };
+const VK = { ptt: 'حرف زدن', mute: 'میکروفون', deaf: 'صدای بقیه', over: 'نمایش روی بازی' };
 
 let saveT; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => call('save_prefs', { prefs }).catch(() => toast(tr('تنظیمات ذخیره نشد'))), 250); };
 const setAudio = p => { Object.assign(prefs.audio, p); call('set_audio', { cfg: prefs.audio }); save(); };
@@ -109,12 +110,12 @@ function serverForm(s) {
 function enterServer(s) { prefs.nickname = s.nickname; const old = prefs.servers.find(x => x.address === s.address); join(old ? Object.assign(old, s) : s); }
 /** Everything that belonged to the server we were on. */
 function wipe() {
-  for (const e of cells.values()) e.remove(); cells.clear(); $('#lines').replaceChildren(); guides.m = null; hero = null; state = null; talk = {}; $('#net').textContent = ''; $('#barTitle').textContent = 'Vox I/O';
+  for (const e of cells.values()) e.remove(); cells.clear(); $('#lines').replaceChildren(); guides.m = null; hero = null; state = null; talk = {}; overLines = []; overlay(); $('#net').textContent = ''; $('#barTitle').textContent = 'Vox I/O';
   chatUid.clear(); drawn = null; for (const k of [...chats.keys()]) if (k === 'channel') chats.set(k, []); else if (k !== 'server') chats.delete(k);
   fresh.clear(); peers.clear(); tab = 'channel'; $('#pop').hidePopover?.(); drawChat(); drawSaved();
 }
 function join(s) {
-  if (body.dataset.view === 'app') { if (state) note('server', tr('اتصال قطع شد')); wipe(); $('#rooms').replaceChildren(); for (const q of ['#roomName', '#roomTopic']) $(q).textContent = ''; $('#net').textContent = tr('داره وصل می‌شه…'); }
+  if (body.dataset.view === 'app') { if (state) note('server', tr('اتصال قطع شد'), 'plug'); wipe(); $('#rooms').replaceChildren(); for (const q of ['#roomName', '#roomTopic']) $(q).textContent = ''; $('#net').textContent = tr('داره وصل می‌شه…'); }
   current = s; drawServers(); drawDock(); hello(tr('داره وصل می‌شه…'), true); call('connect', { req: { address: s.address, nickname: s.nickname, password: s.password || '', channel: '' }, id: s.identity || null }).catch(e => hello(String(e))); }
 function hello(t, ok) { $('#helloMsg').textContent = t || ''; $('#helloMsg').className = ok ? 'ok' : ''; $('#goBtn').disabled = !!ok; }
 $('#connect').onsubmit = async e => {
@@ -128,9 +129,9 @@ function onStatus(s) {
     if (current && !current.gone && !prefs.servers.includes(current)) { prefs.servers = [...prefs.servers.filter(x => x.address !== current.address), current]; if (current.password && !current.password.startsWith('dpapi:')) current.password = ''; }
     if (current?.password && !current.password.startsWith('dpapi:')) current.password = '';
     save(); $('#net').textContent = ''; drawServers(); ring('on', tr('وصل شدی'));
-  } else if (s.state === 'reconnecting') { ring('off', tr('اتصال قطع شد')); note('server', tr('اتصال قطع شد؛ دوباره وصل می‌شه')); $('#net').textContent = tr('اتصال قطع شد؛ داره دوباره وصل می‌شه…'); talk = {}; paint(); keepUids(); peers.clear(); }
+  } else if (s.state === 'reconnecting') { ring('off', tr('اتصال قطع شد')); note('server', tr('اتصال قطع شد؛ دوباره وصل می‌شه'), 'plug'); $('#net').textContent = tr('اتصال قطع شد؛ داره دوباره وصل می‌شه…'); talk = {}; paint(); keepUids(); peers.clear(); }
   else if (s.state === 'identity') { const t = tr('سرور سطح امنیت {0} می‌خواد؛ چند دقیقه طول می‌کشه…', fa(s.level)); hello(t, true); $('#net').textContent = t; }
-  else if (s.state === 'off') { if (state) { note('server', tr('اتصال قطع شد')); if (!leaving) ring('off', tr('اتصال قطع شد')); }
+  else if (s.state === 'off') { if (state) { note('server', tr('اتصال قطع شد'), 'plug'); if (!leaving) ring('off', tr('اتصال قطع شد')); }
     body.dataset.view = 'hello'; wipe(); drawServers();
     hello(leaving || !s.code || s.code === 'None' ? '' : errText(s) + (s.by ? ` (${s.by})` : '')); leaving = false;
   }
@@ -153,10 +154,10 @@ function onState(s) {
   if (current && current.title !== s.server) { current.title = s.server; save(); drawServers(); }
   $('#barTitle').textContent = s.server;
   const me = mine(), ch = s.channels.find(c => c.id === me?.channel);
-  if (me && !before) note('server', tr('وصل شدی به {0}', s.server));
-  if (me && before !== me.channel) { entered(me.channel); if (before) note('channel', tr('رفتی به {0}', ch?.name || '')); }
+  if (me && !before) note('server', tr('وصل شدی به {0}', iso(s.server)), 'plug');
+  if (me && before !== me.channel) { entered(me.channel); if (before) note('channel', tr('رفتی به {0}', iso(ch?.name || '')), 'move'); }
   $('#roomName').textContent = ch?.name || ''; $('#roomTopic').textContent = ch?.topic || ''; $('#roomTopic').hidden = !ch?.topic;
-  drawRooms(); drawTiles(); drawMusic(); drawTabs();
+  drawRooms(); drawTiles(); drawMusic(); drawTabs(); overlay();
   if (!before && me && !prefs.toured && !$('#guide').open) setTimeout(tour, 500);
 }
 function drawRooms() {
@@ -334,11 +335,12 @@ function person(id, at) {
 
 /* ---------- chat ---------- */
 function log(k, m) { if (!chats.has(k)) chats.set(k, []); const l = chats.get(k); l.push({ at: new Date(), ...m }); if (l.length > 400) l.shift(); }
-function note(k, text) { log(k, { note: true, text }); if (tab === k) drawChat(); }
+/** `icon` tells what happened before the line is read. */
+function note(k, text, icon) { log(k, { note: true, text, icon, dir: root.dir }); if (tab === k) drawChat(); }
 function onChat(m) {
   if (m.kind === 'poke') { ring('poke', tr('{0} سیخونک زد', m.name), plain(m.text || ''), m.peer); toast(tr('{0} سیخونک زد', m.name) + (m.text ? ': ' + m.text : '')); log(m.peer, m); }
   const k = m.kind === 'private' || m.kind === 'poke' ? m.peer : m.kind;
-  if (m.kind !== 'poke') log(k, m);
+  if (m.kind !== 'poke') log(k, m); if (m.kind === 'channel' && !m.mine && !m.system) overSay('chat', null, m.name, m.text);
   if (!m.mine && !m.system && m.kind === 'private') ring('pm', tr('پیام از {0}', m.name), plain(m.text), k); else if (!m.mine && !m.system && m.kind === 'channel') ring('chat', tr('پیام تازه توی کانال'), `${m.name}: ${plain(m.text)}`, k);
   const seen = tab === k && body.dataset.panel === 'chat' && !body.classList.contains('noside');
   if (!seen && !m.mine && !m.system) { fresh.add(k); if (m.kind === 'private') toast(`${m.name}: ${plain(m.text).slice(0, 90)}`); }
@@ -375,7 +377,7 @@ function fromToast(c) {
   const p = c.uid && [...peers.values()].find(p => p.uid === c.uid); if (p) openChat(p.id);
 }
 function line(m, prev) {
-  if (m.note || m.system) return el('p.note', m.note ? { dir: 'rtl' } : {}, tab === 'server' && el('time', {}, fa(m.at.toTimeString().slice(0, 5)) + '  '), rich(m.text));
+  if (m.note || m.system) return el('p.note', m.note ? { dir: m.dir } : {}, m.icon && svg(I[m.icon]), tab === 'server' && el('time', {}, fa(m.at.toTimeString().slice(0, 5)) + '  '), el('span', {}, rich(m.text)));
   const cont = prev && !prev.note && !prev.system && prev.from === m.from && m.at - prev.at < 3e5, who = { name: m.name, uid: peers.get(m.from)?.uid };
   const e = dye(el('.msg' + (cont ? '.cont' : ''), {}, cont ? null : av(who), el('div', {}, cont ? null : el('header', {}, el('span', { dir: 'auto' }, m.name), el('time', {}, fa(m.at.toTimeString().slice(0, 5)))), el('p', {}, m.kind === 'poke' ? tr('سیخونک: ') : '', rich(m.text)))), who); e.m = m; return e;
 }
@@ -423,9 +425,9 @@ const roomName = id => { const n = state?.channels.find(c => c.id === id)?.name 
 function onPeople(p) {
   const here = mine()?.channel, nm = iso(p.name), by = p.by ? ` (${iso(p.by)})` : '', left = { KickServer: tr('رو از سرور انداختن بیرون'), KickServerBan: tr('رو بن کردن'), LostConnection: tr('اتصالش قطع شد') }[p.why];
   // The server tab keeps the whole log; the channel tab only what happens around you.
-  note('server', p.what === 'joined' ? tr('{0} وصل شد', nm) : p.what === 'left' ? `${nm} ${left || tr('از سرور رفت')}${by}` : tr('{0} رفت به {1}', nm, iso(roomName(p.channel))) + (p.by && p.by !== p.name ? by : ''));
+  note('server', p.what === 'joined' ? tr('{0} وصل شد', nm) : p.what === 'left' ? `${nm} ${left || tr('از سرور رفت')}${by}` : tr('{0} رفت به {1}', nm, iso(roomName(p.channel))) + (p.by && p.by !== p.name ? by : ''), p.what === 'joined' ? 'come' : p.what === 'moved' ? 'move' : /^Kick/.test(p.why || '') ? 'ban' : 'go');
   if (!here || p.id === state.me) return;
-  if (p.what !== 'left' && p.channel === here) { note('channel', tr('{0} اومد', nm)); ring('join', tr('{0} اومد', p.name)); } else if ((p.what === 'moved' && p.from === here) || (p.what === 'left' && p.channel === here)) { note('channel', tr('{0} رفت', nm)); ring('leave', tr('{0} رفت', p.name)); }
+  if (p.what !== 'left' && p.channel === here) { note('channel', tr('{0} اومد', nm), 'come'); if (!isBot(p)) overSay('come', 'come', '', tr('{0} اومد', nm)); ring('join', tr('{0} اومد', p.name)); } else if ((p.what === 'moved' && p.from === here) || (p.what === 'left' && p.channel === here)) { note('channel', tr('{0} رفت', nm), 'go'); if (!isBot(p)) overSay('come', 'go', '', tr('{0} رفت', nm)); ring('leave', tr('{0} رفت', p.name)); }
 }
 
 /* ---------- soundboard ---------- */
@@ -471,7 +473,7 @@ function pushKeys() {
   const k = Object.entries(prefs.keys).filter(([, v]) => v).map(([action, v]) => ({ action, ...v })); for (const p of prefs.pads) if (p.key) k.push({ action: 'pad:' + p.id, ...p.key });
   call('set_keys', { keys: k });
 }
-function onHotkey(a) { if (a === 'mute') setMute(!muted); else if (a === 'deaf') setDeaf(!deaf); else if (a.startsWith('pad:') && state) { const p = prefs.pads.find(p => 'pad:' + p.id === a); if (p) hit(p); } }
+function onHotkey(a) { if (a === 'mute') setMute(!muted); else if (a === 'deaf') setDeaf(!deaf); else if (a === 'over') overToggle(); else if (a.startsWith('pad:') && state) { const p = prefs.pads.find(p => 'pad:' + p.id === a); if (p) hit(p); } }
 
 /* ---------- music ---------- */
 let musicSig = '';
@@ -635,6 +637,7 @@ const root = document.documentElement, FIXED = [];
   for (let n = w.currentNode; n; n = w.nextNode()) if (n.nodeType === 3) P.test(n.nodeValue) && n.parentNode.tagName !== 'SCRIPT' && FIXED.push([n, '', n.nodeValue.trim()]); else for (const a of ['placeholder', 'aria-label', 'title']) if (P.test(n.getAttribute(a) || '')) FIXED.push([n, a, n.getAttribute(a)]); }
 const BOT = 'بات موزیک';
 function redraw() {
+  overlay();
   musicSig = ''; for (const q of ['#mic', '#ears', '#micText']) delete $(q).dataset.t;
   for (const e of cells.values()) e.remove(); cells.clear(); $('#lines').replaceChildren(); guides.m = null;
   drawSaved(); drawServers(); drawPads(); drawMusic(); drawDock(); drawChat(); if (state) { drawRooms(); drawTiles(false); } wake(500);
@@ -684,7 +687,7 @@ $('#ownBtn').onclick = () => {
 /* ---------- start ---------- */
 (async () => {
   const b = await call('boot'), p = b.prefs || {};
-  const known = !!p.lang; prefs = { theme: 'artech', servers: [], rail: 'right', nickname: '', volumes: {}, clean: {}, boards: {}, undo: {}, game: true, keepRooms: true, panel: 'chat', botName: 'بات موزیک', botVolume: .5, ...p, notify: { mode: 'sound', volume: .6, voice: '', deaf: false, win: p.notify?.mode !== 'off', off: ['chat'], ...p.notify }, keys: { ptt: null, mute: null, deaf: null, ...p.keys }, pads: p.pads || PADS, audio: { ...b.audio, ...p.audio } };
+  const known = !!p.lang; prefs = { theme: 'artech', servers: [], rail: 'right', nickname: '', volumes: {}, clean: {}, boards: {}, undo: {}, game: true, keepRooms: true, panel: 'chat', botName: 'بات موزیک', botVolume: .5, ...p, notify: { mode: 'sound', volume: .6, voice: '', deaf: false, win: p.notify?.mode !== 'off', off: ['chat'], ...p.notify }, keys: { ptt: null, mute: null, deaf: null, over: null, ...p.keys }, over: { ...OVER, ...p.over }, pads: p.pads || PADS, audio: { ...b.audio, ...p.audio } };
   if (!prefs.led) { prefs.led = true; prefs.theme = 'artech'; } // settings from before 0.9 start with the default; a choice made after that is kept
   $('#connect').nickname.value = prefs.nickname; $('#fxLocal').value = prefs.audio.fx_local; const want = prefs.panel;
   body.dataset.panel = want || 'chat'; body.classList.toggle('noside', !want); if (want) panel(want, true);

@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod overlay;
 mod sys;
 mod toast;
 
@@ -9,10 +10,10 @@ use std::{fs, path::PathBuf, sync::{atomic::{AtomicBool, Ordering::Relaxed}, Arc
 use tauri::{Emitter, Manager, State, Window};
 use tauri_plugin_dialog::DialogExt;
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 struct Key { action: String, vk: i32, #[serde(default)] ctrl: bool, #[serde(default)] alt: bool, #[serde(default)] shift: bool }
 
-struct App { eng: Arc<Engine>, dir: PathBuf, keys: Arc<Mutex<Vec<Key>>>, show_game: Arc<AtomicBool>, ids: Mutex<Ids> }
+struct App { eng: Arc<Engine>, dir: PathBuf, keys: Arc<Mutex<Vec<Key>>>, show_game: Arc<AtomicBool>, ids: Mutex<Ids>, over: Arc<overlay::Overlay> }
 
 /// Write beside, then swap, so a crash never leaves half a file.
 fn save(p: PathBuf, s: &str) -> Result<(), String> {
@@ -128,6 +129,11 @@ fn pick(app: tauri::AppHandle, window: Window) -> Vec<String> {
 fn set_keys(a: State<App>, keys: Vec<Key>) { *a.keys.lock().unwrap() = keys; a.eng.sh.ptt.store(false, Relaxed); }
 #[tauri::command]
 fn show_game(a: State<App>, on: bool) { a.show_game.store(on, Relaxed); if !on { a.eng.set_game(None); } }
+/// Where the overlay stands (None: nowhere) and what is in it. The page may ask again for the latter, since it opens later.
+#[tauri::command(async)]
+fn overlay_set(a: State<App>, app: tauri::AppHandle, place: Option<overlay::Place>, view: Value) { a.over.set(&app, place, view) }
+#[tauri::command(async)]
+fn overlay_view(a: State<App>) -> Value { a.over.view() }
 /// The icon of the window in the colour of the theme: 32 and 64 points wide, RGBA.
 #[tauri::command(async)]
 fn set_icon(window: Window, small: Vec<u8>, big: Vec<u8>) {
@@ -211,7 +217,7 @@ fn load_voice(dir: &PathBuf) -> Voice {
 /// Hotkeys are only watched, never swallowed, so the game still gets the key.
 fn watch(eng: Arc<Engine>, keys: Arc<Mutex<Vec<Key>>>, emit: Emit, dir: PathBuf) {
     std::thread::spawn(move || {
-        let mut held: Vec<String> = vec![];
+        let (mut held, mut had): (Vec<String>, Vec<Key>) = (vec![], vec![]);
         let mut ver = eng.sh.voice_ver.load(Relaxed);
         loop {
             let v = eng.sh.voice_ver.load(Relaxed);
@@ -229,20 +235,26 @@ fn watch(eng: Arc<Engine>, keys: Arc<Mutex<Vec<Key>>>, emit: Emit, dir: PathBuf)
                 if on { now.push(k.action.clone()); }
             }
             eng.sh.ptt.store(now.iter().any(|a| a == "ptt"), Relaxed);
+            // A key that was just picked in the settings is still down; that press was not meant for it.
+            if ks != had { had = ks; held = now; continue; }
             for a in &now { if a != "ptt" && !held.contains(a) { emit("hotkey", json!(a)); } }
             held = now;
         }
     });
 }
 
-/// Every five seconds: is the program in front a game? It counts until it is closed, also while you are in another window.
-fn watch_game(eng: Arc<Engine>, show: Arc<AtomicBool>, emit: Emit) {
+/// Is the program in front a game? Looks when another one comes to the front, and every five seconds. It counts until it is closed, also while you are in another window.
+fn watch_game(eng: Arc<Engine>, show: Arc<AtomicBool>, emit: Emit, over: Arc<overlay::Overlay>, app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let mut cur: Option<(u32, String, game::Game)> = None;
-        let mut told = None;
-        loop {
-            std::thread::sleep(Duration::from_secs(5));
+        let (mut told, mut last) = (None, 0);
+        for n in 0u32.. {
+            std::thread::sleep(Duration::from_millis(500));
             let pid = sys::front();
+            // Between two windows there is none for a moment.
+            if pid != 0 { over.front(&app, overlay::Front { game: cur.is_some(), playing: cur.as_ref().is_some_and(|c| c.0 == pid), own: pid == std::process::id() }); }
+            if n % 10 != 0 && (pid == last || pid == 0) { continue; }
+            last = pid;
             if cur.as_ref().map(|c| c.0) != Some(pid) { if let Some((p, g)) = sys::path(pid).and_then(|p| game::find(&p).map(|g| (p, g))) { cur = Some((pid, p, g)); } }
             if let Some((pid, p, _)) = &cur { if sys::path(*pid).as_ref() != Some(p) { cur = None; } }
             let g = cur.as_ref().map(|c| c.2.clone());
@@ -280,14 +292,15 @@ fn main() {
             let keys = Arc::new(Mutex::new(vec![]));
             watch(eng.clone(), keys.clone(), emit.clone(), dir.clone());
             let show_game = Arc::new(AtomicBool::new(false)); // the page switches it on when the settings are read
-            watch_game(eng.clone(), show_game.clone(), emit);
+            let over = Arc::new(overlay::Overlay::default());
+            watch_game(eng.clone(), show_game.clone(), emit, over.clone(), app.handle().clone());
             let ids = load_ids(&dir);
-            let app_ = App { eng, dir, keys, show_game, ids: Mutex::new(ids) };
+            let app_ = App { eng, dir, keys, show_game, ids: Mutex::new(ids), over };
             { let i = app_.ids.lock().unwrap(); if let Err(e) = save_ids(&app_, &i) { tracing::warn!("identities not saved: {e}"); } }
             app.manage(app_);
             Ok(())
         })
-        .on_window_event(|w, e| if let tauri::WindowEvent::Focused(true) = e { std::thread::spawn(toast::clear); } else if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+        .on_window_event(|w, e| if w.label() != "main" { } else if let tauri::WindowEvent::Focused(true) = e { std::thread::spawn(toast::clear); } else if let tauri::WindowEvent::CloseRequested { api, .. } = e {
             // Say goodbye properly, otherwise a ghost of us stays on the server for a while.
             api.prevent_close();
             let _ = w.hide();
@@ -298,7 +311,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, set_audio, protect, connect, disconnect, net, mutes, monitor, fx, fx_stop, fx_playing,
             bot_start, bot_stop, bot, pick, set_keys, open_link, win,
-            voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, update_check, update_install, show_game, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast])
+            voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, update_check, update_install, show_game, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view])
         .run(tauri::generate_context!())
         .expect("could not start");
 }

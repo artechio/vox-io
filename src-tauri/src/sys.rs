@@ -1,9 +1,22 @@
 //! Windows bits: key state, the program in front, and per-user encryption for saved passwords.
 #[cfg(windows)]
 mod imp {
-    use windows_sys::Win32::{Foundation::{CloseHandle, LocalFree}, Security::Cryptography::*, System::Threading::*, UI::{Input::KeyboardAndMouse::GetAsyncKeyState, WindowsAndMessaging::{CreateIcon, DestroyIcon, GetForegroundWindow, GetWindowThreadProcessId, SendMessageW, WM_SETICON}}};
+    use windows_sys::Win32::{Foundation::{CloseHandle, LocalFree, RECT}, Security::Cryptography::*, System::Threading::*, UI::{Input::KeyboardAndMouse::GetAsyncKeyState, WindowsAndMessaging::{CreateIcon, DestroyIcon, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW, WM_SETICON}}};
     pub fn down(vk: i32) -> bool { vk > 0 && unsafe { GetAsyncKeyState(vk) } < 0 }
     pub fn front() -> u32 { let mut p = 0; unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut p); } p }
+    /// Middle of the window in front, to find the screen it is on.
+    pub fn front_middle() -> Option<(i32, i32)> {
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        (unsafe { GetWindowRect(GetForegroundWindow(), &mut r) } != 0).then(|| ((r.left + r.right) / 2, (r.top + r.bottom) / 2))
+    }
+    /// Takes a hidden window out of the taskbar and of Alt+Tab.
+    pub fn no_switching(window: isize) {
+        unsafe { let s = GetWindowLongW(window as _, GWL_EXSTYLE) as u32; SetWindowLongW(window as _, GWL_EXSTYLE, ((s & !WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW) as i32); }
+    }
+    /// Shows a window above all others, or hides it. The window in front stays the active one.
+    pub fn show_above(window: isize, on: bool) {
+        unsafe { SetWindowPos(window as _, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | if on { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW }); }
+    }
     /// Where a running program was started from. Asks Windows only; the program is not opened for reading.
     pub fn path(pid: u32) -> Option<String> {
         if pid == 0 { return None; }
@@ -50,6 +63,7 @@ mod imp {
 mod imp {
     pub fn down(_: i32) -> bool { false }
     pub fn front() -> u32 { 0 }
+    pub fn front_middle() -> Option<(i32, i32)> { None }
     pub fn path(_: u32) -> Option<String> { None }
     #[allow(dead_code)]
     pub fn icon(_: isize, _: &[u8], _: usize, _: bool) {}
@@ -57,7 +71,9 @@ mod imp {
 }
 #[allow(unused_imports)]
 pub use imp::icon;
-pub use imp::{down, front, path};
+#[cfg(windows)]
+pub use imp::{no_switching, show_above};
+pub use imp::{down, front, front_middle, path};
 const TAG: &str = "dpapi:";
 /// Empty when it can't be encrypted: better to ask again than to store it readable.
 pub fn protect(s: &str) -> String {

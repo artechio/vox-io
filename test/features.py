@@ -107,6 +107,34 @@ async def hear(b):
     await g.evaluate("()=>{const s=structuredClone(state);const a=s.clients.find(c=>c.id===5);a.uid='u2Arman_x';a.name='Arman_x';fire('state',s)}"); assert await g.evaluate("()=>tab===5")
     await g.evaluate("()=>{const s=structuredClone(state);const a=s.clients.find(c=>c.id===5),b=s.clients.find(c=>c.id===2);a.id=2;b.id=5;fire('state',s)}")
     n = await g.evaluate("()=>calls.filter(c=>c[0]==='toast').length"); await g.evaluate("()=>{prefs.notify.win=false;fire('chat',{kind:'private',from:2,peer:2,name:'Arman_x',text:'x'})}"); assert n == await g.evaluate("()=>calls.filter(c=>c[0]==='toast').length"); return g
+async def over(b):
+    # lines of the log: an icon, the right direction for the language, and the overlay in the settings
+    g = await page(b, theme='artech'); await join(g); await g.evaluate("()=>{fire('people',{what:'left',id:2,name:'masih zi',channel:'3'});fire('people',{what:'moved',id:2,name:'masih zi',channel:'3',from:'1'})}")
+    n = g.locator('#log .note'); assert await n.count() == 2 and await n.locator('svg').count() == 2 and await n.nth(0).get_attribute('dir') == 'ltr' and '\u2068masih zi\u2069 left' in await n.nth(0).inner_text()
+    a = await n.nth(0).evaluate("e=>[e.querySelector('svg').getBoundingClientRect().left,e.querySelector('span').getBoundingClientRect().left,e.getBoundingClientRect().left]"); assert a[2] <= a[0] < a[1]
+    ov = "()=>last('overlay_set')"; await g.evaluate("()=>overlay()"); assert (await g.evaluate(ov))['place'] is None, 'off until it is wanted'
+    await g.click('#cfgBtn'); await g.click('#cfg [data-tab=over] >> nth=0'); assert await g.locator('.oall[inert]').count() == 2; await g.locator('#cfg .f', has_text='On').first.locator('.sw').click()
+    assert await until(g, "()=>{const o=last('overlay_set');return o.place?.preview&&!o.place.always&&o.place.x===0&&o.place.y===.5&&o.view.people.length===4&&o.view.dir===undefined}"); assert await g.locator('.oall[inert]').count() == 0
+    box, scr = await g.locator('.obox').bounding_box(), await g.locator('.oscr').bounding_box(); await g.mouse.move(box['x'] + 5, box['y'] + 5); await g.mouse.down(); await g.mouse.move(scr['x'] + scr['width'] + 50, scr['y'] - 40, steps=5); await g.mouse.up()
+    assert await until(g, "()=>{const p=last('overlay_set').place;return p.x===1&&p.y===0&&prefs.over.x===1}"); await g.keyboard.press('ArrowLeft'); assert await until(g, "()=>Math.abs(last('overlay_set').place.x-.95)<1e-9"); await g.keyboard.press('ArrowRight')
+    w = await g.evaluate("()=>last('overlay_set').place.w"); await g.locator('#cfg .f', has_text='Size').locator('input').fill('1.5'); assert await until(g, f"()=>last('overlay_set').place.w==={w}*1.5"); await g.locator('#cfg .f', has_text='Opacity').locator('input').fill('0.4'); assert await until(g, "()=>last('overlay_set').view.alpha===.4")
+    for t in ('Joining', 'Channel chat'): await g.locator('#cfg .f', has_text=t).locator('.sw').click()
+    await g.locator('#cfg .seg button', has_text='Always').click(); await g.screenshot(path='/tmp/over-cfg.png'); await g.locator('#cfg .phead .go').click()
+    assert await until(g, "()=>{const o=last('overlay_set');return !o.place.preview&&o.place.always&&o.view.people.every(p=>p.id>0)&&!o.view.people.some(p=>'uid' in p)}")
+    # what happens in the channel, but not what I write and not private messages
+    await g.evaluate("()=>{fire('chat',{kind:'private',from:2,peer:2,name:'A',text:'secret'});fire('chat',{kind:'channel',mine:true,from:1,name:'S',text:'mine'});fire('chat',{kind:'channel',from:2,name:'A',text:'[b]go[/b]'})}"); assert await until(g, "()=>{const l=last('overlay_set').view.lines;return l.length===1&&l[0].text==='go'}")
+    # the key works with the settings open too, and words beside the choices are not buttons
+    await g.click('#cfgBtn'); await g.click('#cfg [data-tab=over] >> nth=0'); await g.locator('#cfg .seg button', has_text='Whole channel').click(); await g.get_by_text('Who', exact=True).click(); await g.get_by_text('Key to switch it').click(); assert await g.evaluate("()=>prefs.over.who==='all'&&!document.querySelector('.key.rec')")
+    await g.evaluate("()=>fire('hotkey','over')"); assert await g.locator('.oall[inert]').count() == 2 and not await g.locator('#cfg .sw').first.is_checked(); await g.evaluate("()=>fire('hotkey','over')"); assert await g.locator('.oall[inert]').count() == 0; await g.locator('#cfg .phead .go').click(); await until(g, "()=>!last('overlay_set').place.preview")
+    view = await g.evaluate("()=>last('overlay_set').view"); await g.evaluate("()=>fire('hotkey','over')"); assert await until(g, "()=>last('overlay_set').place===null&&!prefs.over.on"); await g.evaluate("()=>fire('hotkey','over')"); await g.evaluate("()=>fire('status',{state:'off'})"); assert await until(g, "()=>last('overlay_set').place===null"), 'gone with the server'
+    # the page itself
+    import json; o = await b.new_page(viewport={'width': 360, 'height': 420}); o.on('pageerror', lambda e: g.errs.append(str(e))); await o.add_init_script(path=str(R/'test/mock.js')); view.update(who='talk', lines=[], max=2, size=1, alpha=1)
+    await o.add_init_script("const i=__TAURI__.core.invoke;__TAURI__.core.invoke=(c,a)=>c==='overlay_view'?Promise.resolve(%s):i(c,a)" % json.dumps(view)); await o.goto(f'file://{R}/ui/overlay.html'); await o.wait_for_timeout(150)
+    rows = "()=>[...document.querySelectorAll('.p b')].map(e=>e.textContent)"; assert await o.evaluate(rows) == [], 'nobody talks'
+    await o.evaluate("()=>fire('talk',{2:.1})"); assert await o.evaluate(rows) == ['Arman_x'] and await o.locator('.p.on').count() == 1; await o.evaluate("()=>fire('mic',{db:-20,tx:true})"); assert len(await o.evaluate(rows)) == 2
+    await o.evaluate("()=>fire('talk',{2:.1,3:.1,5:.1})"); assert await o.locator('.p b').count() == 2 and '2 more' in await o.locator('.more').inner_text()
+    await o.evaluate("()=>{fire('talk',{});fire('mic',{db:-90,tx:false})}"); assert await o.locator('.p.on').count() == 0 and await o.locator('.p b').count() == 2, 'they linger'; await o.wait_for_timeout(1500); assert await o.evaluate(rows) == []
+    assert await o.evaluate("()=>['fa','en'].map(lang=>{set({...v,lang,lines:[{name:'',text:'\u2068'+(lang==='fa'?'masih':'علی')+'\u2069 x',until:Date.now()+9e4}]});return document.querySelector('.l span').dir})") == ['rtl', 'ltr']; await o.close(); return g
 async def default(b):
     # a new install and settings from before 0.9 open in Artech; a theme somebody picked stays
     async def theme(prefs):
@@ -119,5 +147,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (chat, rail, rooms, admin, settings, logo, hear, default))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (chat, rail, rooms, admin, settings, logo, hear, over, default))))); await b.close()
 asyncio.run(main())

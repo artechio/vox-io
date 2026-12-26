@@ -180,6 +180,7 @@ body[data-panel=chat] #pChat,body[data-panel=fx] #pFx,body[data-panel=music] #pM
 .msg p{unicode-bidi:plaintext;text-align:start;white-space:pre-wrap;color:#d3d5d8}
 .msg a,.note a{color:#9cc0f2;cursor:pointer}
 .note{color:var(--faint);font-size:13px;margin-top:9px;unicode-bidi:plaintext;text-align:start}
+.note:has(>svg){display:flex;align-items:flex-start;gap:8px}.note svg{flex:none;width:15px;height:15px;margin-top:3px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.note[dir=rtl] svg{scale:-1 1}.note span{min-width:0;overflow-wrap:anywhere}
 .note time{color:var(--dim)}
 .note[dir=rtl]{unicode-bidi:isolate}
 .empty{color:var(--dim);padding:6px 4px}
@@ -280,3 +281,8 @@ fieldset>h3{font-weight:600;font-size:16px}
 @media(max-width:860px){#cfg .body,#cfg .body[data-tab]{grid-template-columns:minmax(0,1fr)}.step{padding:26px 26px 8px}.gnav{padding:12px 26px 20px}.step h2{font-size:28px}.tile.big b{font-size:26px}.tile.big .st{top:52px}#app{grid-template-columns:186px minmax(0,1fr) 236px}body.noside #app{grid-template-columns:186px minmax(0,1fr) 0px}#micText small{display:none}#roomHead{padding:0 12px;gap:6px}#panels{gap:0}#panels button{padding:0 9px}#side>section{min-width:236px}#roomTopic{display:none}#hello,#hello.none{grid-template:"form" auto/minmax(0,1fr)}#wave{display:none}#hello:not(.none){grid-template:"saved" auto "form" auto/minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){*,:root{transition:none!important;animation:none!important}}
 @media(max-height:640px){#connect .mark{display:none}#connect{padding:16px 34px;gap:8px}#connect h1{font-size:24px;margin:0}#connect .go{padding:12px;margin-top:2px}#helloMsg:empty{display:none}}
+/* The overlay in the settings: a small screen with the box on it. */
+.oall{display:grid;gap:10px}.oall[inert]{opacity:.4}
+.oscr{position:relative;aspect-ratio:16/9;background:var(--hatch),var(--cell);box-shadow:var(--rim);border-radius:2px;overflow:hidden}
+.obox{position:absolute;width:var(--w);height:var(--h);display:flex;flex-direction:column;justify-content:center;gap:8%;padding:6px;background:var(--cell3);box-shadow:0 0 0 1px var(--mark);cursor:grab;touch-action:none}.obox:active{cursor:grabbing}
+.obox i{height:14%;width:80%;background:var(--dim)}.obox i:first-child{background:var(--green)}.obox i:last-child{width:55%}.obox.right{align-items:flex-end}

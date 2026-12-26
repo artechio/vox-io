@@ -38,6 +38,8 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - Log: `core/src/report.rs` shortens it while writing and takes private things out before a bug report.
 - Steam: number and name come from `appmanifest_*.acf`. `open_link` opens only `steam://run/<n>` and `steam://joinlobby/<n>/<n>/<n>`.
 - Game beside the name: `core/src/game.rs` judges the foreground program by its path, `watch_game` in `main.rs` looks every 5 s. It travels in the client metadata (`vox-io app=… game=…`) through `clientupdate`, an attribute added to the vendored declarations. **Not confirmed that a real server passes the change on.**
+- Game overlay: `src-tauri/src/overlay.rs` is a second window (`overlay`: click-through, never focused, made only while a game runs or it is set to "always"), `ui/overlay.html` + `overlay.js` its page, `ui/over.js` its settings and what is sent to it. Nothing is injected into the game, so exclusive fullscreen covers it. Show and hide it only through `sys::show_above`; tauri's own `show` may take the focus from the game. **Not tried on Windows yet.**
+- Lines in the log about people: `note(tab, text, icon)`; the icon names are keys of `I`.
 - Server icons: the server's own icon is fetched after connecting (`icon` event, stored small in the settings); without one `badge` in `app.js` makes a 5×5 lamp sign from the address, the same for everybody.
 - Updates: `core/src/update.rs` reads GitHub releases. A release must have the asset `VoxIO-Setup.exe` (exact name) and a tag like `v0.9.0`; the checksum comes from GitHub. The installer gets `/S /UPDATE`, waits for the app to close and opens it again. Pre-releases count.
 - A cloud session may not create releases; he publishes them himself.
