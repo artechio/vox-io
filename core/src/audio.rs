@@ -151,6 +151,7 @@ pub struct Shared {
     pub mix: Mutex<Mix>,
     pub far: Mutex<VecDeque<f32>>,
     pub game: Mutex<Option<crate::game::Game>>,
+    pub face: Mutex<crate::face::Mine>,
     pub sink: Mutex<Option<mpsc::Sender<OutPacket>>>,
 }
 impl Shared {
@@ -159,7 +160,7 @@ impl Shared {
         Arc::new(Self {
             cfg: Mutex::new(cfg), cfg_ver: AtomicU32::new(1), gen: AtomicU32::new(0), muted: false.into(), deaf: false.into(), ptt: false.into(), latch: false.into(), voice: Default::default(), voice_ver: AtomicU32::new(1), job: Default::default(), replay: AtomicU32::new(0), who: AtomicU32::new(3), emit: Default::default(),
             monitor: false.into(), tx: false.into(), out_ok: false.into(), in_ok: false.into(), mic_db: AtomicU32::new((-100f32).to_bits()), raw_peak: AtomicU32::new(0), clip: AtomicU32::new(0), lost: AtomicU32::new(0), route: AtomicU32::new(0), echo_db: AtomicU32::new(0), echo_on: false.into(), full: AtomicU32::new(0),
-            mix: Default::default(), far: Default::default(), game: Default::default(), sink: Mutex::new(None),
+            mix: Default::default(), far: Default::default(), game: Default::default(), face: Default::default(), sink: Mutex::new(None),
         })
     }
 }

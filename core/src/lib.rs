@@ -1,9 +1,11 @@
 pub mod back;
+pub mod board;
 pub mod apps;
 pub mod audio;
 pub mod decode;
 pub mod dsp;
 pub mod echo;
+pub mod face;
 pub mod game;
 pub mod ids;
 pub mod music;
@@ -100,6 +102,12 @@ impl Engine {
         self.cmd(NetCmd::Mutes);
     }
 
+    /// The picture others see beside your name: a data URL, empty for none, nothing to leave what the server has.
+    pub fn set_face(&self, url: Option<&str>) -> Result<(), String> {
+        let f = url.map(face::read).transpose()?;
+        { let mut o = self.sh.face.lock().unwrap(); if *o == f { return Ok(()); } *o = f; }
+        self.cmd(NetCmd::Face); Ok(())
+    }
     /// The game others see beside your name.
     pub fn set_game(&self, g: Option<game::Game>) {
         { let mut o = self.sh.game.lock().unwrap(); if *o == g { return; } *o = g; }

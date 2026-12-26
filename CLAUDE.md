@@ -16,9 +16,9 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - The in-app downloads of the chat block .exe files, so hand over an installer as a zip.
 
 ## Checks (local)
-- `cargo test -p voxio-core --lib` (42 tests)
+- `cargo test -p voxio-core --lib` (44 tests)
 - `python3 test/shots.py` runs the interface flows, `python3 test/shots.py themes` takes all themes in both languages. Needs Playwright; writes to /tmp/shots.
-- `python3 test/features.py` checks single features (chat, server rail, channel passwords, moderation, settings).
+- `python3 test/features.py [names]` checks single features (pictures, chat, server rail, channel passwords, moderation, settings).
 - `echo_eval` in `core/examples` shows what echo removal does to real speech; compare with PESQ. Others there: gate_eval, cmd_eval, worker_eval, spk_eval need sample recordings; parse feeds odd server messages to the library.
 
 ## How things work
@@ -34,6 +34,8 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - Identities: `core/src/ids.rs`, stored encrypted in `identities.json`. The old `identity.json` stays as it was. Import and export use the official client's .ini.
 - Moderation: `NetCmd::Kick`, `Ban`, `Group`… The app shows every action to everybody; the server refuses what is not allowed.
 - Sound of a program: `core/src/apps.rs` (WASAPI process loopback), queue entry `app:<pid>:<name>`. The bot is then silent for the user, who already hears the program. Spotify is DRM-locked and SoundCloud wants a secret API key, so links cannot be played directly. He tried 0.10.0 and heard nothing; now it listens to the first process of the program instead of the helper, and the music panel says whether sound arrives. **Not confirmed.**
+- Soundboard: `PADS` and `KINDS` in `app.js`, five groups of six; the clips are made in `core/src/board.rs` and `sounds.rs`, all about equally loud. `pad.kind` is a key of `KINDS` or the name of a group the user made; an empty group is not shown. New built-in clips join old settings once (`padSet`). **The clips were checked by spectrogram and level only; nobody has listened to them.**
+- Pictures of people: `core/src/face.rs` and `ui/face.js`, kept by the server as TS3 does it (file `/avatar`, its MD5 in `client_flag_avatar`, fetched as `/avatar_<uid>`), so the official client sees them too. One transfer at a time, asked for once a second at most. `prefs.face` is the user's own (256 px JPEG; empty = taken away, missing = never touched). `av` in `app.js` draws picture or letter. A name has a direction of its own (`dir=auto`), so space beside a picture is given with left and right, not start and end. **Not tried on a real server.**
 - Notification sounds: `note` in `sounds.rs`; a mix entry starting with `~` is the app's own sound and also plays when others are off.
 - Log: `core/src/report.rs` shortens it while writing and takes private things out before a bug report.
 - Steam: number and name come from `appmanifest_*.acf`. `open_link` opens only `steam://run/<n>` and `steam://joinlobby/<n>/<n>/<n>`.

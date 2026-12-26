@@ -25,7 +25,8 @@ const pct = n => lang === 'fa' ? fa(n) + '٪' : n + '%';
 /** A person's colours come from who they are, kept muted so they never compete with the green ring. */
 const tint = c => { const h = hash(c.uid || c.name); return { '--p': h % 360 }; };
 const dye = (e, c) => { for (const [k, v] of Object.entries(tint(c))) e.style.setProperty(k, v); return e; };
-const av = c => dye(el('span.av', { ariaHidden: 'true' }, [...c.name.replace(/^[^\p{L}\p{N}]+/u, '')][0]?.toUpperCase() || '•'), c);
+/** A person: the picture, or the first letter of the name. */
+const avatar = (c, url) => dye(url ? el('span.av.pic', { ariaHidden: 'true' }, el('img', { src: url, alt: '', draggable: false })) : el('span.av', { ariaHidden: 'true' }, [...c.name.replace(/^[^\p{L}\p{N}]+/u, '')][0]?.toUpperCase() || '•'), c), av = c => avatar(c, faceOf(c));
 const mmss = s => fa(`${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
 
 const ERR = {
@@ -40,7 +41,14 @@ let prefs, state = null, talk = {}, mic = { db: -100 }, music = { state: 'off' }
 let game = null, ids = { default: '', list: [] };
 const chats = new Map([['channel', []], ['server', []]]); let tab = 'channel'; const fresh = new Set(); const peers = new Map();
 const CMDS = [['mute', 'بستن میکروفون', 'میکروفون بسته'], ['unmute', 'باز کردن میکروفون', 'میکروفون باز'], ['talk', 'نگه داشتن کلید حرف زدن', 'گوش کنید'], ['over', 'ول کردن کلید', 'حرفم تموم'], ['ptt', 'رفتن روی حالت کلید', 'برو روی کلید'], ['voice', 'رفتن روی حالت خودکار', 'برو روی خودکار'], ['deaf', 'قطع صدای بقیه', 'همه ساکت'], ['undeaf', 'وصل صدای بقیه', 'صداها وصل'], ['skip', 'آهنگ بعدی', 'آهنگ بعدی']];
-const PADS = [['horn', 'بوق'], ['ding', 'دینگ'], ['rimshot', 'با دام تیس'], ['sad', 'باختی'], ['laser', 'لیزر'], ['drum', 'طبل']].map(([k, name]) => ({ id: k, name, path: 'builtin:' + k, volume: .8 }));
+/** Groups of the soundboard. A group the user makes is known by its name. */
+const KINDS = { win: 'برد', lose: 'باخت', fun: 'شوخی', alarm: 'هشدار', game: 'بازی', mine: 'مال من' };
+const PADS = [['horn', 'بوق', 'alarm'], ['ding', 'دینگ', 'win'], ['rimshot', 'با دام تیس', 'fun'], ['sad', 'باختی', 'lose'], ['laser', 'لیزر', 'game'], ['drum', 'طبل', 'fun'],
+  ['fanfare', 'شیپور', 'win'], ['applause', 'دست بزن', 'win'], ['levelup', 'لول آپ', 'win'], ['coin', 'سکه', 'win'], ['combo', 'کمبو', 'win'],
+  ['gameover', 'گیم اوور', 'lose'], ['buzzer', 'غلطه', 'lose'], ['fall', 'سقوط', 'lose'], ['boo', 'هو', 'lose'], ['powerdown', 'خاموش شد', 'lose'],
+  ['crickets', 'جیرجیرک', 'fun'], ['boing', 'فنر', 'fun'], ['raspberry', 'شیشکی', 'fun'], ['quack', 'اردک', 'fun'],
+  ['siren', 'آژیر', 'alarm'], ['whistle', 'سوت داور', 'alarm'], ['count', 'شمارش', 'alarm'], ['clock', 'ساعت زنگی', 'alarm'], ['phone', 'تلفن', 'alarm'],
+  ['boom', 'انفجار', 'game'], ['shot', 'تیر', 'game'], ['reload', 'خشاب', 'game'], ['teleport', 'تلپورت', 'game'], ['heart', 'ضربان', 'game']].map(([k, name, kind]) => ({ id: k, name, kind, path: 'builtin:' + k, volume: .8 }));
 /** Built-in sounds carry a Persian name until someone renames them. */
 const padName = p => PADS.some(d => d.path === p.path && d.name === p.name) ? tr(p.name) : p.name;
 const VK = { ptt: 'حرف زدن', mute: 'میکروفون', deaf: 'صدای بقیه', over: 'نمایش روی بازی' };
@@ -152,6 +160,7 @@ function onState(s) {
   for (const c of s.clients) if (c.uid && prefs.clean[c.uid] != null && !peers.has(c.id)) net({ op: 'clean', id: c.id, on: prefs.clean[c.uid] });
   for (const c of s.clients) if (c.uid && prefs.undo[c.uid] && !peers.has(c.id)) net({ op: 'undo', id: c.id, on: true });
   for (const c of s.clients) if (c.uid && prefs.boards[c.uid] === false && !peers.has(c.id)) net({ op: 'board', id: c.id, on: false });
+  for (const c of s.clients) if (faces.has(c.uid) && faces.get(c.uid).hash !== c.face) faces.delete(c.uid);
   keepUids(); if (trying?.carry != null && s.clients.find(c => c.id === trying.carry)?.channel === trying.c.id) trying = null;
   peers.clear(); for (const c of s.clients) peers.set(c.id, c); reunite(s.clients); quietBot(s.clients);
   if (current && current.title !== s.server) { current.title = s.server; save(); drawServers(); }
@@ -222,7 +231,7 @@ function drawTiles(glide = true) {
     const st = []; if (c.game) st.push(['game', tr('توی {0}', c.game)]); if (!c.mic) st.push(['no', tr('میکروفون بسته')]); if (!c.ears) st.push(['no', tr('نمی‌شنوه')]); if (need > c.power && !c.granted) st.push(['no', tr('اجازه‌ی حرف زدن نداره')]);
     if (c.away != null) st.push(['', tr('نیست') + (c.away ? tr('، ') + c.away : '')]); if (c.rec) st.push(['no', tr('داره ضبط می‌کنه')]); if (prefs.volumes[c.uid] === 0) st.push(['', tr('برای تو بی‌صداست')]);
     if (isBot(c)) st.push(['', tr('بات موزیک')]); else if (!st.length && c.groups[0]) st.push(['', c.groups[0]]);
-    const [e, born] = keep(c.id, 'button.cell.tile', JSON.stringify([c.name, st]), () => [el('canvas', { ariaHidden: 'true' }), av(c), el('.st', {}, st.map(([k, t]) => el(k ? 'span.' + k : 'span', { dir: 'auto' }, t))), el('b', { dir: 'auto' }, c.name)], { onclick: () => greet(c.id), oncontextmenu: e => whoMenu(c.id, e) });
+    const [e, born] = keep(c.id, 'button.cell.tile', JSON.stringify([c.name, st, faceMark(c)]), () => [el('canvas', { ariaHidden: 'true' }), av(c), el('.st', {}, st.map(([k, t]) => el(k ? 'span.' + k : 'span', { dir: 'auto' }, t))), el('b', { dir: 'auto' }, c.name)], { onclick: () => greet(c.id), oncontextmenu: e => whoMenu(c.id, e) });
     e.dataset.id = c.id; e.classList.toggle('out', c.away != null); items.push({ e, born, w: c.id === hero ? 2 : 1, h: c.id === hero ? 2 : 1 });
   }
   if (W > 400 && ppl.length < 16) {
@@ -235,7 +244,7 @@ function drawTiles(glide = true) {
   const tall = pack(items, W, H); let room = $('#fill'); if (!room) { room = el('div', { id: 'fill' }); g.append(room); } room.style.height = (tall > H + 1 ? tall : 0) + 'px';
   g.classList.toggle('still', !glide);
   items.forEach((i, k) => { const s = i.e.style; if (i.born) s.transition = 'none'; s.transform = `translate(${i.x}px,${i.y}px)`; s.width = i.pw + 'px'; s.height = i.ph + 'px';
-    const flat = i.ph < 118 && i.pw > 120; i.e.classList.toggle('flat', flat); i.e.classList.toggle('big', i.w === 2 && i.h === 2); s.setProperty('--s', Math.round(flat ? i.ph * .5 : Math.min(i.pw * .62, i.ph * .6)) + 'px');
+    const flat = i.ph < 118 && i.pw > 120; i.e.classList.toggle('flat', flat); i.e.classList.toggle('tight', flat && i.pw < 200); i.e.classList.toggle('tiny', !flat && i.ph < 118); i.e.classList.toggle('big', i.w === 2 && i.h === 2); s.setProperty('--s', Math.round(flat ? i.ph * .5 : Math.min(i.pw * .62, i.ph * .6)) + 'px');
     if (i.born) { i.e.animate([{ opacity: 0, scale: .82 }, { opacity: 1, scale: 1 }], { duration: still.matches ? 0 : 420, delay: Math.min(k * 35, 280), easing: SPRING, fill: 'backwards' }); i.e.offsetWidth; s.transition = ''; } });
   guides(items, glide); wake(900);
   const live = new Set(items.map(i => i.e));
@@ -316,6 +325,8 @@ function whoMenu(id, e) { e.preventDefault(); e.stopPropagation(); const x = e.c
 function person(id, at) {
   const c = peers.get(id); if (!c) return; const p = $('#pop'), close = () => p.hidePopover();
   if (id === state.me) p.replaceChildren(el('h2', { dir: 'auto' }, c.name),
+    el('button.text', { onclick: () => { close(); pickFace(); } }, prefs.face || c.face ? tr('عوض کردن عکس') : tr('عکس بذار')),
+    prefs.face || (prefs.face == null && c.face) ? el('button.text', { onclick: () => { close(); setFace(''); } }, tr('برداشتن عکس')) : '',
     el('button.text', { onclick: async () => { close(); const n = await ask(tr('اسم تازه'), { value: c.name }); if (n?.trim()) { net({ op: 'rename', name: n.trim() }); if (current) { current.nickname = n.trim(); save(); } } } }, tr('تغییر اسم')),
     game?.app ? el('button.text', { onclick: () => { close(); invite(null); } }, tr('دعوت کانال به {0}', game.name)) : '',
     el('button.text', { onclick: () => { close(); net({ op: 'away', on: c.away == null, text: '' }); } }, c.away == null ? tr('نیستم') : tr('برگشتم')),
@@ -381,7 +392,7 @@ function fromToast(c) {
 }
 function line(m, prev) {
   if (m.note || m.system) return el('p.note', m.note ? { dir: m.dir } : {}, m.icon && svg(I[m.icon]), tab === 'server' && el('time', {}, fa(m.at.toTimeString().slice(0, 5)) + '  '), el('span', {}, rich(m.text)));
-  const cont = prev && !prev.note && !prev.system && prev.from === m.from && m.at - prev.at < 3e5, who = { name: m.name, uid: peers.get(m.from)?.uid };
+  const cont = prev && !prev.note && !prev.system && prev.from === m.from && m.at - prev.at < 3e5, who = { name: m.name, uid: peers.get(m.from)?.uid ?? chatUid.get(m.from) };
   const e = dye(el('.msg' + (cont ? '.cont' : ''), {}, cont ? null : av(who), el('div', {}, cont ? null : el('header', {}, el('span', { dir: 'auto' }, m.name), el('time', {}, fa(m.at.toTimeString().slice(0, 5)))), el('p', {}, m.kind === 'poke' ? tr('سیخونک: ') : '', rich(m.text)))), who); e.m = m; return e;
 }
 /** New lines are added at the end and the old ones stay as they are, so a selection survives while others write. */
@@ -436,26 +447,37 @@ function onPeople(p) {
 /* ---------- soundboard ---------- */
 const keyName = k => !k ? '' : [k.ctrl && 'Ctrl', k.alt && 'Alt', k.shift && 'Shift', k.name].filter(Boolean).join(' + ');
 let playing = [];
+const kindOf = p => p.kind || PADS.find(d => d.path === p.path)?.kind || 'mine', kindName = k => Object.hasOwn(KINDS, k) ? tr(KINDS[k]) : k.replace(/^=/, ''); // a group of the user named like one of our keys is kept as =key
+/** Groups with something in them: ours first, then those of the user. */
+const kinds = () => { const has = new Set(prefs.pads.map(kindOf)); return [...Object.keys(KINDS).filter(k => has.has(k)), ...[...has].filter(k => !Object.hasOwn(KINDS, k)).sort((a, b) => a.localeCompare(b))]; };
+let kind = '';
 function drawPads() {
   if (state) drawTiles();
-  $('#pads').replaceChildren(...prefs.pads.map(p => { const b = el('button.pad' + (playing.includes(p.id) ? '.on' : ''), { onclick: () => hit(p), oncontextmenu: e => { e.preventDefault(); padMenu(p, b); }, title: tr('راست‌کلیک: تنظیم این صدا') }, el('span', { dir: 'auto' }, padName(p)), el('kbd', {}, keyName(p.key))); return b; }),
+  const ks = kinds(); if (!ks.includes(kind)) kind = '';
+  const pick = k => { const had = $('#kinds').contains(document.activeElement); kind = k; drawPads(); $('#pads').scrollTop = 0; if (had) $('#kinds [aria-pressed=true]').focus(); };
+  $('#kinds').hidden = ks.length < 2;
+  $('#kinds').replaceChildren(...['', ...ks].map(k => el('button', { ariaPressed: String(k === kind), dir: 'auto', onclick: () => pick(k) }, k ? kindName(k) : tr('همه'))));
+  const one = p => { const b = el('button.pad' + (playing.includes(p.id) ? '.on' : ''), { onclick: () => hit(p), oncontextmenu: e => { e.preventDefault(); padMenu(p, b); }, title: tr('راست‌کلیک: تنظیم این صدا') }, el('span', { dir: 'auto' }, padName(p)), el('kbd', {}, keyName(p.key))); b.dataset.id = p.id; return b; };
+  $('#pads').replaceChildren(...ks.filter(k => !kind || k === kind).flatMap(k => [...(kind || ks.length < 2 ? [] : [el('h3', { dir: 'auto' }, kindName(k))]), ...prefs.pads.filter(p => kindOf(p) === k).map(one)]),
     ...(prefs.pads.length ? [] : [el('p.empty', {}, tr('هنوز صدایی نداری.'))]));
 }
 async function hit(p) {
   if (muted) return toast(tr('میکروفونت بسته‌ست؛ صدا به کسی نمی‌رسه'));
   try { await call('fx', { id: p.id, path: p.path, volume: p.volume }); pollFx(); } catch { toast(tr('«{0}» پخش نشد؛ فایلش جابه‌جا شده؟', padName(p))); }
 }
-let fxT; async function pollFx() { clearTimeout(fxT); const n = (await call('fx_playing')).filter(x => x !== '~'); if (n.join() !== playing.join()) { playing = n; drawPads(); } if (n.length) fxT = setTimeout(pollFx, 150); }
+let fxT; async function pollFx() { clearTimeout(fxT); const n = (await call('fx_playing')).filter(x => x !== '~'); if (n.join() !== playing.join()) { playing = n; if (state) drawTiles(); for (const b of $('#pads').querySelectorAll('.pad')) b.classList.toggle('on', n.includes(b.dataset.id)); } if (n.length) fxT = setTimeout(pollFx, 150); }
 function padMenu(p, at) {
   const m = $('#pop'), close = () => m.hidePopover();
   m.replaceChildren(el('h2', { dir: 'auto' }, padName(p)), el('label.row', {}, tr('بلندی'), el('input', { type: 'range', min: 0, max: 1.5, step: .05, value: p.volume, oninput: e => { p.volume = +e.target.value; save(); } })),
     el('button.text', { onclick: async () => { close(); const n = await ask(tr('اسم صدا'), { value: padName(p) }); if (n?.trim()) { p.name = n.trim(); save(); drawPads(); } } }, tr('تغییر اسم')),
+    el('label.row', {}, tr('دسته'), el('select', { onkeydown: e => { if (/^Arrow(Up|Down)$/.test(e.key) && !e.target.matches(':open')) { e.preventDefault(); e.target.showPicker(); } }, onchange: async e => { const to = e.target.value; close(); if (to) p.kind = to; else { const n = (await ask(tr('اسم دسته'), { ok: tr('بساز') }))?.trim(); if (!n) return; p.kind = [...new Set([...Object.keys(KINDS), ...kinds()])].find(k => kindName(k) === n) || (Object.hasOwn(KINDS, n) || n[0] === '=' ? '=' + n : n); } if (kind) kind = p.kind; save(); drawPads(); } },
+      ...[...new Set([...Object.keys(KINDS), ...kinds()])].map(k => el('option', { value: k, selected: k === kindOf(p) }, kindName(k))), el('option', { value: '' }, tr('دسته‌ی تازه…')))),
     el('button.text', { onclick: async e => { e.target.textContent = tr('کلیدش رو بزن…'); const k = await grab(); if (k !== undefined) p.key = k; save(); pushKeys(); drawPads(); close(); } }, p.key ? tr('کلید: {0}', keyName(p.key)) : tr('کلید میانبر')),
     el('button.text.del', { onclick: () => { close(); prefs.pads.splice(prefs.pads.indexOf(p), 1); save(); pushKeys(); drawPads(); } }, tr('حذف')));
   place(m, at);
 }
 $('#fxAdd').onclick = async () => {
-  for (const path of await call('pick')) prefs.pads.push({ id: crypto.randomUUID(), name: path.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), path, volume: .8 });
+  for (const path of await call('pick')) prefs.pads.push({ id: crypto.randomUUID(), kind: kind || 'mine', name: path.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), path, volume: .8 });
   save(); drawPads();
 };
 
@@ -693,14 +715,16 @@ $('#ownBtn').onclick = () => {
 /* ---------- start ---------- */
 (async () => {
   const b = await call('boot'), p = b.prefs || {};
-  const known = !!p.lang; prefs = { theme: 'artech', servers: [], rail: 'right', nickname: '', volumes: {}, clean: {}, boards: {}, undo: {}, game: true, keepRooms: true, panel: 'chat', botName: 'بات موزیک', botVolume: .5, ...p, notify: { mode: 'sound', volume: .6, voice: '', deaf: false, win: p.notify?.mode !== 'off', off: ['chat'], ...p.notify }, keys: { ptt: null, mute: null, deaf: null, over: null, ...p.keys }, over: { ...OVER, ...p.over }, shut: p.shut === 'tray' ? 'tray' : 'quit', mini: { pin: true, at: null, ...p.mini }, pads: p.pads || PADS, audio: { ...b.audio, ...p.audio } };
+  const known = !!p.lang; prefs = { theme: 'artech', servers: [], rail: 'right', nickname: '', volumes: {}, clean: {}, boards: {}, undo: {}, game: true, keepRooms: true, panel: 'chat', botName: 'بات موزیک', botVolume: .5, ...p, notify: { mode: 'sound', volume: .6, voice: '', deaf: false, win: p.notify?.mode !== 'off', off: ['chat'], ...p.notify }, keys: { ptt: null, mute: null, deaf: null, over: null, ...p.keys }, over: { ...OVER, ...p.over }, shut: p.shut === 'tray' ? 'tray' : 'quit', mini: { pin: true, at: null, ...p.mini }, pads: p.pads || structuredClone(PADS), audio: { ...b.audio, ...p.audio } };
+  // Sounds that came later join once; what the user took out stays out.
+  if (!prefs.padSet) { prefs.padSet = 2; if (p.pads) prefs.pads = [...p.pads, ...structuredClone(PADS.slice(6)).filter(d => !p.pads.some(x => x.path === d.path))]; }
   if (!prefs.led) { prefs.led = true; prefs.theme = 'artech'; } // settings from before 0.9 start with the default; a choice made after that is kept
   $('#connect').nickname.value = prefs.nickname; $('#fxLocal').value = prefs.audio.fx_local; const want = prefs.panel;
   body.dataset.panel = want || 'chat'; body.classList.toggle('noside', !want); if (want) panel(want, true);
   fill($('#fxLocal')); if (!THEMES[prefs.theme]) prefs.theme = 'artech'; root.dataset.rail = prefs.rail; root.dataset.theme = prefs.theme; root.dataset.mode = THEMES[prefs.theme][1]; paintLogo(); ids = await call('identity', { act: 'list', id: '', name: '' }).catch(() => ids) || ids; drawVol(); setLang(prefs.lang || 'en'); pushKeys();
-  on('status', onStatus); on('state', onState); on('chat', onChat); on('people', onPeople); on('music', onMusic); on('icon', onIcon); on('game', g => { game = g; }); on('info', onInfo); on('toast', c => { setMini(false); fromToast(c); }); on('mini', () => setMini(true)); on('mini_at', at => { if (small) { prefs.mini.at = at; clearTimeout(moved); moved = setTimeout(save, 400); } }); on('leaving', () => { leaving = true; }); on('mic', onMic); on('hotkey', onHotkey); on('voice', v => v.what === 'missed' ? hearing?.(tr('شنیدم، ولی شبیه هیچ فرمانی نبود')) : onVoice?.(v)); on('command', onCommand);
+  on('status', onStatus); on('state', onState); on('chat', onChat); on('people', onPeople); on('music', onMusic); on('icon', onIcon); on('face', onFace); on('face_sent', onFaceSent); on('game', g => { game = g; }); on('info', onInfo); on('toast', c => { setMini(false); fromToast(c); }); on('mini', () => setMini(true)); on('mini_at', at => { if (small) { prefs.mini.at = at; clearTimeout(moved); moved = setTimeout(save, 400); } }); on('leaving', () => { leaving = true; }); on('mic', onMic); on('hotkey', onHotkey); on('voice', v => v.what === 'missed' ? hearing?.(tr('شنیدم، ولی شبیه هیچ فرمانی نبود')) : onVoice?.(v)); on('command', onCommand);
   on('talk', t => { talk = t; paint(); if (state) follow(); if (small) drawMini(); }); on('error', onError);
   on('net', n => { $('#net').textContent = tr('پینگ {0}', fa(Math.round(n.ping))) + (n.loss > .5 ? tr('، {0} صدا گم می‌شه', pct(n.loss.toFixed(0))) : ''); });
   new ResizeObserver(() => drawTiles(false)).observe($('#tiles')); addEventListener('resize', () => wake(400)); wake(); if (!prefs.guided || !known) guide();
-  call('show_game', { on: prefs.game }); drawServers(); lookForUpdate(); setInterval(lookForUpdate, 6 * 36e5);
+  call('set_face', { data: prefs.face ?? null }).catch(() => {}); call('show_game', { on: prefs.game }); drawServers(); lookForUpdate(); setInterval(lookForUpdate, 6 * 36e5);
 })();

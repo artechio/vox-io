@@ -41,7 +41,7 @@ function drawMini() {
   const { ppl, on } = miniFollow(), ch = state?.channels.find(c => c.id === mine()?.channel), who = ppl.find(c => c.id === miniWho), m = music, song = m.state === 'on' && m.cur != null && m.playing ? m.queue[m.cur] : '', live = on.length > 0 && !lost, deafMic = mic.inOk === false;
   const barred = ($('#dock').dataset.s === 'no' || deafMic) && !muted ? $('#micText .led')?.textContent : '';
   const main = lost ? tr('اتصال قطع شد') : !state ? tr($('#goBtn').disabled ? 'داره وصل می‌شه…' : 'وصل نیستی') : live ? who.name : song || tr('کسی حرف نمی‌زنه'), sub = lost ? tr('داره وصل می‌شه…') : !state ? ($('#goBtn').disabled ? '' : $('#helloMsg').textContent) : barred || (live ? on.filter(c => c !== who).map(c => c.name).join(lang === 'fa' ? '، ' : ', ') || song : '');
-  const sig = JSON.stringify([lang, prefs.theme, !!state, ch?.name, main, sub, live, lost, deafMic, muted, deaf, mic.tx, m.state, m.playing, ppl.map(c => [c.id, c.name, c.uid, c.mic, c.ears, lives(c.id)])]);
+  const sig = JSON.stringify([lang, prefs.theme, !!state, ch?.name, main, sub, live, lost, deafMic, muted, deaf, mic.tx, m.state, m.playing, ppl.map(c => [c.id, c.name, c.uid, c.mic, c.ears, lives(c.id), faceMark(c)])]);
   if (sig === miniSig) return; miniSig = sig;
   const q = s => $('#mini ' + s), icon = (s, d, off, label) => { const b = q(s), is = String(d); if (b.dataset.i !== is) { b.dataset.i = is; b.replaceChildren(svg(d)); } b.classList.toggle('no', off); if (label) b.title = b.ariaLabel = label; };
   q('.mtop b').textContent = ch?.name || 'Vox I/O'; q('.mn').textContent = state ? fa(ppl.length) : ''; q('.mn').title = state ? tr('{0} نفر', fa(ppl.length)) : '';

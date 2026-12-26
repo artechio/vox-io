@@ -129,6 +129,9 @@ fn pick(app: tauri::AppHandle, window: Window) -> Vec<String> {
 }
 #[tauri::command]
 fn set_keys(a: State<App>, keys: Vec<Key>) { *a.keys.lock().unwrap() = keys; a.eng.sh.ptt.store(false, Relaxed); }
+/// The user's picture, seen by everybody on the server.
+#[tauri::command]
+fn set_face(a: State<App>, data: Option<String>) -> Result<(), String> { a.eng.set_face(data.as_deref()) }
 #[tauri::command]
 fn show_game(a: State<App>, on: bool) { a.show_game.store(on, Relaxed); if !on { a.eng.set_game(None); } }
 /// Where the overlay stands (None: nowhere) and what is in it. The page may ask again for the latter, since it opens later.
@@ -341,7 +344,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, set_audio, protect, connect, disconnect, net, mutes, monitor, fx, fx_stop, fx_playing,
             bot_start, bot_stop, bot, pick, set_keys, open_link, win,
-            voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, update_check, update_install, show_game, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray])
+            voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray])
         .run(tauri::generate_context!())
         .expect("could not start");
 }

@@ -1,5 +1,5 @@
-"""Checks of single features against the stand-in backend. python3 test/features.py"""
-import asyncio, pathlib
+"""Checks of single features against the stand-in backend. python3 test/features.py [names]"""
+import asyncio, pathlib, sys
 from playwright.async_api import async_playwright
 R = pathlib.Path(__file__).parent.parent
 PM = "(from,name,text)=>fire('chat',{kind:'private',from,peer:from,name,text})"
@@ -107,6 +107,27 @@ async def hear(b):
     await g.evaluate("()=>{const s=structuredClone(state);const a=s.clients.find(c=>c.id===5);a.uid='u2Arman_x';a.name='Arman_x';fire('state',s)}"); assert await g.evaluate("()=>tab===5")
     await g.evaluate("()=>{const s=structuredClone(state);const a=s.clients.find(c=>c.id===5),b=s.clients.find(c=>c.id===2);a.id=2;b.id=5;fire('state',s)}")
     n = await g.evaluate("()=>calls.filter(c=>c[0]==='toast').length"); await g.evaluate("()=>{prefs.notify.win=false;fire('chat',{kind:'private',from:2,peer:2,name:'Arman_x',text:'x'})}"); assert n == await g.evaluate("()=>calls.filter(c=>c[0]==='toast').length"); return g
+async def board(b):
+    # five groups of six; a click on a group shows that one, playing does not lose it
+    g = await page(b); await join(g); await g.click('#panels [data-panel=fx]'); ks, pads = g.locator('#kinds button'), g.locator('.pad')
+    assert await ks.all_inner_texts() == ['All', 'Win', 'Fail', 'Jokes', 'Alerts', 'Game'] and await pads.count() == 30 and await g.locator('#pads h3').count() == 5
+    for i in range(1, 6): await ks.nth(i).click(); assert await pads.count() == 6 and await g.locator('#pads h3').count() == 0 and await ks.nth(i).get_attribute('aria-pressed') == 'true'
+    await g.evaluate("()=>{window.fxOn=['boom']}"); await g.locator('.pad', has_text='Explosion').click(); await g.wait_for_timeout(100); assert await pads.count() == 6 and await g.evaluate("()=>last('fx').path==='builtin:boom'"); await g.evaluate("()=>{window.fxOn=[]}")
+    # a file goes to the group on screen; into another group and into a new one by the menu, also one that is named like a method
+    await g.click('#fxAdd'); assert await pads.count() == 7 and await g.evaluate("()=>prefs.pads.at(-1).kind==='game'")
+    await ctx(g, '.pad:has-text("new clip")'); await g.locator('#pop select').select_option('mine'); assert await g.locator('#kinds [aria-pressed=true]').inner_text() == 'Mine' and await pads.count() == 1
+    for n in ('constructor', 'fun', 'Mine', 'سه نفره'):
+        await ctx(g, '.pad:has-text("new clip")'); await g.locator('#pop select').select_option(''); await g.fill('#dlg input', n); await g.press('#dlg input', 'Enter'); await until(g, f"()=>kindName(prefs.pads.at(-1).kind)==='{n}'&&document.querySelector('#kinds [aria-pressed=true]').textContent==='{n}'"); assert await pads.count() == 1
+    # taken out: the empty group goes, everything is shown again
+    await ctx(g, '.pad'); await g.locator('#pop .del').click(); assert await pads.count() == 30 and await ks.count() == 6
+    # settings from before: the new ones join once, what was removed or renamed stays that way
+    assert await g.evaluate("()=>prefs.padSet") == 2
+    for old, n, setno in (('[{"id":"horn","name":"Tuut","path":"builtin:horn","volume":1},{"id":"q","name":"mine","path":"C:/q.mp3","volume":1}]', 26, 0), ('[]', 0, 2)):
+        c = await b.new_context(viewport={'width': 1120, 'height': 720}); o = await c.new_page(); await o.add_init_script('window.demoPrefs={"guided":true,"toured":true,"led":true,"lang":"en","padSet":%d,"pads":%s,"servers":[{"address":"a","nickname":"S"}]}' % (setno, old))
+        await o.add_init_script(path=str(R/'test/mock.js')); await o.goto(f'file://{R}/ui/index.html'); await o.wait_for_timeout(200); await join(o); await o.click('#panels [data-panel=fx]')
+        assert await o.locator('.pad').count() == n and await o.locator('#kinds').is_visible() == bool(n); assert not n or await o.evaluate("()=>prefs.pads[0].name==='Tuut'&&kindOf(prefs.pads[0])==='alarm'&&kindOf(prefs.pads[1])==='mine'&&!prefs.pads.some(p=>p.id==='ding')"); await c.close()
+    return g
+
 async def over(b):
     # lines of the log: an icon, the right direction for the language, and the overlay in the settings
     g = await page(b, theme='artech'); await join(g); await g.evaluate("()=>{fire('people',{what:'left',id:2,name:'masih zi',channel:'3'});fire('people',{what:'moved',id:2,name:'masih zi',channel:'3',from:'1'})}")
@@ -174,6 +195,28 @@ async def mini(b):
     await g.evaluate("()=>{const i=__TAURI__.core.invoke;__TAURI__.core.invoke=(c,a)=>{const r=i(c,a);return c==='win_mini'&&!a.on?Promise.resolve([5,6]):r}}"); await g.evaluate("()=>{openSettings()}"); await g.set_viewport_size({'width': 1120, 'height': 720})
     assert await until(g, "()=>!last('win_mini').on&&prefs.mini.at?.[1]===6") and await g.locator('#mini').is_hidden(); k = await g.evaluate(n); await g.evaluate("()=>fire('mini')"); assert await g.evaluate(n) == k
     await g.click('#cfg [data-tab=look] >> nth=0'); await g.locator('#cfg .seg button', has_text='Go next to the clock').click(); assert await until(g, "()=>last('tray').hide&&prefs.shut==='tray'"); await g.locator('#cfg .phead .go').click(); return g
+async def face(b):
+    # your own picture: chosen from a file, made small and square, seen at once, sent when the program starts
+    g = await page(b); await join(g); me = '#tiles .tile[data-id="1"]'
+    await g.evaluate("()=>{window.paint=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.fillStyle='#c33';x.fillRect(0,0,w,h);return c.toDataURL('image/png')}}")
+    import base64; big = base64.b64decode((await g.evaluate("()=>paint(1600,900)")).split(',')[1])
+    async def choose(data, name='a.png'):
+        await ctx(g, me)
+        async with g.expect_file_chooser() as f: await g.locator('#pop .text', has_text='picture').first.click()
+        await (await f.value).set_files({'name': name, 'mimeType': 'image/png', 'buffer': data})
+    await choose(b'no picture'); assert await until(g, "()=>$('#toasts').textContent.includes('could not be opened')") and await g.evaluate("()=>prefs.face==null")
+    await choose(big); assert await until(g, "()=>last('set_face')?.data?.startsWith('data:image/jpeg')") and await until(g, "()=>!!document.querySelector('#tiles .tile[data-id=\"1\"] .pic img')")
+    assert await g.evaluate("async()=>{const i=await load(prefs.face);return [i.width,i.height,prefs.face.length<100000].join()}") == '256,256,true'
+    await g.evaluate("()=>fire('face_sent',{ok:true})"); assert await until(g, "()=>$('#toasts').textContent.includes('see your picture')")
+    # refused later, without a click: a line in the log
+    await g.evaluate("()=>fire('face_sent',{ok:false,code:'Permissions'})"); assert await g.evaluate("()=>chats.get('server').at(-1).text.includes('did not take')")
+    # somebody else's: only with the sum the server names, everywhere, also in what the overlay gets; gone with the sum
+    await g.evaluate("()=>{const s=structuredClone(state);s.clients.find(c=>c.id===2).face='h';fire('state',s);fire('face',{uid:s.clients.find(c=>c.id===2).uid,hash:'old',data:paint(300,200)})}"); await g.wait_for_timeout(150); assert await g.locator('.tile[data-id="2"] .pic').count() == 0
+    await g.evaluate("()=>{fire('face',{uid:peers.get(2).uid,hash:'h',data:'data:image/png;base64,AAAA'});fire('face',{uid:peers.get(2).uid,hash:'h',data:paint(300,200)});fire('chat',{kind:'channel',from:2,name:'A',text:'hi'})}"); assert await until(g, "()=>!!document.querySelector('.tile[data-id=\"2\"] .pic')")
+    assert await g.locator('.who[data-id="2"] .pic').count() == 1 and await g.locator('#log .msg .pic').count() == 1 and await g.evaluate("()=>overView({...prefs.over,who:'all'}).people.some(p=>p.face?.startsWith('data:'))")
+    await g.evaluate("()=>{const s=structuredClone(state);s.clients.find(c=>c.id===2).face=null;fire('state',s)}"); assert await g.locator('.tile[data-id="2"] .pic').count() == 0 and await g.locator('.who[data-id="2"] .pic').count() == 0
+    # taken away in the settings: the letter is back and the server is told
+    await g.evaluate("()=>openSettings()"); await g.locator('#cfg [data-tab=safe]').first.click(); await g.locator('.facebox button', has_text='Remove').click(); assert await until(g, "()=>last('set_face').data===''&&!document.querySelector('.facebox .pic')") and await g.locator(me + ' .pic').count() == 0; return g
 async def default(b):
     # a new install and settings from before 0.9 open in Artech; a theme somebody picked stays
     async def theme(prefs):
@@ -186,5 +229,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (chat, rail, rooms, admin, settings, logo, hear, over, dock, mini, default))))); await b.close()
-asyncio.run(main())
+        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, rail, rooms, admin, settings, logo, hear, board, over, dock, mini, face, default) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
+if __name__ == "__main__": asyncio.run(main())

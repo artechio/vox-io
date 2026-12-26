@@ -124,7 +124,7 @@ async function openSettings() {
     voice: ['صدای من', () => [[cmdGroup(vs, sw)], [voiceGroup(vs, sw)]]],
     notify: ['اعلان‌ها', () => [[noteList()], [noteMode(), group(tr('اعلان ویندوز'), field(tr('نشون بده'), own(prefs.notify, 'win')), el('p.hint', {}, tr('وقتی توی یه برنامه‌ی دیگه‌ای، گوشه‌ی صفحه میاد. متن پیام هم توشه.')), el('div', {}, btn(tr('امتحانش کن'), () => winNote('Vox I/O', tr('اعلان‌ها این شکلی میان.'), null))))]]],
     look: ['ظاهر و زبان', () => [[themeGroup()], [group(tr('زبان'), seg(lang, [['en', 'English'], ['fa', 'فارسی']], v => { setLang(v); again(); })), group(tr('جای سرورها'), seg(prefs.rail, [['left', tr('چپ')], ['right', tr('راست')]], v => { prefs.rail = root.dataset.rail = v; save(); drawTiles(false); })), shutGroup()]]],
-    safe: ['هویت و امنیت', () => [[identityGroup(btn)], [secretGroup(own, btn)]]],
+    safe: ['هویت و امنیت', () => [[faceGroup(btn), identityGroup(btn)], [secretGroup(own, btn)]]],
     over: ['روی بازی', () => overTab(own)],
     keys: ['کلید و بازی', () => [[group(tr('کلیدها'), ...Object.entries(VK).map(([k, t]) => el('.f', {}, el('span', {}, tr(t)), el('div', {}, keyBtn(k)))), el('p.hint', {}, tr('توی بازی هم کار می‌کنن. Backspace کلید رو پاک می‌کنه.')))],
       [group(tr('بازی'), field(tr('نشون بده'), own(prefs, 'game', on => call('show_game', { on }))), el('p.hint', {}, tr('اسم بازیت رو کسایی می‌بینن که Vox I/O دارن.')))]]],

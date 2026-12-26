@@ -9,7 +9,7 @@ function overSay(kind, icon, name, text) {
   overLines.push({ icon: I[icon] || null, name, text: plain(text).replace(/\s+/g, ' ').slice(0, 140), until: Date.now() + STAY }); overLines = overLines.slice(-LINES); overlay();
 }
 function overView(o) {
-  const here = mine()?.channel, who = c => ({ id: c.id, name: c.name, hue: hash(c.uid || c.name) % 360, me: c.id === state.me, mic: c.mic, ears: c.ears });
+  const here = mine()?.channel, who = c => ({ id: c.id, name: c.name, hue: hash(c.uid || c.name) % 360, face: faceOf(c), me: c.id === state.me, mic: c.mic, ears: c.ears });
   let people = (state?.clients || []).filter(c => c.channel === here && !isBot(c) && (o.self || c.id !== state.me)).map(who), lines = overLines.filter(l => l.until > Date.now());
   if (overShown) {
     // The settings are open: something to look at, also when nobody is there.

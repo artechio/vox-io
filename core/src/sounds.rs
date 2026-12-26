@@ -58,7 +58,7 @@ pub fn builtin(name: &str) -> Option<Vec<f32>> {
             let hit = if u >= 0.0 { (TAU * 62.0 * u).sin() * (-u * 8.0).exp() * 0.8 + n * (-u * 7.0).exp() * 0.3 } else { 0.0 };
             n * roll * 0.6 + hit
         }),
-        _ => return None,
+        _ => crate::board::clip(name)?,
     };
     Some(mono.into_iter().flat_map(|v| { let v = v.clamp(-0.95, 0.95); [v, v] }).collect())
 }

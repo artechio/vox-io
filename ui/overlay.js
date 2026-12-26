@@ -11,7 +11,7 @@ const letter = n => [...n.replace(/^[^\p{L}\p{N}]+/u, '')][0]?.toUpperCase() || 
 const auto = e => { e.dir = 'auto'; return e; };
 
 function person(p) {
-  const e = make('div', 'p', v.faces && make('span', 'a', letter(p.name)), v.names && auto(make('b', '', p.name)), !p.mic && icon(v.icons.mic), !p.ears && icon(v.icons.ear), make('span', 'v', make('i'), make('i'), make('i')));
+  const e = make('div', 'p', v.faces && (p.face ? Object.assign(make('img', 'a'), { src: p.face, alt: '' }) : make('span', 'a', letter(p.name))), v.names && auto(make('b', '', p.name)), !p.mic && icon(v.icons.mic), !p.ears && icon(v.icons.ear), make('span', 'v', make('i'), make('i'), make('i')));
   e.dataset.id = p.id; e.style.setProperty('--h', p.hue); return e;
 }
 /** Chat has the direction of its own words, everything else that of the app, whatever the name in it is written in. */

@@ -15,6 +15,7 @@ symphonia = { version = "0.5", features = ["mp3", "aac", "isomp4", "flac", "ogg"
 ureq = "2"
 sha2 = "0.10"
 base64 = "0.22"
+md-5 = "0.10"
 anyhow = "1"
 futures = "0.3"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "io-util", "macros"] }
