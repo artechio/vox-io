@@ -46,10 +46,10 @@ function visitSponsor() { call('open_link', { url: 'https://artechio.com' }); }
 /* ---------- my voice, disguised, and my entrance ---------- */
 const MORPHS = { robot: 'ربات', radio: 'بی‌سیم', cave: 'غار', water: 'زیر آب', deep: 'کلفت', high: 'نازک' };
 /** Off again with every start. The last one stays picked for the key. */
-function setMorph(k) { if (k) prefs.morph = k; setAudio({ morph: k }); if (state) drawTiles(false); drawDock(); }
+function setMorph(k) { if (k) prefs.morph = k; setAudio({ morph: k }); if (state) drawTiles(false); drawDock(); for (const b of document.querySelectorAll('.morphs button')) b.ariaPressed = String(b.value === k); }
 const morphKey = () => { setMorph(prefs.audio.morph ? '' : MORPHS[prefs.morph] ? prefs.morph : 'robot'); toast(prefs.audio.morph ? tr('صدات: {0}', tr(MORPHS[prefs.audio.morph])) : tr('صدای خودت')); };
 function morphGroup(test) {
-  const g = el('.kinds', { role: 'group', ariaLabel: tr('تغییر صدا') }, ['', ...Object.keys(MORPHS)].map(k => el('button', { type: 'button', ariaPressed: String(prefs.audio.morph === k), onclick: e => { setMorph(k); for (const b of g.children) b.ariaPressed = String(b === e.currentTarget); } }, k ? tr(MORPHS[k]) : tr('صدای خودم'))));
+  const g = el('.kinds.morphs', { role: 'group', ariaLabel: tr('تغییر صدا') }, ['', ...Object.keys(MORPHS)].map(k => el('button', { type: 'button', value: k, ariaPressed: String(prefs.audio.morph === k), onclick: () => setMorph(k) }, k ? tr(MORPHS[k]) : tr('صدای خودم'))));
   return group(tr('تغییر صدا'), el('p.hint', {}, tr('بقیه صدات رو این‌جوری می‌شنون. با هر بار باز شدن برنامه خاموش می‌شه.')), g, el('.f', {}, el('span', {}, tr('کلید')), el('div', {}, keyBtn('morph'))), el('div', {}, test));
 }
 const entrance = () => prefs.pads.find(p => p.id === prefs.enter);
@@ -60,13 +60,13 @@ function enterGroup() {
     field(tr('کدوم صدا'), el('select', { onchange: e => { prefs.enter = e.target.value; hear.disabled = !entrance(); save(); } }, el('option', { value: '' }, tr('هیچی')), prefs.pads.map(p => el('option', { value: p.id, selected: p.id === prefs.enter }, padName(p))))), el('div', {}, hear));
 }
 /** Coming into a channel with people in it. Going back and forth does not play it again and again. */
-const came = new Map();
+const came = new Map(); let coming = 0;
 function arrive(ch) {
-  const now = Date.now(), p = entrance(); if (!p || now - (came.get(ch) ?? -1e9) < 60000 || now - (came.get('') ?? -1e9) < 5000) return;
-  setTimeout(() => {
+  clearTimeout(coming); const at = current?.address + ' ' + ch, now = Date.now(), p = entrance(); if (!p || now - (came.get(at) ?? -1e9) < 60000 || now - (came.get('') ?? -1e9) < 5000) return;
+  coming = setTimeout(() => {
     const me = mine(); if (!me || me.channel !== ch || muted || !state.clients.some(c => c.channel === ch && c.id !== me.id && !isBot(c))) return;
     if (!me.granted && Number(state.channels.find(c => c.id === ch)?.talkPower || 0) > me.power) return;
-    came.set(ch, Date.now()); came.set('', Date.now()); playEnter(p, false);
+    came.set(at, Date.now()); came.set('', Date.now()); playEnter(p, false);
   }, 700);
 }
 

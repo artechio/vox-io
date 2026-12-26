@@ -307,3 +307,4 @@ fieldset>h3{font-weight:600;font-size:16px}
 .facerow{display:flex;align-items:center;gap:16px}.facerow .av{--s:72px}.facerow .acts{margin:0}
 @media(max-height:640px){#kinds,#shelf{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}:is(#kinds,#shelf) button{flex:none}}
 @media(max-width:1040px){#support{padding-inline:20px}#support .who-pays strong{font-size:21px}#support .go{padding-inline:16px}}
+@media(min-width:861px){#connect{position:sticky;top:0;align-self:start;height:100%;max-height:calc(100vh - 44px);min-height:min-content}} /* in sight, however long the column beside it is */

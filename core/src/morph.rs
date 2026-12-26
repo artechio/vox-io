@@ -22,7 +22,7 @@ impl Pass {
     }
 }
 
-pub struct Morph { kind: String, mem: Vec<f32>, at: usize, t: f32, p: f32, pass: [Pass; 3], heat: [f32; 2], left: u32 }
+pub struct Morph { kind: String, mem: Vec<f32>, at: usize, t: f64, p: f32, g: f32, pass: [Pass; 3], heat: [f32; 2], left: u32 }
 impl Default for Morph { fn default() -> Self { Self::new("") } }
 impl Morph {
     fn new(kind: &str) -> Self {
@@ -32,7 +32,7 @@ impl Morph {
             "cave" => [Pass::new(180.0, true), Pass::new(3800.0, false), Pass::default()],
             _ => [Pass::new(110.0, true), Pass::new(6000.0, false), Pass::default()],
         };
-        Self { kind: kind.into(), mem: vec![0.0; N], at: 0, t: 0.0, p: 0.0, pass, heat: [0.0; 2], left: 0 }
+        Self { kind: kind.into(), mem: vec![0.0; N], at: 0, t: 0.0, p: 0.0, g: 1.0, pass, heat: [0.0; 2], left: 0 }
     }
     /// Nothing of what was said may still come out, for example after the microphone was closed.
     pub fn hush(&mut self) { if self.left > 0 { *self = Self::new(&std::mem::take(&mut self.kind)); } }
@@ -58,7 +58,7 @@ impl Morph {
         let mut e = [0f32; 2];
         for (i, s) in x.iter_mut().enumerate() {
             let v = *s; e[0] += v * v;
-            self.at = (self.at + 1) % N; self.t = (self.t + 1.0 / 48000.0).rem_euclid(100.0); let t = self.t;
+            self.at = (self.at + 1) % N; self.t = (self.t + 1.0 / 48000.0).rem_euclid(10.0); let t = self.t as f32; // every wave below fits into 10 s
             let y = match k {
                 0 => { // a comb gives one note to everything, the ring its rattle
                     let c = v + self.back(436.0) * 0.72; self.mem[self.at] = c;
@@ -85,7 +85,10 @@ impl Morph {
         // As loud as the voice was, whatever the effect did to it.
         if open { for (h, e) in self.heat.iter_mut().zip(e) { *h += (e / FRAME as f32 - *h) * 0.03; } }
         let g = if self.heat[1] > 1e-7 { (self.heat[0] / self.heat[1]).sqrt().clamp(0.4, 3.0) } else { 1.0 };
-        for s in x.iter_mut() { *s *= g; }
+        let was = std::mem::replace(&mut self.g, g);
+        for (i, s) in x.iter_mut().enumerate() { *s *= was + (g - was) * (i + 1) as f32 / FRAME as f32; }
+        // Or the cave would answer with old words the next time.
+        if self.left == 0 { self.mem.fill(0.0); for p in &mut self.pass { p.z = [0.0; 2]; } }
         true
     }
 }
@@ -121,6 +124,7 @@ mod tests {
         let mut m = Morph::default(); say(&mut m, "cave", 60, 140.0);
         let mut f = [0f32; FRAME]; assert!(m.run("cave", &mut f, false)); assert!(rms(&f) > 0.005);
         let mut n = 1; loop { let mut f = [0f32; FRAME]; if !m.run("cave", &mut f, false) { break; } n += 1; } assert_eq!(n, TAIL);
+        m.hush(); let mut f = [0f32; FRAME]; m.run("cave", &mut f, true); assert_eq!(rms(&f), 0.0);
         say(&mut m, "cave", 60, 140.0); m.hush(); let mut f = [0f32; FRAME]; assert!(!m.run("cave", &mut f, false));
         // and nothing old is in it when the voice comes back
         let mut f = [0f32; FRAME]; m.run("cave", &mut f, true); assert_eq!(rms(&f), 0.0);

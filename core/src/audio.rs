@@ -456,7 +456,7 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
         let mut g = sh.mix.lock().unwrap();
         let m = &mut *g;
         for (id, q) in m.handler.get_mut_queues().iter_mut() { q.volume = if m.clean.hushed(id) { 0.0 } else { m.volumes.get(id).copied().unwrap_or(1.0) }; }
-        let (levels, clean) = (&mut m.levels, &mut m.clean);
+        let (levels, clean, vols) = (&mut m.levels, &mut m.clean, &m.volumes);
         for l in levels.values_mut() { *l *= 0.9; }
         let undo = clean.listens(); if !undo { clean.back.clear(); } let mut all = [0f32; FRAME];
         if undo { clean.own.tick(); }
@@ -471,7 +471,7 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
             let e = levels.entry(*id).or_insert(0.0);
             *e = e.max(l);
             if clean.is_bot(id) { let n = x.len().max(1) as f32; for (i, v) in x.iter_mut().enumerate() { *v *= bots.0 + (bots.1 - bots.0) * i as f32 / n; } }
-            else if l > 0.012 && !clean.music.contains(id) { talk = true; }
+            else if l * vols.get(id).copied().unwrap_or(1.0) > 0.012 && !clean.music.contains(id) { talk = true; }
         });
         clean.ducks(talk);
         // Whoever has been silent for a minute is forgotten, unless what was learned is needed again.
