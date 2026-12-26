@@ -113,10 +113,11 @@
   #dock button{flex:none;width:48px;height:48px;border-radius:50%;background:var(--cell3);color:#fff;transition:background-color .2s,color .2s}#dock button:hover{background:#24302b}
   #dock #mic{order:-2;width:56px;height:56px;background:#fff;color:#000}#dock #mic:hover{background:var(--paper)}#dock #mic svg{width:22px;height:22px}#dock[data-s=tx] #mic{background:var(--green);color:var(--on-green)}#dock #mic.no{background:#3a1d19;color:var(--no)}
   #dock #ears.no{background:#3a1d19;color:var(--no)}
-  #micText{flex:1 1 0;min-width:120px;height:56px;padding:0 18px;flex-direction:column;align-items:flex-start;justify-content:center;gap:0;border:0;border-radius:16px;background:var(--cell2)!important}
+  #micText{container-type:inline-size;flex:1 1 0;min-width:120px;height:56px;padding:0 18px;flex-direction:column;align-items:flex-start;justify-content:center;gap:0;border:0;border-radius:16px;background:var(--cell2)!important}
   #micText .led{font-size:15px}#micText small{max-width:42%}
   /* A level meter: the lit part of a row of bars. */
   #micText::before{inset:auto 18px;top:50%;height:8px;margin-top:-4px;inset-inline-start:44%;z-index:0;opacity:1!important;border-radius:0;background:linear-gradient(var(--to),#8b9490 calc(var(--m,0)*100%),#26312d 0);mask:repeating-linear-gradient(90deg,#000 0 8px,#0000 8px 12px);transform:none;transition:none}
+  @container (max-width:210px){#micText::before{content:none}#micText small{max-width:none}}
   #dock[data-s=tx] #micText{color:#fff}#dock[data-s=tx] #micText::before{background:linear-gradient(var(--to),var(--green) calc(var(--m,0)*100%),#26312d 0)}#dock[data-s=no] #micText{color:var(--no)}#dock[data-s] #micText small{color:var(--dim)}
   #vol{flex:0 1 190px;gap:4px;padding:0}#dock #outBtn{width:36px;height:36px;background:none;color:var(--dim)}#dock #outBtn:hover{background:var(--cell3);color:#fff}#vol output{font:12px var(--mono);min-width:42px}
   #dock #leave{background:none;color:var(--dim)}#dock #leave:hover{background:#3a1d19;color:var(--no)}
