@@ -11,6 +11,7 @@
 <body data-view="hello">
 <svg id="lines" aria-hidden="true"></svg>
 <header id="bar" data-tauri-drag-region>
+  <svg class="mark" viewBox="26 -2 378 288" aria-hidden="true" data-tauri-drag-region></svg>
   <span id="barTitle" data-tauri-drag-region>Vox I/O</span>
   <span id="net" data-tauri-drag-region></span>
   <button id="update" hidden></button>
@@ -25,6 +26,7 @@
 
 <main id="hello">
   <form id="connect" class="box" autocomplete="off">
+    <svg class="mark" viewBox="26 -2 378 288" aria-hidden="true"></svg>
     <h1>کجا جمع شدید؟</h1>
     <label>آدرس سرور<input name="address" dir="ltr" placeholder="ts.example.com:9987" required spellcheck="false"></label>
     <label>اسمت<input name="nickname" required minlength="3" maxlength="30" placeholder="بقیه این رو می‌بینن" spellcheck="false"></label>
@@ -32,6 +34,7 @@
     <button class="go" id="goBtn">وصل شو</button>
     <p id="helloMsg" role="alert"></p>
     <button class="text" type="button" id="ownBtn">سرور نداری؟ یکی بساز</button>
+    <button class="sponsor" type="button">با حمایت Artech I/O Studio<b>artechio.com</b></button>
   </form>
   <section class="box" id="wave"><h2>میکروفونت</h2><canvas id="hero" aria-hidden="true"></canvas></section>
   <section id="saved" aria-label="سرورهای قبلی"></section>
@@ -79,6 +82,7 @@
 <dialog id="dlg"></dialog>
 <dialog id="cfg"></dialog>
 <script src="en.js"></script>
+<script src="logo.js"></script>
 <script src="extra.js"></script>
 <script src="app.js"></script>
 </body>

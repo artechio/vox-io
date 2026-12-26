@@ -1,7 +1,7 @@
 //! Windows bits: key state, the program in front, and per-user encryption for saved passwords.
 #[cfg(windows)]
 mod imp {
-    use windows_sys::Win32::{Foundation::{CloseHandle, LocalFree}, Security::Cryptography::*, System::Threading::*, UI::{Input::KeyboardAndMouse::GetAsyncKeyState, WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId}}};
+    use windows_sys::Win32::{Foundation::{CloseHandle, LocalFree}, Security::Cryptography::*, System::Threading::*, UI::{Input::KeyboardAndMouse::GetAsyncKeyState, WindowsAndMessaging::{CreateIcon, DestroyIcon, GetForegroundWindow, GetWindowThreadProcessId, SendMessageW, WM_SETICON}}};
     pub fn down(vk: i32) -> bool { vk > 0 && unsafe { GetAsyncKeyState(vk) } < 0 }
     pub fn front() -> u32 { let mut p = 0; unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut p); } p }
     /// Where a running program was started from. Asks Windows only; the program is not opened for reading.
@@ -14,6 +14,23 @@ mod imp {
             let ok = GetExitCodeProcess(h, &mut code) != 0 && code == 259 /* still running */ && QueryFullProcessImageNameW(h, 0, b.as_mut_ptr(), &mut n) != 0;
             CloseHandle(h);
             ok.then(|| String::from_utf16_lossy(&b[..n as usize]))
+        }
+    }
+    /// Puts a picture (RGBA) on the title bar or, when `big`, on the taskbar.
+    pub fn icon(window: isize, rgba: &[u8], size: usize, big: bool) {
+        static OLD: std::sync::Mutex<[isize; 2]> = std::sync::Mutex::new([0; 2]);
+        if rgba.len() != size * size * 4 { return; }
+        let bgra: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+        // One bit per point, set where nothing is drawn; rows end on 16 bits.
+        let row = size.div_ceil(16) * 2;
+        let mut mask = vec![0u8; row * size];
+        for (i, p) in rgba.chunks_exact(4).enumerate() { if p[3] == 0 { mask[i / size * row + i % size / 8] |= 0x80 >> (i % size % 8); } }
+        unsafe {
+            let h = CreateIcon(std::ptr::null_mut(), size as i32, size as i32, 1, 32, mask.as_ptr(), bgra.as_ptr());
+            if h.is_null() { return; }
+            SendMessageW(window as _, WM_SETICON, big as usize, h as isize);
+            let old = std::mem::replace(&mut OLD.lock().unwrap()[big as usize], h as isize);
+            if old != 0 { DestroyIcon(old as _); }
         }
     }
     pub fn crypt(data: &[u8], enc: bool) -> Option<Vec<u8>> {
@@ -34,8 +51,12 @@ mod imp {
     pub fn down(_: i32) -> bool { false }
     pub fn front() -> u32 { 0 }
     pub fn path(_: u32) -> Option<String> { None }
+    #[allow(dead_code)]
+    pub fn icon(_: isize, _: &[u8], _: usize, _: bool) {}
     pub fn crypt(_: &[u8], _: bool) -> Option<Vec<u8>> { None }
 }
+#[allow(unused_imports)]
+pub use imp::icon;
 pub use imp::{down, front, path};
 const TAG: &str = "dpapi:";
 /// Empty when it can't be encrypted: better to ask again than to store it readable.

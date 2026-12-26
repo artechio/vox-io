@@ -13,6 +13,20 @@ function ring(id, text) {
   const u = new SpeechSynthesisUtterance(text.replace(/[\u2066-\u2069]/g, '')); u.voice = v; u.lang = v.lang; u.volume = n.volume; u.rate = 1.1; speechSynthesis.cancel(); speechSynthesis.speak(u);
 }
 
+/* ---------- logo ---------- */
+/** Green like Artech I/O by default; the other themes lend it their own colour. */
+const logoInk = () => prefs.theme === 'panel' ? '#00c49a' : THEMES[prefs.theme][2][1];
+/** The mark in the window, and the icon in the title bar and the taskbar. */
+function paintLogo() {
+  root.style.setProperty('--logo', logoInk()); for (const s of document.querySelectorAll('.mark')) if (!s.firstChild) s.append(document.createElementNS('http://www.w3.org/2000/svg', 'path'));
+  for (const p of document.querySelectorAll('.mark path')) p.setAttribute('d', LOGO.bars);
+  const draw = n => { const c = el('canvas', { width: n, height: n }).getContext('2d'), side = n < 48 ? 446 : 452; c.scale(n / side, n / side); c.fillStyle = prefs.theme === 'panel' ? '#0b0c0e' : THEMES[prefs.theme][2][0]; c.beginPath(); c.roundRect(0, 0, side, side, side * .225); c.fill();
+    c.translate(side / 2 - 215.2, side / 2 - 142); c.fillStyle = logoInk(); c.fill(new Path2D(n < 48 ? LOGO.few : LOGO.bars)); return [...c.getImageData(0, 0, n, n).data]; };
+  call('set_icon', { small: draw(32), big: draw(64) });
+}
+const sponsor = () => el('button.sponsor', { type: 'button', onclick: visitSponsor }, tr('با حمایت Artech I/O Studio'), el('b', { dir: 'ltr' }, 'artechio.com'));
+function visitSponsor() { call('open_link', { url: 'https://artechio.com' }); }
+
 /* ---------- games ---------- */
 async function invite(c) {
   const u = await ask(tr('دعوت به {0}', game.name), { dir: 'ltr', placeholder: 'steam://joinlobby/…', ok: tr('بفرست'), hint: tr('اگه لینک لابی استیم داری بذار. خالی باشه، دعوت فقط بازی رو باز می‌کنه.') }); if (u == null) return;
@@ -100,7 +114,7 @@ async function openSettings() {
   const page = el('.body'), nav = el('.tabs', { role: 'tablist' });
   const show = k => { cfgTab = k; testing = false; call('monitor', { on: false }); if (onVoice) { onVoice = null; call('voice_job', { kind: 'stop', action: '' }); } page.replaceChildren(...TABS[k][1]().map(c => el('.col', {}, c))); page.dataset.tab = k; page.scrollTop = 0; for (const b of nav.children) b.ariaSelected = String(b.dataset.tab === k); wake(300); };
   nav.append(...Object.entries(TABS).map(([k, [t]]) => { const b = btn(tr(t), () => show(k), ''); b.dataset.tab = k; b.setAttribute('role', 'tab'); return b; }));
-  d.replaceChildren(el('.phead', {}, el('h2', {}, tr('تنظیمات')), btn(tr('راهنما'), () => { d.close(); guide(); }), btn(tr('گزارش باگ'), report), btn(tr('بستن'), () => d.close(), '.go')), nav, page);
+  d.replaceChildren(el('.phead', {}, el('h2', {}, tr('تنظیمات')), btn(tr('راهنما'), () => { d.close(); guide(); }), btn(tr('گزارش باگ'), report), btn(tr('بستن'), () => d.close(), '.go')), nav, page, sponsor());
   show(TABS[cfgTab] ? cfgTab : 'sound');
   d.onclose = () => { call('monitor', { on: false }); call('voice_job', { kind: 'stop', action: '' }); onVoice = null; pushKeys(); }; d.tabIndex = -1; d.showModal(); d.focus(); wake(300);
 }

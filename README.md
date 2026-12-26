@@ -1,3 +1,5 @@
+<img src="brand/voxio-logo-artech.svg" width="160" alt="Vox I/O">
+
 # Vox I/O
 
 A light, modern voice client for Windows that works with TS3 servers.
@@ -19,6 +21,8 @@ A light, modern voice client for Windows that works with TS3 servers.
 - English first, Persian as a second language
 
 It is early software. Voice on real servers is still being tested.
+
+Sponsored by [Artech I/O Studio](https://artechio.com).
 
 ## Get an installer
 Download the zip from [Releases](https://github.com/artechio/vox-io/releases) and run the setup inside it.

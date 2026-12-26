@@ -618,7 +618,7 @@ function setLang(l) {
 /** id, name, light or dark, three colours for the picture in the settings, lamps from low to high. */
 const THEMES = { panel: ['LED', 'dark', ['#08090a', '#5f8fd0', '#f1f2f3'], ['#5f8fd0', '#a9c8f2', '#fff'], ['#7d838b', '#c3c7cc', '#fff']], light: ['تم روشن', 'light', ['#e6e8eb', '#2f66b8', '#14181e'], ['#9dbbe6', '#4f80cb', '#1f4f9e'], ['#a3a9b1', '#5b626c', '#14181e']], artech: ['Artech', 'dark', ['#050706', '#00c49a', '#f2f2f2'], ['#007a60', '#00c49a', '#8ff5dc']],
   amber: ['Amber', 'dark', ['#0b0702', '#ffb000', '#ffd98f'], ['#7a4d00', '#ffb000', '#ffe2a3']], blueprint: ['Blueprint', 'dark', ['#0b2f6b', '#ffd84d', '#f2f7ff'], ['#6fa0e8', '#cfe0ff', '#ffd84d'], ['#5c8bd6', '#a9c6f7', '#fff']], ink: ['Ink', 'light', ['#f1ede3', '#d8361f', '#15130f'], ['#8a857a', '#f1ede3', '#ff5a3c'], ['#a39d90', '#4b473f', '#15130f']] };
-function setTheme(t) { if (!THEMES[t]) t = 'panel'; prefs.theme = t; root.dataset.theme = t; root.dataset.mode = THEMES[t][1]; redraw(); save(); }
+function setTheme(t) { if (!THEMES[t]) t = 'panel'; prefs.theme = t; root.dataset.theme = t; root.dataset.mode = THEMES[t][1]; paintLogo(); redraw(); save(); }
 const artech = () => root.dataset.theme === 'artech';
 /** Sliders paint their filled part from --v. */
 const fill = e => e.style.setProperty('--v', (e.value - e.min) / (e.max - e.min) * 100 + '%');
@@ -634,6 +634,7 @@ $('#update').onclick = async () => {
 const lookForUpdate = async () => { if (fetching) return; newer = await call('update_check').catch(() => null) || newer; drawUpdate(); };
 
 /* ---------- your own server ---------- */
+$('#connect .sponsor').onclick = visitSponsor;
 $('#ownBtn').onclick = () => {
   const d = $('#dlg'), steps = [
     [tr('از سایت تیم‌اسپیک، Server ویندوز رو بگیر و از zip دربیار.'), tr('صفحه‌ی دانلود'), () => call('open_link', { url: 'https://www.teamspeak.com/en/downloads/#server' })],
@@ -655,7 +656,7 @@ $('#ownBtn').onclick = () => {
   if (!prefs.led) { prefs.led = true; prefs.theme = 'panel'; } // LED became the default in 0.9; the choice after that is kept
   $('#connect').nickname.value = prefs.nickname; $('#fxLocal').value = prefs.audio.fx_local; const want = prefs.panel;
   body.dataset.panel = want || 'chat'; body.classList.toggle('noside', !want); if (want) panel(want, true);
-  fill($('#fxLocal')); if (!THEMES[prefs.theme]) prefs.theme = 'panel'; root.dataset.theme = prefs.theme; root.dataset.mode = THEMES[prefs.theme][1]; ids = await call('identity', { act: 'list', id: '', name: '' }).catch(() => ids) || ids; drawVol(); setLang(prefs.lang || 'en'); pushKeys();
+  fill($('#fxLocal')); if (!THEMES[prefs.theme]) prefs.theme = 'panel'; root.dataset.theme = prefs.theme; root.dataset.mode = THEMES[prefs.theme][1]; paintLogo(); ids = await call('identity', { act: 'list', id: '', name: '' }).catch(() => ids) || ids; drawVol(); setLang(prefs.lang || 'en'); pushKeys();
   on('status', onStatus); on('state', onState); on('chat', onChat); on('people', onPeople); on('music', onMusic); on('icon', onIcon); on('game', g => { game = g; }); on('info', onInfo); on('mic', onMic); on('hotkey', onHotkey); on('voice', v => onVoice?.(v)); on('command', onCommand);
   on('talk', t => { talk = t; paint(); if (state) follow(); }); on('error', onError);
   on('net', n => { $('#net').textContent = tr('پینگ {0}', fa(Math.round(n.ping))) + (n.loss > .5 ? tr('، {0} صدا گم می‌شه', pct(n.loss.toFixed(0))) : ''); });

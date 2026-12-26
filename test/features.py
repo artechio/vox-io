@@ -69,6 +69,11 @@ async def settings(b):
     await g.locator('#cfg .phead .text', has_text='Report').click(); await g.fill('#dlg textarea >> nth=0', 'صدا نمیاد ' * 200); await g.click('#dlg .go'); await g.wait_for_timeout(80); u = await g.evaluate("()=>last('open_link').url"); assert u.startswith('https://github.com/artechio/vox-io/issues/new?') and len(u) < 1950 and 'version=0.10.0' in u
     assert 'WARN voxio' in await g.evaluate("()=>navigator.clipboard.readText()"); await g.click('#cfg .phead .go')
     await g.click('#panels [data-panel=music]'); await g.evaluate("()=>fire('music',{state:'on',queue:[],cur:null,playing:false,repeat:false,volume:.5,channel:'3'})"); await g.locator('#pMusic .text', has_text='program').click(); await g.locator('.pick button', has_text='Spotify').click(); assert await g.evaluate("()=>JSON.stringify(last('music_cmd')||calls.filter(c=>JSON.stringify(c).includes('app:7')).pop())") and await g.evaluate("()=>calls.some(c=>JSON.stringify(c).includes('app:7:Spotify'))"); return g
+async def logo(b):
+    g = await page(b); col = "()=>getComputedStyle($('#bar .mark')).fill"; mid = "()=>{const s=last('set_icon').big;return s.length}"; assert await g.evaluate(col) == 'rgb(0, 196, 154)'; await join(g)
+    for t, c in (('amber', 'rgb(255, 176, 0)'), ('artech', 'rgb(0, 196, 154)'), ('blueprint', 'rgb(255, 216, 77)')):
+        await g.evaluate("t=>setTheme(t)", t); assert await g.evaluate(col) == c and await g.evaluate(mid) == 64*64*4
+    await g.click('#cfgBtn'); await g.click('#cfg .sponsor'); assert await g.evaluate("()=>last('open_link').url") == 'https://artechio.com'; assert 'Artech I/O Studio' in await g.inner_text('#cfg .sponsor'); return g
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files'])
@@ -76,5 +81,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (chat, rail, rooms, admin, settings))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (chat, rail, rooms, admin, settings, logo))))); await b.close()
 asyncio.run(main())

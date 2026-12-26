@@ -365,6 +365,7 @@ const EN = {
  "کپی": "Copy",
  "فایل لاگ": "Log file",
  "صدا و میکروفون": "Sound",
+ "با حمایت Artech I/O Studio": "Sponsored by Artech I/O Studio",
  "خروجی صدا": "Sound output",
  "بلندی بقیه": "Volume of others",
  "صدای من": "My voice",

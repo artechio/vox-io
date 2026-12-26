@@ -127,6 +127,14 @@ fn pick(app: tauri::AppHandle, window: Window) -> Vec<String> {
 fn set_keys(a: State<App>, keys: Vec<Key>) { *a.keys.lock().unwrap() = keys; a.eng.sh.ptt.store(false, Relaxed); }
 #[tauri::command]
 fn show_game(a: State<App>, on: bool) { a.show_game.store(on, Relaxed); if !on { a.eng.set_game(None); } }
+/// The icon of the window in the colour of the theme: 32 and 64 points wide, RGBA.
+#[tauri::command(async)]
+fn set_icon(window: Window, small: Vec<u8>, big: Vec<u8>) {
+    #[cfg(windows)]
+    if let Ok(h) = window.hwnd() { sys::icon(h.0 as isize, &small, 32, false); sys::icon(h.0 as isize, &big, 64, true); }
+    #[cfg(not(windows))]
+    let _ = (window, small, big);
+}
 #[tauri::command]
 fn open_link(url: String) { if url.starts_with("https://") || url.starts_with("http://") || game::steam_link(&url) { let _ = open::that_detached(url); } }
 #[tauri::command]
@@ -277,7 +285,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, set_audio, protect, connect, disconnect, net, mutes, monitor, fx, fx_stop, fx_playing,
             bot_start, bot_stop, bot, pick, set_keys, open_link, win,
-            voice_job, voice_state, voice_forget, latch, chirp, open_log, update_check, update_install, show_game, identity, identity_import, identity_export, read_log, notify, audio_apps])
+            voice_job, voice_state, voice_forget, latch, chirp, open_log, update_check, update_install, show_game, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon])
         .run(tauri::generate_context!())
         .expect("could not start");
 }

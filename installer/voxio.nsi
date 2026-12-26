@@ -7,6 +7,7 @@ InstallDir "$LOCALAPPDATA\Programs\VoxIO"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 !define MUI_ICON "..\src-tauri\icons\icon.ico"
+BrandingText "Sponsored by Artech I/O Studio  -  artechio.com"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\VoxIO.exe"
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH

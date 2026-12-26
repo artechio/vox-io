@@ -42,6 +42,8 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:5px;height:20px;ba
 #lines.still *{transition:none}
 
 #bar{display:flex;align-items:center;gap:14px;padding-inline-start:22px;font-size:13px}
+.mark{fill:var(--logo,#00c49a);flex:none}#bar .mark{width:22px;height:17px;margin-inline-end:-4px;pointer-events:none}#connect .mark{width:74px;height:56px}
+.sponsor{display:inline-flex;flex-wrap:wrap;justify-content:center;gap:0 8px;justify-self:center;color:var(--dim);font-size:12.5px;padding:5px 9px}.sponsor b{font-weight:600;color:var(--text)}.sponsor:hover b{text-decoration:underline}#cfg>.sponsor{align-self:center;margin:4px 0 14px}
 #barTitle{font-weight:550}#net{color:var(--dim);flex:1}
 /* Servers stand at the right edge in both languages. */
 [dir=rtl] body{grid-template:"bar bar" 40px "rail main" minmax(0,1fr)/64px minmax(0,1fr)}
@@ -274,3 +276,4 @@ fieldset>h3{font-weight:600;font-size:16px}
 @media(max-width:1040px){#app{grid-template-columns:212px minmax(0,1fr) 280px}body.noside #app{grid-template-columns:212px minmax(0,1fr) 0px}#panels button{font-size:0;gap:0}#panels button i{margin-inline-start:5px}}
 @media(max-width:860px){#cfg .body,#cfg .body[data-tab]{grid-template-columns:minmax(0,1fr)}.step{padding:26px 26px 8px}.gnav{padding:12px 26px 20px}.step h2{font-size:28px}.tile.big b{font-size:26px}.tile.big .st{top:52px}#app{grid-template-columns:186px minmax(0,1fr) 236px}body.noside #app{grid-template-columns:186px minmax(0,1fr) 0px}#micText small{display:none}#roomHead{padding:0 12px;gap:6px}#panels{gap:0}#panels button{padding:0 9px}#side>section{min-width:236px}#roomTopic{display:none}#hello,#hello.none{grid-template:"form" auto/minmax(0,1fr)}#wave{display:none}#hello:not(.none){grid-template:"saved" auto "form" auto/minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){*,:root{transition:none!important;animation:none!important}}
+@media(max-height:640px){#connect .mark{display:none}#connect{padding:16px 34px;gap:8px}#connect h1{font-size:24px;margin:0}#connect .go{padding:12px;margin-top:2px}#helloMsg:empty{display:none}}

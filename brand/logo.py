@@ -12,6 +12,7 @@ Letters: O is an ellipse minus an ellipse, the rest are straight strokes of two 
 from math import sin, cos, pi, sqrt, radians, hypot
 from pathlib import Path
 
+ARTECH = '#00c49a'                         # the default colour; in the app it follows the theme
 W, C = 430.4, 215.2
 X1, X2 = 42.5, 3.12
 T0, T1, T2 = 216.8, -93.0, 7.05
@@ -53,7 +54,7 @@ def icon(small):
     side = 446 if small else 452; x, y = C - side/2, 142 - side/2; r = side*.225
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{f(x)} {f(y)} {side} {side}"><title>Vox I/O</title><rect x="{f(x)}" y="{f(y)}" width="{side}" height="{side}" rx="{f(r)}" fill="#0b0c0e"/>'
             + ('' if small else f'<rect x="{f(x + 2)}" y="{f(y + 2)}" width="{side - 4}" height="{side - 4}" rx="{f(r - 2)}" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="4"/>')
-            + '<g fill="#fff">' + ''.join(f'<path d="{p}"/>' for p in (few() if small else bars())) + '</g></svg>\n')
+            + f'<g fill="{ARTECH}">' + ''.join(f'<path d="{p}"/>' for p in (few() if small else bars())) + '</g></svg>\n')
 
 def poly(*p): return 'M' + 'L'.join(f'{f(x)} {f(y)}' for x, y in p) + 'Z'
 def ring(cx):
@@ -73,7 +74,9 @@ def svg(paths, box, fill, title='Vox I/O'):
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{box}" fill="{fill}" fill-rule="evenodd"><title>{title}</title>' + ''.join(f'<path d="{p}"/>' for p in paths) + '</svg>\n'
 if __name__ == '__main__':
     out = Path(__file__).parent; full = f'0 -1 {W} 393'; side = 376
+    # The app draws its icon and mark itself, in the colour of the theme.
+    (out.parent/'ui/logo.js').write_text(f"// Written by brand/logo.py.\nconst LOGO = {{ bars: '{''.join(bars())}', few: '{''.join(few())}' }};\n")
     (out/'voxio-icon.svg').write_text(icon(False)); (out/'voxio-icon-small.svg').write_text(icon(True))
-    for name, colour in (('', '#111'), ('-white', '#fff')):
+    for name, colour in (('', '#111'), ('-white', '#fff'), ('-artech', ARTECH)):
         (out/f'voxio-logo{name}.svg').write_text(svg(bars() + letters(), full, colour))
         (out/f'voxio-mark{name}.svg').write_text(svg(bars(), f'{f(C - side/2)} {f(142 - side/2)} {side} {side}', colour))
