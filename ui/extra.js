@@ -127,10 +127,12 @@ async function carry(id, ch, again) {
   net({ op: 'move', id, channel: Number(ch.id), password });
 }
 let dragged = null;
+/** The list waits with a change while somebody is being dragged out of it. */
+function undrag() { dragged = null; if (roomsLate) { roomsLate = false; if (state) drawRooms(); } }
 function dropOn(e, ch) {
   const mark = on => e.classList.toggle('drop', on);
   e.ondragover = v => { if (dragged != null) { v.preventDefault(); mark(true); } }; e.ondragleave = () => mark(false);
-  e.ondrop = v => { v.preventDefault(); mark(false); const id = dragged; dragged = null; if (id != null) carry(id, ch); };
+  e.ondrop = v => { v.preventDefault(); mark(false); const id = dragged; undrag(); if (id != null) carry(id, ch); };
 }
 function onInfo(i) { const e = $('#cinfo'); if (e && i.id === infoOf) e.textContent = [i.ping != null && tr('پینگ {0}', fa(Math.round(i.ping))), i.time != null && tr('{0} اینجاست', span(i.time)), i.idle > 60 && tr('{0} ساکته', span(i.idle)), i.ip].filter(Boolean).join(' · '); }
 

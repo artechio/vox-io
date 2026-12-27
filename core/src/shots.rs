@@ -18,7 +18,10 @@ const FIRST: u16 = 0xF000;
 const LAST: u16 = 0xFEFF;
 
 pub enum Job { Put { no: u32, channel: u64, bytes: Vec<u8>, pass: String }, Get { key: String, channel: u64, path: String, pass: String } }
-struct Now { id: u16, msg: MessageHandle, at: Instant, job: Job, name: String, open: bool }
+/// The transfer itself: it ends when nobody waits for it any more.
+struct Task(tokio::task::AbortHandle);
+impl Drop for Task { fn drop(&mut self) { self.0.abort(); } }
+struct Now { task: Option<Task>, id: u16, msg: MessageHandle, at: Instant, job: Job, name: String, open: bool }
 pub enum Done { Put(u16, bool), Get(u16, Result<String, &'static str>) }
 
 /// The file is there, and the message with its link is on its way.
@@ -53,7 +56,7 @@ impl Shots {
     /// The connection broke: nothing of it will arrive.
     pub fn lost(&mut self, emit: &Emit) { self.rest = None; if let Some(n) = self.now.take() { fail(n.job, "lost", emit); } for j in self.line.drain(..) { fail(j, "lost", emit); } for t in self.told.drain(..) { sent(t.no, Some("lost"), emit); } }
     pub fn tick(&mut self, con: &mut Connection, emit: &Emit) {
-        if let Some(n) = self.now.take_if(|n| n.at.elapsed() > if n.open && matches!(n.job, Job::Put { .. }) { PUT } else { WAIT }) { undo(con, &n); fail(n.job, "timeout", emit); } self.go(con, emit);
+        if let Some(mut n) = self.now.take_if(|n| n.at.elapsed() > if n.open && matches!(n.job, Job::Put { .. }) { PUT } else { WAIT }) { n.task = None; undo(con, &n); fail(n.job, "timeout", emit); } self.go(con, emit);
     }
     fn go(&mut self, con: &mut Connection, emit: &Emit) {
         if self.now.is_some() || self.rest.is_some_and(|r| r.elapsed() < Duration::from_secs(8)) { return; } let Some(job) = self.line.pop_front() else { return };
@@ -67,33 +70,33 @@ impl Shots {
             }
             Job::Get { channel, path, pass, .. } => (String::new(), c2s::OutInitDownloadMessage::new(&mut std::iter::once(c2s::OutInitDownloadPart { client_filetransfer_id: id, name: path.as_str().into(), channel_id: ChannelId(*channel), channel_password: hash(pass).into(), seek_position: 0, protocol: 1 })).send_with_result(con)),
         };
-        match r { Ok(msg) => self.now = Some(Now { id, msg, at: Instant::now(), job, name, open: false }), Err(e) => { tracing::warn!("chat picture: {e}"); fail(job, "lost", emit); } }
+        match r { Ok(msg) => self.now = Some(Now { task: None, id, msg, at: Instant::now(), job, name, open: false }), Err(e) => { tracing::warn!("chat picture: {e}"); fail(job, "lost", emit); } }
     }
     fn mine(&mut self, id: u16) -> Option<&mut Now> { self.now.as_mut().filter(|n| n.id == id) }
     /// Gives the transfer back when it belongs to somebody else.
     pub fn upload(&mut self, id: FiletransferHandle, mut f: FileUploadResult) -> Option<FileUploadResult> {
         if !(FIRST..=LAST).contains(&id.0) { return Some(f); } let tx = self.tx.clone(); let n = self.mine(id.0)?; n.open = true; n.at = Instant::now();
         let Job::Put { bytes, .. } = &n.job else { return None }; let (bytes, id) = (bytes.clone(), id.0);
-        tokio::spawn(async move {
+        let t = tokio::spawn(async move {
             // Written means only that the system has taken it. The server closes when it has everything (or says so, see `failed`); before that
             // the others would fetch half of it.
             let r: std::io::Result<()> = async { f.stream.write_all(&bytes).await?; f.stream.flush().await?; let mut rest = [0u8; 64]; while f.stream.read(&mut rest).await? > 0 {} Ok(()) }.await;
             if r.is_err() { tokio::time::sleep(Duration::from_secs(3)).await; } // the good news may still be on its way
             let _ = tx.send(Done::Put(id, r.is_ok()));
-        }); None
+        }); n.task = Some(Task(t.abort_handle())); None
     }
     pub fn download(&mut self, id: FiletransferHandle, f: FileDownloadResult) -> Option<FileDownloadResult> {
         if !(FIRST..=LAST).contains(&id.0) { return Some(f); } let tx = self.tx.clone(); let n = self.mine(id.0)?; n.open = true; n.at = Instant::now(); let id = id.0;
-        tokio::spawn(async move {
+        let t = tokio::spawn(async move {
             let mut b = vec![]; if f.size > MAX { let _ = tx.send(Done::Get(id, Err("big"))); return; }
             let ok = tokio::time::timeout(WAIT - Duration::from_secs(3), f.stream.take(f.size).read_to_end(&mut b)).await.is_ok_and(|r| r.is_ok()) && b.len() as u64 == f.size;
             let _ = tx.send(Done::Get(id, if !ok { Err("io") } else { picture(&b).filter(|_| face::fits(&b)).ok_or("kind") }));
-        }); None
+        }); n.task = Some(Task(t.abort_handle())); None
     }
     pub fn failed(&mut self, id: FiletransferHandle, e: &Error, con: &mut Connection, address: &str, emit: &Emit) -> bool {
         if !(FIRST..=LAST).contains(&id.0) { return false; }
         if matches!(e, Error::CommandError(c) if matches!(c.error, TsError::Ok | TsError::FileTransferComplete)) { if self.mine(id.0).is_some_and(|n| n.open && matches!(n.job, Job::Put { .. })) { self.done(Done::Put(id.0, true), con, address, emit); } return true; }
-        if self.mine(id.0).is_some() { let n = self.now.take().unwrap(); tracing::warn!("chat picture: {e}"); let code = match e { Error::CommandError(e) => format!("{:?}", e.error), Error::FiletransferIo(_) => "port".into(), _ => "io".into() }; undo(con, &n); fail(n.job, &code, emit); self.go(con, emit); } true
+        if self.mine(id.0).is_some() { let mut n = self.now.take().unwrap(); tracing::warn!("chat picture: {e}"); let code = match e { Error::CommandError(e) => format!("{:?}", e.error), Error::FiletransferIo(_) => "port".into(), _ => "io".into() }; n.task = None; undo(con, &n); fail(n.job, &code, emit); self.go(con, emit); } true
     }
     /// The answer to the message with the link. True when it was ours.
     pub fn told(&mut self, msg: MessageHandle, code: Option<&str>, con: &mut Connection, emit: &Emit) -> bool {
@@ -107,7 +110,7 @@ impl Shots {
         if code == "ClientIsFlooding" { self.rest = Some(Instant::now()); self.line.push_front(n.job); } else { fail(n.job, code, emit); } self.go(con, emit); true
     }
     pub fn done(&mut self, d: Done, con: &mut Connection, address: &str, emit: &Emit) {
-        let id = match &d { Done::Put(i, _) | Done::Get(i, _) => *i }; let Some(n) = self.now.take_if(|n| n.id == id) else { return }; if matches!(d, Done::Put(_, false)) { undo(con, &n); }
+        let id = match &d { Done::Put(i, _) | Done::Get(i, _) => *i }; let Some(mut n) = self.now.take_if(|n| n.id == id) else { return }; if matches!(d, Done::Put(_, false)) { n.task = None; undo(con, &n); }
         match (d, n.job) {
             (Done::Get(_, Ok(data)), Job::Get { key, .. }) => emit("shot", json!({ "key": key, "data": data })),
             (Done::Get(_, Err(why)), j) => fail(j, why, emit),
