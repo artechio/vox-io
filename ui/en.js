@@ -465,6 +465,7 @@ const EN = {
  "همه رو برگردون": "Bring everybody back",
  "هرکی از یه طرف": "Everybody from their own side",
  "هر نفر رو یه کم چپ یا راست می‌شنوی. با هدفون معلومه.": "You hear each person a little to the left or right. Needs headphones.",
+ "تنظیمات مرتب‌تر توی پنجره‌ی کوچیک": "Tidier settings in a small window",
  "دوست‌های آنلاین، از صفحه‌ی اول هم": "Friends online, on the start page too",
  "«چی گفت؟»: ده ثانیه‌ی آخر حرف بقیه، دوباره": "“What did they say?”: the last ten seconds once more",
  "پچ‌پچ با یکی دو نفر": "Whisper to one or two people",

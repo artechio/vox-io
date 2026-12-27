@@ -1,5 +1,8 @@
 # What is new
 
+## 0.18.1
+- Tidier settings in a small window
+
 ## 0.18.0
 - Friends online, on the start page too
 - “What did they say?”: the last ten seconds once more
