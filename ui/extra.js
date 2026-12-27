@@ -57,17 +57,24 @@ function morphGroup(test) {
   return group(tr('تغییر صدا'), el('p.hint', {}, tr('بقیه صدات رو این‌جوری می‌شنون. با هر بار باز شدن برنامه خاموش می‌شه.')), g, el('.f', {}, el('span', {}, tr('کلید')), el('div', {}, keyBtn('morph'))), el('div', {}, test));
 }
 const entrance = () => prefs.pads.find(p => p.id === prefs.enter);
-const playEnter = (p, test) => call('enter_sound', { path: p.path, volume: p.volume * .8, test }).then(() => test || pollFx()).catch(() => test && toast(tr('«{0}» پخش نشد؛ فایلش جابه‌جا شده؟', padName(p))));
+/** A clip that is not here (or no longer) is fetched; on a real arrival only for the next time, so that nothing plays late. */
+async function playEnter(p, test) {
+  const go = () => call('enter_sound', { path: p.path, volume: p.volume * .8, test }).then(() => true, () => false);
+  let ok = await bring(p) && await go(); if (!ok && p.src && p.path) { p.path = ''; ok = await bring(p) && test && await go(); }
+  if (!test) { if (ok) pollFx(); } else if (!ok) toast(p.src && !p.path ? tr('«{0}» از سایت نیومد', padName(p)) : tr('«{0}» پخش نشد؛ فایلش جابه‌جا شده؟', padName(p)));
+}
+let enterT = 0; // walking through the list with the keyboard fetches only where it stops
 function enterGroup() {
   const hear = el('button.text', { type: 'button', disabled: !entrance(), onclick: () => playEnter(entrance(), true) }, tr('بشنو'));
   return group(tr('صدای ورود'), el('p.hint', {}, tr('وقتی می‌ری توی یه کانال، دو ثانیه‌ی اول این صدا برای بقیه پخش می‌شه. میکروفون بسته باشه، پخش نمی‌شه.')),
-    field(tr('کدوم صدا'), el('select', { onchange: e => { prefs.enter = e.target.value; hear.disabled = !entrance(); save(); } }, el('option', { value: '' }, tr('هیچی')), prefs.pads.map(p => el('option', { value: p.id, selected: p.id === prefs.enter }, padName(p))))), el('div', {}, hear));
+    field(tr('کدوم صدا'), el('select', { onchange: e => { prefs.enter = e.target.value; hear.disabled = !entrance(); clearTimeout(enterT); enterT = setTimeout(() => { if (entrance()) bring(entrance()); }, 800); save(); } }, el('option', { value: '' }, tr('هیچی')), prefs.pads.map(p => el('option', { value: p.id, selected: p.id === prefs.enter }, padName(p))))), el('div', {}, hear));
 }
 /** Coming into a channel with people in it. Going back and forth does not play it again and again. */
 const came = new Map(); let coming = 0;
 function arrive(ch) {
   clearTimeout(coming); const at = current?.address + ' ' + ch, now = Date.now(), p = entrance(); if (!p || now - (came.get(at) ?? -1e9) < 60000 || now - (came.get('') ?? -1e9) < 5000) return;
-  coming = setTimeout(() => {
+  const my = coming = setTimeout(async () => {
+    if (!await bring(p) || Date.now() - now > 3200 || my !== coming || entrance() !== p || at !== current?.address + ' ' + ch) return;
     const me = mine(); if (!me || me.channel !== ch || muted || !state.clients.some(c => c.channel === ch && c.id !== me.id && !isBot(c))) return;
     if (!me.granted && Number(state.channels.find(c => c.id === ch)?.talkPower || 0) > me.power) return;
     came.set(at, Date.now()); came.set('', Date.now()); playEnter(p, false);

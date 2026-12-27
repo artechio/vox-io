@@ -993,4 +993,8 @@ const EN = {
  "روی اسم خودت راست‌کلیک کن و این‌جا واردش کن تا مدیر شی.": "Right-click your own name and enter it here to become an admin.",
  "فارسی یا انگلیسی": "Persian or English",
  "هر وقت خواستی از این‌جا عوضش کن.": "Change it here whenever you like.",
+ "همراه برنامه": "Built-in",
+ "ساندبورد: صداهای معروف myinstants توی گروه‌ها": "Soundboard: well-known sounds from myinstants in the groups",
+ "«{0}» از سایت نیومد": "“{0}” did not come from the site",
+ "«{0}» حاضره؛ دوباره بزن": "“{0}” is ready now, press again",
 };

@@ -80,7 +80,9 @@ pub fn fetch(url: &str, dir: &Path) -> Result<PathBuf> {
     if r.is_err() { let _ = std::fs::remove_file(&tmp); } r?; Ok(to)
 }
 /// A clip as it is played: not too long, not too loud.
-pub fn clip(p: &Path) -> Result<Vec<f32>> { let mut x = decode::load_mp3(&p.to_string_lossy(), SECS)?; even::even(&mut x); Ok(x) }
+pub fn clip(p: &Path) -> Result<Vec<f32>> { let mut x = decode::load_mp3(&p.to_string_lossy(), SECS)?; even::even(&mut x); prompt(&mut x); Ok(x) }
+/// Many clips start with silence, some with a second of it; a joke must not wait. Stereo, 48 kHz; 10 ms are left before the first sound.
+fn prompt(x: &mut Vec<f32>) { let top = x.iter().fold(0f32, |m, v| m.max(v.abs())); if let Some(i) = x.iter().position(|v| v.abs() > top * 0.02) { x.drain(..(i / 2).saturating_sub(480) * 2); } }
 /// Was this file put here by `fetch`? Then it is a stranger's, and is played as it was when the user tried it.
 pub fn ours(path: &str) -> bool { let p = Path::new(path); p.parent().and_then(|d| d.file_name()).is_some_and(|d| d == "sounds") && p.extension().is_some_and(|e| e == "mp3") && p.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.len() == 24 && s.bytes().all(|b| b.is_ascii_hexdigit())) }
 /// What was only listened to does not stay for ever: at the start everything goes that no pad plays.
@@ -118,6 +120,11 @@ mod tests {
         let mut w = b"RIFF\x64\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\0\0\0\0\0\0\0\0\x02\0\x10\0data\x40\0\0\0".to_vec(); w.extend([1; 64]);
         for x in [w.clone(), [&b"ID3\x03\0\0\0\0\0\0"[..], &w].concat(), b"hello".to_vec()] { std::fs::write(&p, x).unwrap(); assert!(clip(&p).is_err()); }
         std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn silence_before_a_clip_goes() {
+        let mut x = vec![0.001f32; 96000]; x.extend([0.5, -0.5].repeat(4800)); prompt(&mut x); assert_eq!(x.len(), 960 + 9600); prompt(&mut x); assert_eq!(x.len(), 960 + 9600);
+        let mut n = vec![0f32; 100]; prompt(&mut n); assert_eq!(n.len(), 100); prompt(&mut vec![]);
     }
     #[test]
     fn only_listened_to_goes_at_the_start() {

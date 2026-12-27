@@ -8,6 +8,7 @@
 - Channels, bans, complaints and keys for admins
 - Asking for permission to talk
 - The whisper key, right beside its switch
+- Soundboard: well-known sounds from myinstants in the groups
 - “Show me”: a step-by-step guide to everything the app can do
 
 ## 0.18.1
