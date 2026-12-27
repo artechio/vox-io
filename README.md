@@ -1,4 +1,4 @@
-<p align="center"><a href="https://github.com/artechio/vox-io/releases/latest"><img src="brand/readme/cover.png" alt="Vox I/O: Hear your team. Not their keyboard. A light voice client for TS3 servers. Windows, free, open source. Opens the latest release."></a></p>
+<p align="center"><a href="https://github.com/artechio/vox-io/releases/latest"><img src="brand/readme/cover.png" alt="Vox I/O: Hear your team. Not their keyboard. Free and open source, for Windows. Opens the latest release."></a></p>
 
 <h1 align="center">Vox I/O</h1>
 
@@ -8,7 +8,7 @@
   <a href="https://github.com/artechio/vox-io/issues/new/choose">Report a bug or suggest an idea</a>
 </p>
 
-Vox I/O is a voice client for Windows that connects to TeamSpeak 3 (TS3) servers. Your friends can stay on the official client, and you still hear each other. No server yet? The start page walks you through setting one up.
+Vox I/O is a voice client for Windows that connects to TeamSpeak 3 servers. Your friends can stay on the official client, and you still hear each other. No server yet? The start page walks you through setting one up.
 
 It cleans up voices, yours and theirs, and brings a soundboard, a music bot and a game overlay. The installer is about 9 MB, and there is no account to make.
 

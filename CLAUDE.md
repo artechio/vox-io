@@ -89,7 +89,7 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - Sponsor: Artech I/O Studio, artechio.com. The app must say so (box on the start page, settings, installer, README).
 - The logo is Artech green (#00c49a) by default, also with the LED theme; other themes lend it their colour, at run time also in the taskbar (`paintLogo` in `extra.js`, `sys::icon`).
 - Logo and icon: `brand/logo.py` holds the equations and writes the SVG files, `brand/icons.py` makes `src-tauri/icons` from them. Icons under 48 px have five bars instead of seven.
-- GitHub: `brand/cover.py` draws the cover (noise in, through the logo, voice out), `brand/shots.py` takes the pictures of the README from the real interface with made-up people; run it again when the look changes. The social preview, description and topics of the repository can only be set by him.
+- GitHub: `brand/cover.py` draws the cover (the logo beside the app; run `brand/shots.py` first). He does not want "TS3" written on the cover or in the README, `brand/shots.py` takes the pictures of the README from the real interface with made-up people; run it again when the look changes. The social preview, description and topics of the repository can only be set by him.
 - Version is in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `installer/voxio.nsi`.
 - `vendor/tsclientlib` is patched: unreadable or missing values become defaults instead of dropping the whole message, and a move into an unknown channel still counts (`utils/ts-bookkeeping`).
 
