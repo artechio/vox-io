@@ -423,6 +423,32 @@ async def news(b):
     # who is muted or deaf stands beside the name; reasons of a server in plain words
     await join(g); k = lambda i: g.locator(f'.who[data-id="{i}"] .shut svg').count(); assert [await k(i) for i in (2, 3, 11)] == [0, 1, 2] and await g.get_attribute('.who[data-id="11"] .shut', 'title') == "Mic off, Can't hear"
     assert 'already connected' in await g.evaluate("()=>errText({code:'ClientTooManyClonesConnected',detail:'x'})"); return g
+async def show(b):
+    # "show me": every line of the newest version has a guide, and every step points at something that is there, can be clicked on, and is above everything
+    g = await page(b); assert await g.evaluate("()=>NEWS[0][1].filter(l=>!showOf(l))") == [] and await g.evaluate("()=>{const all=NEWS.flatMap(n=>n[1]);return Object.entries(SHOW).flatMap(([k,s])=>[k,...s.also||[]]).filter(l=>!all.includes(l))}") == []
+    go = "#tip .go"; ready = "()=>walking&&!walking.busy&&!$('#coach').hidden"; over = "()=>!walking&&$('#coach').hidden&&$('#pop').popover==='auto'"
+    # what needs a server waits for one; the rest is shown at once
+    await g.evaluate("()=>showMe(['عکس پروفایل'])"); await until(g, ready); await g.click(go); await until(g, over); assert await g.evaluate("()=>$('#cfg').open"); await g.evaluate("()=>$('#cfg').close()")
+    await g.evaluate("()=>showNews()"); n = await g.evaluate("()=>NEWS.flatMap(x=>x[1]).filter(showOf).length"); assert await g.locator('.news li button').count() == n; await g.click('#dlg .acts .text'); assert await g.evaluate("()=>!walking&&showNext.length>1&&!$('#dlg').open")
+    await join(g); await g.evaluate("()=>fire('net',{ping:40,loss:0})"); await until(g, ready); assert '1 of' in await g.inner_text('#tip'); await g.keyboard.press('Tab'); await g.keyboard.press('Tab'); assert await g.evaluate("()=>document.activeElement.matches('#tip .go')"); await g.keyboard.press('Escape'); await until(g, over)
+    wrong = []
+    for lang in ('en', 'fa'):
+        for w, h in ((1120, 720), (720, 500)):
+            await g.set_viewport_size({'width': w, 'height': h}); await g.evaluate("l=>{setLang(l);showMe(Object.keys(SHOW))}", lang); n = await g.evaluate("()=>walking.steps.length")
+            for i in range(n):
+                await until(g, "i=>walking&&walking.i===i&&!walking.busy&&!$('#coach').hidden", i)
+                bad = await g.evaluate("""()=>{const t=$('#tip').getBoundingClientRect(),b=$('#tip .go'),r=b.getBoundingClientRect(),h=walking.at()?.getBoundingClientRect();
+                  return [$('#hole').classList.contains('none')&&'nothing there',document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)!==b&&'covered',(t.left<0||t.top<0||t.right>innerWidth||t.bottom>innerHeight)&&'outside',
+                    h&&h.width<innerWidth*.4&&h.height<innerHeight*.4&&t.left<h.right&&t.right>h.left&&t.top<h.bottom&&t.bottom>h.top&&'over the thing',h&&(h.bottom<5||h.top>innerHeight-10)&&'not in sight',walking.at()?.getAttribute('role')==='tab'&&'a tab'].filter(Boolean)}""")
+                if bad: wrong.append((lang, w, i, await g.inner_text("#tip h2"), bad))
+                await g.evaluate("()=>stepOn(1)")
+            await until(g, over); await g.evaluate("()=>{$('#cfg').close();$('#dlg').close()}")
+    assert not wrong, wrong
+    # nobody there: the words stand alone in the middle. Leaving the server ends it
+    await g.set_viewport_size({'width': 1120, 'height': 720}); await g.evaluate("()=>{setLang('en');state.clients=state.clients.filter(c=>c.id===state.me);showMe(['شفاف کردن صدای بم یه نفر'])}"); await until(g, ready); assert await g.evaluate("()=>$('#hole').classList.contains('none')")
+    await g.evaluate("()=>wipe()"); assert await g.evaluate(over)
+    # the settings have the whole list
+    await g.evaluate("()=>showList()"); assert await g.locator('.news li button').count() == await g.evaluate("()=>Object.keys(SHOW).length"); await g.click('#dlg .acts .text'); await until(g, "()=>$('#guide').open"); return g
 async def default(b):
     # a new install and settings from before 0.9 open in Artech; a theme somebody picked stays
     async def theme(prefs):
@@ -525,5 +551,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, friends, whisper, vote, teams, fits, news, default, blame, shots, music, stats, desk, repairs) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, show, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, friends, whisper, vote, teams, fits, news, default, blame, shots, music, stats, desk, repairs) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
 if __name__ == "__main__": asyncio.run(main())

@@ -124,6 +124,7 @@ function serverForm(s) {
 function enterServer(s) { prefs.nickname = s.nickname; const old = prefs.servers.find(x => x.address === s.address); join(old ? Object.assign(old, s) : s); }
 /** Everything that belonged to the server we were on. */
 function wipe() {
+  if (state) endWalk();
   tally(); watchStats(false); troubles.clear(); netNow = null; upLoss = 0; shots.clear(); roomPass.clear(); pending = null; for (const no of [...asked2.keys()]) onAdmin({ no, code: 'lost' }); $('#big').close(); if ($('#dlg').querySelector('.desk,.wideform,.read2')) $('#dlg').close();
   for (const e of cells.values()) e.remove(); cells.clear(); $('#lines').replaceChildren(); guides.m = null; hero = null; state = null; talk = {}; overLines = []; overlay(); drawMini(); $('#net').textContent = ''; $('#barTitle').textContent = 'Vox I/O';
   chatUid.clear(); drawn = null; for (const k of [...chats.keys()]) if (k === 'channel') chats.set(k, []); else if (k !== 'server') chats.delete(k);
@@ -187,7 +188,7 @@ function onState(s) {
   if (me && before !== me.channel) { endVote(); entered(me.channel); arrive(me.channel); if (before) note('channel', tr('رفتی به {0}', iso(ch?.name || '')), 'move'); }
   $('#roomName').textContent = ch?.name || ''; $('#roomTopic').textContent = ch?.topic || ''; $('#roomTopic').hidden = !ch?.topic;
   drawRooms(); drawTiles(); drawMusic(); drawTabs(); drawPeople(); overlay(); drawMini(); watchStats(true);
-  if (!before && me && !prefs.toured && !$('#guide').open) setTimeout(tour, 500);
+  if (!before && me && (!prefs.toured || showNext)) setTimeout(arrived, 500);
 }
 const shutText = p => [p.mic || tr('میکروفون بسته'), p.ears || tr('نمی‌شنوه')].filter(t => t !== true).join(tr('، '));
 function drawRooms() {
@@ -730,15 +731,6 @@ async function guide() {
   d.replaceChildren(show, step, foot); d.showModal(); go(0); step.addEventListener('learned', nav); d.onclose = () => { stop(); prefs.guided = true; save(); pushKeys(); };
 }
 const TIPS = [['#rooms', 'کانال‌ها', 'روی هر کانال بزن تا بری داخلش. اسم آدم‌هاش زیرش نوشته شده.'], ['#tiles', 'آدم‌های این کانال', 'هرکی حرف بزنه کارتش روشن می‌شه و خونه‌ی بزرگ مال اونه. روی کارتش بزنی بهش پیام می‌دی؛ راست‌کلیک برای بلندی صدا و بقیه.'], ['#mic', 'میکروفونت', 'بزن تا بسته شه. نوارش سبز باشه یعنی صدات می‌ره.'], ['#panels', 'چت، ساندبورد، موزیک', 'کنار صفحه باز می‌شن. دوباره بزنی بسته می‌شن و جا بازتر می‌شه.']];
-function tour(i = 0) {
-  const c = $('#coach'), end = () => { c.hidden = true; prefs.toured = true; save(); removeEventListener('resize', again); }, again = () => tour(i);
-  if (!state || i >= TIPS.length) return end(); const [q, t, p] = TIPS[i], r = $(q).getBoundingClientRect(), h = $('#hole').style, tip = $('#tip'); c.hidden = false;
-  Object.assign(h, { left: r.left - 6 + 'px', top: r.top - 6 + 'px', width: r.width + 12 + 'px', height: r.height + 12 + 'px', borderRadius: '12px' });
-  tip.replaceChildren(el('h2', {}, tr(t)), el('p', {}, tr(p)), el('.acts', {}, el('button.go', { onclick: () => tour(i + 1) }, i === TIPS.length - 1 ? tr('فهمیدم') : tr('بعدی')), i < TIPS.length - 1 ? el('button.text', { onclick: end }, tr('رد کن')) : ''));
-  const w = 300, H = tip.offsetHeight, side = r.height > innerHeight * .5, x = side ? (r.width > innerWidth * .4 ? r.left + r.width / 2 - w / 2 : r.left > w + 30 ? r.left - w - 22 : r.right + 22) : r.left + r.width / 2 - w / 2, y = side ? r.top + Math.min(60, r.height / 4) : r.top > H + 70 ? r.top - H - 20 : r.bottom + 20;
-  tip.style.left = Math.max(12, Math.min(innerWidth - w - 12, x)) + 'px'; tip.style.top = Math.max(50, Math.min(innerHeight - H - 12, y)) + 'px'; tip.querySelector('.go').focus();
-  removeEventListener('resize', tour._r); tour._r = again; addEventListener('resize', again, { once: true });
-}
 
 /* ---------- language and look ---------- */
 const root = document.documentElement, FIXED = [];

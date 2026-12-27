@@ -10,7 +10,7 @@ async function setMini(on) {
   // Something that waits for an answer stays where it can be answered.
   if (on === small || on && document.querySelector('dialog[open]')) return;
   const box = $('#log'); if (on) atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-  small = on; miniSig = ''; $('#pop').hidePopover?.(); $('#coach').hidden || (on && ($('#coach').hidden = true));
+  small = on; miniSig = ''; $('#pop').hidePopover?.(); if (on) endWalk();
   body.toggleAttribute('data-mini', on); $('#mini').hidden = !on; if (on) { buildMini(); drawMini(); }
   const o = prefs.mini, was = await call('win_mini', { on, pin: o.pin, at: o.at || null }).catch(() => null);
   if (!on && was) { o.at = was; save(); }

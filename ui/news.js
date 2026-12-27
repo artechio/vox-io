@@ -1,7 +1,7 @@
 'use strict';
 /* What is new, the newest first; the same lines stand in CHANGELOG.md. A new version needs an entry here, in `en.js` and there. */
 const NEWS = [
-  ['0.19.0', ['مشکل صدا از کیه: خودش، تو یا سرور', 'عکس توی چت کانال، با Ctrl+V', 'فرمان‌های آهنگ توی چت، مثل ‎!play و ‎!skip', 'آمار: با کی بودی و چی بازی کردی', 'ساختن و ویرایش کانال، بن‌ها، شکایت‌ها و کلیدها', 'درخواست اجازه‌ی حرف زدن', 'کلید پچ‌پچ، کنار خودش']],
+  ['0.19.0', ['مشکل صدا از کیه: خودش، تو یا سرور', 'عکس توی چت کانال، با Ctrl+V', 'فرمان‌های آهنگ توی چت، مثل ‎!play و ‎!skip', 'آمار: با کی بودی و چی بازی کردی', 'ساختن و ویرایش کانال، بن‌ها، شکایت‌ها و کلیدها', 'درخواست اجازه‌ی حرف زدن', 'کلید پچ‌پچ، کنار خودش', 'راهنمای قدم‌به‌قدم برای چیزهای تازه']],
   ['0.18.1', ['تنظیمات مرتب‌تر توی پنجره‌ی کوچیک']],
   ['0.18.0', ['دوست‌های آنلاین، از صفحه‌ی اول هم', '«چی گفت؟»: ده ثانیه‌ی آخر حرف بقیه، دوباره', 'پچ‌پچ با یکی دو نفر', 'رأی‌گیری توی چت', 'تیم‌کشی شانسی', 'هر صدا از یه طرف']],
   ['0.17.0', ['تنظیم خودکار صدا با یه کلیک', 'آیکن سرور، تازه با هر بار وصل شدن']],
@@ -17,6 +17,6 @@ const NEWS = [
 const unread = () => prefs && prefs.news !== version && NEWS.some(([v]) => v === version);
 function showNews() {
   prefs.news = version; save(); drawUpdate(); const d = $('#dlg');
-  d.replaceChildren(el('h2', {}, tr('تازه‌ها')), el('.news', { tabIndex: 0 }, NEWS.map(([v, l]) => el('section', {}, el('h3', {}, fa(v)), el('ul', {}, l.map(t => el('li', { dir: 'auto' }, tr(t))))))), el('.acts', {}, el('button.go', { type: 'button', onclick: () => d.close() }, tr('بستن'))));
-  d.onclose = null; if (!d.open) d.showModal();
+  d.replaceChildren(el('h2', {}, tr('تازه‌ها')), el('.news', { tabIndex: 0 }, NEWS.map(([v, l]) => el('section', {}, el('h3', {}, fa(v)), el('ul', {}, l.map(t => el('li', { dir: 'auto' }, el('span', {}, tr(t)), showBtn(t))))))), el('.acts', {}, el('button.go', { type: 'button', onclick: () => d.close() }, tr('بستن')), NEWS[0][1].some(showOf) ? el('button.text', { type: 'button', onclick: () => showMe(NEWS[0][1]) }, tr('همه‌ی تازه‌ها رو نشونم بده')) : ''));
+  d.classList.add('own'); d.onclose = () => d.classList.remove('own'); if (!d.open) d.showModal();
 }
