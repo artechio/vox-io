@@ -495,7 +495,7 @@ function drawPads() {
   $('#kinds').hidden = false; $('#find').hidden = kind !== FIND; $('#fxLuck').hidden = kind === FIND || prefs.pads.length < 2;
   $('#kinds').replaceChildren(...['', ...(ks.length < 2 ? [] : ks), FIND].map(k => el('button' + (k === FIND ? '.find' : ''), { ariaPressed: String(k === kind), dir: 'auto', onclick: () => { pick(k); if (k === FIND) { $('#find input').focus(); if (found.q == null) look(''); } } }, k === FIND ? tr('پیدا کن') : k ? kindName(k) : tr('همه'))));
   if (kind === FIND) return drawFound();
-  const one = p => { const b = el('button.pad' + (playing.includes(p.id) ? '.on' : ''), { onclick: () => hit(p), oncontextmenu: e => { e.preventDefault(); padMenu(p, b); }, title: tr('راست‌کلیک: تنظیم این صدا'), ariaBusy: loading.has(p.src) ? 'true' : null }, el('span' + (/\S{8}/.test(padName(p)) ? '.long' : ''), { dir: 'auto' }, padName(p)), el('kbd', {}, keyName(p.key))); b.dataset.id = p.id; return b; };
+  const one = p => { const b = el('button.pad' + (playing.includes(p.id) ? '.on' : ''), { onclick: () => hit(p), oncontextmenu: e => { e.preventDefault(); padMenu(p, b); }, title: tr('راست‌کلیک: تنظیم این صدا'), ariaBusy: loading.has(p.src) ? 'true' : null }, el('span' + (/\S{9}/.test(padName(p)) ? '.long' : ''), { dir: 'auto' }, padName(p)), el('kbd', {}, keyName(p.key))); b.dataset.id = p.id; return b; };
   $('#pads').replaceChildren(...ks.filter(k => !kind || k === kind).flatMap(k => [...(kind || ks.length < 2 ? [] : [el('h3', { dir: 'auto' }, kindName(k))]), ...prefs.pads.filter(p => kindOf(p) === k).map(one)]),
     ...(prefs.pads.length ? [] : [el('p.empty', {}, tr('هنوز صدایی نداری.'))]));
 }

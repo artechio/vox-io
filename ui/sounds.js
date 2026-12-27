@@ -79,7 +79,7 @@ const SITE = [
   ['counter-terrorist-win', 'CTs win', 'game'],
   ['announcer_1stblood_01', 'First blood', 'game'],
   ['20_2', 'Finish him!', 'game'],
-  ['hadouken-sound-effect-256-kbps', 'Hadouken', 'game'],
+  ['hadouken-sound-effect-256-kbps', 'Hadoken', 'game'],
   ['8d82b5_pacman_dies_sound_effect', 'Pac-Man dies', 'game'],
   ['among-us-role-reveal-sound', 'Among Us reveal', 'game'],
 ].map(([f, name, kind]) => ({ id: 's:' + f, name, kind, path: '', src: `https://www.myinstants.com/media/sounds/${f}.mp3`, volume: .8 }));
