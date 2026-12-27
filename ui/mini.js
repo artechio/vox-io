@@ -13,7 +13,7 @@ async function setMini(on) {
   small = on; miniSig = ''; $('#pop').hidePopover?.(); if (on) endWalk();
   body.toggleAttribute('data-mini', on); $('#mini').hidden = !on; if (on) { buildMini(); drawMini(); }
   const o = prefs.mini, was = await call('win_mini', { on, pin: o.pin, at: o.at || null }).catch(() => null);
-  if (!on && was) { o.at = was; save(); }
+  if (!on && was) { o.at = was; save(); } if (!on && state && (!prefs.toured || showNext)) setTimeout(arrived, 500);
   if (on) $('#mini .mic').focus({ preventScroll: true }); else { drawTiles(false); drawChat(); if (atEnd) box.scrollTop = box.scrollHeight; }
   wake(400);
 }

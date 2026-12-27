@@ -446,6 +446,7 @@ async def show(b):
     for lang in ('en', 'fa'):
         for w in (1120, 720): await through(lang, w, offline)
     await g.set_viewport_size({'width': 1120, 'height': 720}); await g.evaluate("()=>{setLang('en');prefs.seen=['face'];showNews('all')}"); assert await g.inner_text('#dlg .go') == 'Show me the rest'; await g.evaluate("()=>$('#dlg').close()")
+    await g.evaluate("()=>showMe(['blame','keys'])"); await until(g, ready); await g.keyboard.press('Escape'); await until(g, over); assert await g.evaluate("()=>showNext===null"); await g.evaluate("()=>$('#cfg').close()")
     await g.evaluate("()=>showMe(['blame','keys'])"); await until(g, ready); assert await g.evaluate("()=>walking.steps.length===1&&showNext.join()==='blame'"); await g.click(go); await until(g, over); await g.evaluate("()=>$('#cfg').close()")
     await join(g); await g.evaluate("()=>fire('net',{ping:40,loss:0})"); await until(g, ready); assert '1 of 3' in await g.inner_text('#tip'); await g.keyboard.press('Tab'); await g.keyboard.press('Tab'); assert await g.evaluate("()=>document.activeElement.matches('#tip .go')"); await g.keyboard.press('Escape'); await until(g, over)
     assert await g.evaluate("()=>showNext===null&&!prefs.seen.includes('blame')")
@@ -453,9 +454,18 @@ async def show(b):
     for lang in ('en', 'fa'):
         for w in (1120, 720): await through(lang, w, online)
     assert not wrong, wrong; assert await g.evaluate("()=>IDS.every(k=>GUIDES[k].off||prefs.seen.includes(k))"); await g.evaluate("()=>{prefs.seen=[...IDS]}")
+    # the right group in English too; a vote of somebody else does not swallow the guide; the channel chat comes forward; the light follows; enough is enough
+    await g.set_viewport_size({'width': 1120, 'height': 720}); await g.evaluate("()=>{setLang('en');showMe(['clean'])}"); await until(g, ready); assert await g.evaluate("()=>walking.at().querySelector('h3').textContent==='Clean up'"); await g.evaluate("()=>{enough();$('#cfg').close()}")
+    await g.evaluate("()=>{vote={q:'x',opts:['a','b'],by:'z',mine:false,votes:new Map(),over:false};openChat(2);showMe(['vote','teams'])}"); await until(g, ready); assert await g.evaluate("()=>tab==='channel'&&!$('#more').hidden"); await g.evaluate("()=>stepOn(1)"); await until(g, ready); assert await g.evaluate("()=>$('#tip').offsetWidth>200&&$('#coach').parentNode===document.body"); await g.keyboard.press('Escape'); await g.evaluate("()=>{vote=null}")
+    near = "()=>{const h=$('#hole').getBoundingClientRect(),r=walking.at().getBoundingClientRect();return Math.abs(h.top+6-r.top)<2&&Math.abs(h.left+6-r.left)<2}"
+    await g.evaluate("()=>{panel('chat',true);panel('chat');}"); await g.wait_for_timeout(600); await g.evaluate("()=>showMe(['shots'])"); await until(g, ready); await g.wait_for_timeout(1000); assert await g.evaluate(near), 'the light stayed behind the panel'; await g.keyboard.press('Escape')
+    await g.evaluate("()=>showMe(['drag'])"); await until(g, ready); await g.evaluate("()=>{const c=demoState.clients;fire('state',{...demoState,clients:[...c,{...c[1],id:90,uid:'n1',name:'New1',channel:'1'},{...c[1],id:91,uid:'n2',name:'New2',channel:'1'}]})}"); await g.wait_for_timeout(600); assert await g.evaluate(near), 'the light stayed'; await g.keyboard.press('Escape')
     # nobody there: the words stand alone in the middle. Leaving the server ends it
     await g.set_viewport_size({'width': 1120, 'height': 720}); await g.evaluate("()=>{setLang('en');state.clients=state.clients.filter(c=>c.id===state.me);showMe(['bright'])}"); await until(g, ready); assert await g.evaluate("()=>$('#hole').classList.contains('none')")
     await g.evaluate("()=>wipe()"); assert await g.evaluate(over)
+    # connected while the first ones are shown: the rest follows; in the small window nothing starts until it is big again
+    o = await page(b); await o.evaluate("()=>showMe(['blame','keys'])"); await until(o, ready); await o.evaluate("()=>join(prefs.servers[0])"); await until(o, "()=>!!state"); await o.wait_for_timeout(700); await o.evaluate("()=>stepOn(1)"); await until(o, "()=>walking?.steps.length===3&&!showNext"); await o.keyboard.press('Escape'); assert not o.errs, o.errs
+    await o.evaluate("()=>{setMini(true);showNext=['blame'];arrived()}"); assert await o.evaluate("()=>!walking"); await o.evaluate("()=>setMini(false)"); await until(o, "()=>walking?.steps.length===3"); await o.close()
     # the settings lead to the whole list, and from there to the first steps
     await g.evaluate("()=>openSettings()"); await g.locator('#cfg .phead .text', has_text='Guide').click(); assert await g.locator('.news li').count() == len(set(offline + online)); assert await g.inner_text('#dlg .go') == 'Show me all of it again'; await g.click('#dlg .first'); await until(g, "()=>$('#guide').open"); return g
 async def default(b):

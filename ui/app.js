@@ -188,7 +188,7 @@ function onState(s) {
   if (me && before !== me.channel) { endVote(); entered(me.channel); arrive(me.channel); if (before) note('channel', tr('رفتی به {0}', iso(ch?.name || '')), 'move'); }
   $('#roomName').textContent = ch?.name || ''; $('#roomTopic').textContent = ch?.topic || ''; $('#roomTopic').hidden = !ch?.topic;
   drawRooms(); drawTiles(); drawMusic(); drawTabs(); drawPeople(); overlay(); drawMini(); watchStats(true);
-  if (!before && me && (!prefs.toured || showNext)) setTimeout(arrived, 500);
+  if (!before && me && (!prefs.toured || showNext)) setTimeout(arrived, 500); aim();
 }
 const shutText = p => [p.mic || tr('میکروفون بسته'), p.ears || tr('نمی‌شنوه')].filter(t => t !== true).join(tr('، '));
 function drawRooms() {
@@ -763,7 +763,7 @@ addEventListener('input', e => { if (e.target.type === 'range') fill(e.target); 
 /* ---------- new versions ---------- */
 let newer = null, fetching = false;
 function drawUpdate() { const b = $('#update'); const n = $('#newsBtn'), on = unread(); n.classList.toggle('new', on); n.textContent = on ? tr('تازه‌های {0}', fa(version)) : tr('تازه‌ها'); b.hidden = !newer; if (newer) b.textContent = fetching ? tr('داره دانلود می‌شه…') : tr('به‌روزرسانی به {0}', fa(newer)); b.disabled = fetching; }
-$('#newsBtn').onclick = () => showNews();
+$('#newsBtn').onclick = () => showNews(); $('#app').addEventListener('transitionend', aim);
 $('#update').onclick = async () => {
   if (!newer) return;
   if (!await ask(tr('برنامه بسته می‌شه و با نسخه‌ی {0} باز می‌شه.', fa(newer)), { ok: tr('نصب کن'), confirm: true })) return;
