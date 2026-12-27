@@ -67,7 +67,7 @@ async function moveAll(list, pass) {
     if (moving !== me || !state) return; const c = peers.get(id), own = id === state.me; if (!c || c.channel === channel || !state.channels.some(x => x.id === channel) || me.no > 1 && !own) continue;
     const no = me.no; net(own ? { op: 'join', channel: Number(channel), password: pass[channel] || '' } : { op: 'move', id, channel: Number(channel), password: pass[channel] || '' }); await wait(); if (me.no === no) me.no = 0;
   }
-  if (moving === me) moving = null;
+  if (moving !== me) return false; moving = null; return true;
 }
 /** What the server said to it: once is enough for the user. */
 function moveError(e) {
@@ -91,14 +91,16 @@ function teams() {
     ready();
   }
   function ready() { go.disabled = !sets[0].length || !sets[1].length || !to[1] || to[0] === to[1]; }
+  // The next question uses the same window, so this one has to be gone first.
+  const shut = () => new Promise(r => { d.onclose = () => { d.classList.remove('own'); r(); }; d.close(); });
   async function start() {
-    d.close(); const list = [0, 1].flatMap(k => sets[k].map(c => [c.id, to[k]])), uids = [...sets[0], ...sets[1]].map(c => c.uid), pass = await passes(list); if (!pass || mine()?.channel !== here) return; const real = c => c.real ?? c.name;
+    await shut(); const list = [0, 1].flatMap(k => sets[k].map(c => [c.id, to[k]])), uids = [...sets[0], ...sets[1]].map(c => c.uid), pass = await passes(list); if (!pass || mine()?.channel !== here) return; const real = c => c.real ?? c.name;
     // A second draw in one of the two rooms: everybody still comes back to where it began.
     const on = home && home.at === current?.address && home.rooms.includes(here); home = { at: current?.address, channel: on ? home.channel : here, rooms: to, uids: [...new Set([...(on ? home.uids : []), ...uids])] };
     // The names they gave themselves: yours for them are nobody's business.
     net({ op: 'say', target: 'channel', id: 0, text: '\u{1F3B2} ' + [0, 1].map(k => `${names[k]}: ${sets[k].map(real).join(tr('، '))}`).join('\n') }); moveAll(list, pass);
   }
-  async function back() { d.close(); const l = state.clients.filter(c => home.uids.includes(c.uid)).map(c => [c.id, home.channel]), pass = await passes(l); if (!pass) return; await moveAll(l, pass); if (l.every(([id, ch]) => !peers.has(id) || peers.get(id).channel === ch)) home = null; }
+  async function back() { await shut(); if (!state || !home) return; const l = state.clients.filter(c => home.uids.includes(c.uid)).map(c => [c.id, home.channel]), pass = await passes(l); if (!pass) return; if (await moveAll(l, pass) && !lost && state && l.every(([id, ch]) => !peers.has(id) || peers.get(id).channel === ch)) home = null; }
   const can = home && home.at === current?.address && state.clients.some(c => home.uids.includes(c.uid) && c.channel !== home.channel);
   d.classList.add('own'); d.replaceChildren(el('h2', {}, tr('تیم‌کشی')), el('p.hint', {}, tr('اسم هرکی رو بزن تا جابه‌جا شه. برای بردن بقیه، سرور باید اجازه‌ش رو بهت داده باشه.')), cols, el('.acts', {}, go, el('button.text', { type: 'button', onclick: deal }, tr('قاطی کن')),
     can ? el('button.text', { type: 'button', onclick: back }, tr('همه رو برگردون')) : '', el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال'))));

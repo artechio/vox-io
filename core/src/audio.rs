@@ -139,10 +139,12 @@ impl Clean {
     /// Every packet that comes in, before it is queued.
     pub fn packet(&mut self, id: ClientId, music: bool, empty: bool) {
         if empty { return; }
-        if music && !self.vox.contains(&id) && !self.plain.contains(&id) { self.bots.insert(id); }
+        if music && !self.vox.contains(&id) && !self.plain.contains(&id) { self.bots.insert(id); } else if !music { self.bots.remove(&id); }
         if music && (self.vox.contains(&id) || !self.plain.contains(&id)) { self.music.insert(id); self.heard.insert(id, Instant::now()); }
         else if !music && self.heard.get(&id).is_none_or(|t| t.elapsed() > Duration::from_millis(200)) || music { self.music.remove(&id); self.heard.remove(&id); }
     }
+    /// Speech in a channel of music quality may have come in before that was known.
+    pub fn sure(&mut self) { let (p, v) = (&self.plain, &self.vox); self.bots.retain(|i| !p.contains(i) && !v.contains(i)); }
     pub fn forget(&mut self, id: &ClientId) { self.bots.remove(id); self.heard.remove(id); self.plain.remove(id); self.board_off.remove(id); self.pick.remove(id); self.vox.remove(id); self.raw.remove(id); self.undo_pick.remove(id); self.music.remove(id); self.den.remove(id); self.back.remove(id); self.bright.remove(id); }
     pub fn brighten(&mut self, id: ClientId, on: bool) { if on { self.bright.entry(id).or_default(); } else { self.bright.remove(&id); } }
     pub fn undo_echo(&mut self, id: ClientId, on: Option<bool>) { match on { Some(v) => { self.undo_pick.insert(id, v); } None => { self.undo_pick.remove(&id); } } self.back.remove(&id); }
@@ -939,7 +941,7 @@ mod tests {
         // The end of a clip is still on its way to the ear when speech comes in.
         c.packet(vox, false, true); c.packet(vox, false, false); assert!(c.hushed(&vox));
         std::thread::sleep(Duration::from_millis(220)); c.packet(vox, false, false); assert!(!c.hushed(&vox));
-        c.plain.clear(); c.packet(a, true, false); assert!(c.hushed(&a));
+        c.plain.clear(); c.packet(a, true, false); assert!(c.hushed(&a) && c.bots.contains(&a)); c.plain.insert(a); c.sure(); assert!(c.bots.is_empty());
     }
     #[test]
     fn music_and_soundboards_can_be_hushed() {
