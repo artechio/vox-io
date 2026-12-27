@@ -445,6 +445,7 @@ const EN = {
  "کارهای گروهی": "For the group",
  "رأی‌گیری": "Vote",
  "تیم‌کشی": "Teams",
+ "یه رأی‌گیری بازه؛ بذار تموم شه": "A vote is still running",
  "رأی‌گیری تموم شد": "The vote is over",
  "تمومش کن": "End it",
  "یکی رو بزن": "Pick one",

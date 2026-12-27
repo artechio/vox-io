@@ -346,10 +346,8 @@ fn resolve_srv(resolver: TokioResolver, addr: String) -> impl Stream<Item = Resu
 		let srvs = lookup
 			.answers()
 			.iter()
-			.map(|r| {
-				let RData::SRV(srv) = &r.data else { panic!("Unexpected answer") };
-				srv.clone()
-			})
+			// A name behind a CNAME comes with that record too.
+			.filter_map(|r| if let RData::SRV(srv) = &r.data { Some(srv.clone()) } else { None })
 			.collect::<Vec<_>>();
 
 		let prios = srvs.iter().chunk_by(|srv| srv.priority);

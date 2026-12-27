@@ -40,16 +40,17 @@ async fn ask(at: SocketAddr, port: u16) -> Result<Vec<Value>> {
     let s = timeout(WAIT, TcpStream::connect(at)).await??; let mut l = Line { s, buf: vec![] };
     timeout(WAIT, async {
         if l.line().await? != "TS3" { bail!("something else"); } l.line().await?;
-        l.ask(&format!("use port={port}")).await?; let c = l.ask("clientlist -uid").await?; let ch = l.ask("channellist").await.unwrap_or_default(); let _ = l.s.write_all(b"quit\n").await; Ok(people(&c, &ch))
+        l.ask(&format!("use port={port}")).await?; let c = l.ask("clientlist -uid").await?; let ch = l.ask("channellist").await.unwrap_or_default(); Ok(people(&c, &ch))
     }).await?
 }
-/// Everybody on that server, or why it does not say.
-pub fn who(address: &str) -> Result<Vec<Value>, String> {
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
-    rt.block_on(async {
-        let mut at = Box::pin(tsclientlib::resolver::resolve(address.trim().to_string())); let first = timeout(WAIT * 2, async { while let Some(a) = at.next().await { if let Ok(a) = a { return Some(a); } } None }).await.ok().flatten();
-        let a = first.ok_or_else(|| anyhow!("not found"))?; ask(SocketAddr::new(a.ip(), PORT), a.port()).await
-    }).map_err(|e| e.to_string())
+/// Everybody on that server. `no`: it does not tell; `later`: it could not be reached just now.
+pub async fn who(address: &str) -> Result<Vec<Value>, &'static str> {
+    let mut at = Box::pin(tsclientlib::resolver::resolve(address.trim().to_string()));
+    let first = timeout(WAIT * 2, async { while let Some(a) = at.next().await { if let Ok(a) = a { return Some(a); } } None }).await.ok().flatten().ok_or("later")?;
+    ask(SocketAddr::new(first.ip(), PORT), first.port()).await.map_err(|e| {
+        let shut = e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::ConnectionRefused); let t = e.to_string();
+        if shut || t.starts_with("refused") || t == "something else" { "no" } else { "later" }
+    })
 }
 
 #[cfg(test)]
@@ -75,5 +76,11 @@ mod tests {
         for (say, why) in [("TS3\n\rhi\n\rerror id=2568 msg=insufficient\n\r", "refused: 2568"), ("SSH-2.0\n\r", "something else"), ("", "closed")] {
             let e = rt.block_on(async { let srv = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(); let at = srv.local_addr().unwrap(); let s = async { let (mut s, _) = srv.accept().await.unwrap(); s.write_all(say.as_bytes()).await.unwrap(); s.shutdown().await.unwrap(); s }; tokio::join!(s, ask(at, 1)).1 }); assert_eq!(e.unwrap_err().to_string(), why);
         }
+    }
+    #[test]
+    fn it_can_be_asked_from_inside_the_app() {
+        // The app runs commands on a runtime of its own; starting a second one in there would end it.
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        assert_eq!(rt.block_on(rt.spawn(async { who("127.0.0.1").await })).unwrap(), Err("no"));
     }
 }

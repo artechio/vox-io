@@ -117,6 +117,8 @@ pub struct Clean {
     /// What the user picked for one person's echo.
     pub undo_pick: HashMap<ClientId, bool>,
     pub music: HashSet<ClientId>,
+    /// Whoever was heard as a bot; kept between two songs.
+    pub bots: HashSet<ClientId>,
     /// When music last came from somebody. What is still waiting to be played keeps its mark for a moment.
     heard: HashMap<ClientId, Instant>,
     /// People in a channel set to music quality: other clients send plain speech as music there.
@@ -137,10 +139,11 @@ impl Clean {
     /// Every packet that comes in, before it is queued.
     pub fn packet(&mut self, id: ClientId, music: bool, empty: bool) {
         if empty { return; }
+        if music && !self.vox.contains(&id) && !self.plain.contains(&id) { self.bots.insert(id); }
         if music && (self.vox.contains(&id) || !self.plain.contains(&id)) { self.music.insert(id); self.heard.insert(id, Instant::now()); }
         else if !music && self.heard.get(&id).is_none_or(|t| t.elapsed() > Duration::from_millis(200)) || music { self.music.remove(&id); self.heard.remove(&id); }
     }
-    pub fn forget(&mut self, id: &ClientId) { self.heard.remove(id); self.plain.remove(id); self.board_off.remove(id); self.pick.remove(id); self.vox.remove(id); self.raw.remove(id); self.undo_pick.remove(id); self.music.remove(id); self.den.remove(id); self.back.remove(id); self.bright.remove(id); }
+    pub fn forget(&mut self, id: &ClientId) { self.bots.remove(id); self.heard.remove(id); self.plain.remove(id); self.board_off.remove(id); self.pick.remove(id); self.vox.remove(id); self.raw.remove(id); self.undo_pick.remove(id); self.music.remove(id); self.den.remove(id); self.back.remove(id); self.bright.remove(id); }
     pub fn brighten(&mut self, id: ClientId, on: bool) { if on { self.bright.entry(id).or_default(); } else { self.bright.remove(&id); } }
     pub fn undo_echo(&mut self, id: ClientId, on: Option<bool>) { match on { Some(v) => { self.undo_pick.insert(id, v); } None => { self.undo_pick.remove(&id); } } self.back.remove(&id); }
     /// Is anybody's echo looked for at all?
@@ -401,13 +404,15 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
                 },
             }
             let whisper = sh.whisper.load(Relaxed);
-            if whisper != secret.is_some() {
-                // Nothing of the one may end up in the other: what is still waiting goes.
+            // The people can change while the key is held: numbers are given anew after a reconnect.
+            if match &secret { None => whisper, Some(to) => !whisper || *to != *sh.to.lock().unwrap() } {
+                // Nothing of the one may end up in the other: what is still waiting goes, and a sound that plays is heard here only.
+                for s in sh.mix.lock().unwrap().fx.iter_mut() { s.mic = s.data.len(); }
                 if sending { send(&sh, &[], CodecType::OpusVoice, &secret); sending = false; }
                 pcm.clear(); board = false; held.clear(); pre.clear(); pre_lv.clear(); change.hush(); (hold, flow, was, passing) = (0, false, false, false);
                 secret = whisper.then(|| sh.to.lock().unwrap().clone()); calm = if whisper { 0 } else { 30 };
             }
-            if calm > 0 { calm = if sh.ptt.load(Relaxed) { 0 } else { calm - 1 }; }
+            if calm > 0 { calm = if calm <= 15 && cfg.mode == "ptt" && sh.ptt.load(Relaxed) { 0 } else { calm - 1 }; }
             let mut open = job == Job::None && !muted && match cfg.mode.as_str() {
                 _ if whisper => true,
                 _ if calm > 0 => false,
@@ -536,7 +541,8 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
         // Whoever has been silent for a minute is forgotten, unless what was learned is needed again.
         if undo { let (own, pick) = (&clean.own, &clean.undo_pick); clean.back.retain(|id, b| { b.0.rest(own, &all); b.1 = b.1.saturating_add(1); b.1 < 6000 || b.0.found() || pick.get(id) == Some(&true) }); }
         for id in gone { levels.remove(&id); clean.den.remove(&id); clean.music.remove(&id); clean.heard.remove(&id); }
-        if deaf { out.fill(0.0); } else { m.past.push(&said, spoke); }
+        if deaf { out.fill(0.0); said = [0.0; FRAME]; }
+        m.past.push(&said, spoke && !deaf);
         let (was, down) = (m.turn, m.fx.iter().any(|f| f.id == AGAIN)); m.turn = if down { (was + 0.1).min(1.0) } else { (was - 0.03).max(0.0) };
         if was > 0.0 || m.turn > 0.0 { let n = out.len() as f32; for (i, v) in out.iter_mut().enumerate() { *v *= 1.0 - 0.7 * (was + (m.turn - was) * i as f32 / n); } }
         for v in out.iter_mut() { *v *= gain; }
@@ -976,5 +982,19 @@ mod tests {
         assert_eq!((o[a - 1].2.len(), o[b].2.len()), (3, 9)); assert!(o.len() - b - 1 >= 7 && o.len() - b - 1 <= 16, "{}", o.len() - b - 1);
         // Nobody chosen: nobody hears it.
         let o = run(vec![]); assert!(o.iter().all(|p| !p.1) && o.len() < 48, "{}", o.len());
+    }
+    #[test]
+    fn a_whisper_follows_the_people_and_not_the_sounds() {
+        use tsproto_packets::packets::PacketType;
+        let sh = Shared::new(AudioCfg { mode: "ptt".into(), noise: "off".into(), echo: false, agc: false, ..Default::default() }); *sh.to.lock().unwrap() = vec![5]; sh.whisper.store(true, Relaxed);
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(64); let (otx, mut orx) = mpsc::channel(4096); *sh.sink.lock().unwrap() = Some(otx);
+        { let s = sh.clone(); std::thread::spawn(move || mic_worker(s, rx)); }
+        let mut go = |n: usize| { for _ in 0..n { let _ = tx.send(vec![0.1; FRAME]); std::thread::sleep(Duration::from_millis(3)); } std::thread::sleep(Duration::from_millis(80)); let mut v = vec![]; while let Ok(p) = orx.try_recv() { v.push((p.header().packet_type() == PacketType::VoiceWhisper, p.content().to_vec())); } v };
+        assert!(go(20).iter().all(|p| p.0 && p.1[5..7] == [0, 5]));
+        *sh.to.lock().unwrap() = vec![9]; let v = go(20); assert!(v[0].1.len() == 7 && v[0].1[5..7] == [0, 5] && v.len() > 5 && v[1..].iter().all(|p| p.0 && p.1[5..7] == [0, 9]));
+        // A clip begun in the whisper does not go on in the channel, and a talk key that is down does not take the pause away.
+        sh.mix.lock().unwrap().fx.push(Fx { id: "a".into(), data: Arc::new(vec![0.2; 48000 * 4]), local: 0, mic: 0, vol: 1.0 }); go(10);
+        sh.ptt.store(true, Relaxed); sh.whisper.store(false, Relaxed); let v = go(12); assert!(v.iter().all(|p| p.0), "{}", v.len());
+        sh.ptt.store(false, Relaxed); assert!(go(40).iter().all(|p| p.0));
     }
 }

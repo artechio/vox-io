@@ -161,8 +161,8 @@ fn again(a: State<App>) -> bool { a.eng.again() }
 #[tauri::command]
 fn whisper_to(a: State<App>, ids: Vec<u16>) { a.eng.whisper_to(ids) }
 /// Who is on a server, without connecting to it.
-#[tauri::command(async)]
-fn who_is_on(address: String) -> Result<Vec<Value>, String> { voxio_core::query::who(&address) }
+#[tauri::command]
+async fn who_is_on(address: String) -> Result<Vec<Value>, String> { voxio_core::query::who(&address).await.map_err(Into::into) }
 /// The user's picture, seen by everybody on the server.
 #[tauri::command]
 fn set_face(a: State<App>, data: String, gone: Vec<String>) -> Result<String, String> { a.eng.set_face(&data, gone) }

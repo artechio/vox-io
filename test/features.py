@@ -353,6 +353,9 @@ async def friends(b):
     # one more comes; a server that refused is left alone
     n = "a=>calls.filter(c=>c[0]==='who_is_on'&&c[1].address===a).length"; await g.evaluate("()=>{demoOn.a.push({name:'Real',uid:'u1',channel:null});for(const o of online.values())if(o.list)o.again=0;return lookAround()}")
     assert 'Bro' in (await s(0)).split(',')[0] and 'Real' not in await s(0) and 'Bro' in await g.inner_text('#toasts') and await g.evaluate(n, 'a') == 2 and await g.evaluate(n, 'b') == 1
+    # a fault of the network is no refusal: asked again sooner, and who was there before is still known
+    await g.evaluate("()=>{window.keepA=demoOn.a;delete demoOn.a;window.demoWhy='later';online.get('a').again=0;return lookAround()}"); assert await s(0) == 'S' and await g.evaluate("()=>online.get('a').again-Date.now()<6*60000&&online.get('b').again-Date.now()>20*60000")
+    await g.evaluate("()=>{$('#toasts').replaceChildren();demoOn.a=keepA;online.get('a').again=0;return lookAround()}"); assert await g.locator('.toast').count() == 0 and 'Bro' in await s(0); n = "a=>calls.filter(c=>c[0]==='who_is_on'&&c[1].address===a).length-2"
     await g.evaluate("()=>{prefs.look=false;for(const o of online.values())o.again=0;return lookAround()}"); assert await g.evaluate(n, 'a') == 2
     # connected: nobody is asked; a contact on the server is told once, a stranger in another channel not
     await g.evaluate("()=>{prefs.look=true}"); await join(g); await g.evaluate("()=>lookAround()"); assert await g.evaluate(n, 'a') == 2
@@ -379,6 +382,8 @@ async def vote(b):
     assert await g.evaluate("()=>[...document.querySelectorAll('.vote em')].map(e=>e.textContent).join()") == '0,1,1' and await g.locator('#log .msg').count() == n + 1
     await g.click('.vote button >> nth=1'); await until(g, "()=>net_().op==='say'&&net_().text==='2'"); await g.locator('.vote .text').click(); await until(g, "()=>net_().text.includes('CS: 0')"); end = await g.evaluate("()=>net_().text")
     await g.evaluate(say, [3, end]); assert 'over' not in await g.inner_text('.vote'); await g.evaluate(say, [await g.evaluate("()=>state.me"), end]); assert 'over' in await g.inner_text('.vote') and await g.locator('.vote button').first.is_disabled()
+    # while one runs, a second one by somebody else is only a message
+    await g.evaluate(say, [2, t]); await g.evaluate(say, [3, t]); assert await g.locator('.vote').count() == 2 and await g.evaluate("()=>vote.by===peers.get(2).uid"); await g.evaluate("()=>startVote()"); assert not await g.evaluate("()=>$('#dlg').open"); await g.evaluate("()=>endVote()")
     m = await g.locator('#log .msg').count(); await g.evaluate(say, [2, '1']); assert await g.locator('#log .msg').count() == m + 1; return g
 async def teams(b):
     g = await page(b); await join(g); here = await g.evaluate("()=>mine().channel"); await g.click('#more'); await g.locator('#pop .text', has_text='Teams').click()
@@ -386,7 +391,12 @@ async def teams(b):
     await g.click('.teams section:nth-child(2) button >> nth=0'); z = await g.evaluate(sizes); assert z[1] == a[1] - 1 and z[2] == a[2] + 1; await g.click('.teams section:nth-child(3) button >> nth=0'); await g.click('#dlg .acts .text >> nth=0')
     to = await g.input_value('.teams select >> nth=1'); assert to != here and await g.input_value('.teams select >> nth=0') == here; size = (await g.evaluate(sizes))[1]; await g.evaluate("()=>{calls.length=0}"); await g.click('#dlg .go')
     await until(g, "n=>calls.filter(c=>c[0]==='net'&&['move','join'].includes(c[1].cmd.op)).length===n", size); assert await g.evaluate("to=>calls.filter(c=>c[1]?.cmd?.channel).every(c=>String(c[1].cmd.channel)===to)&&calls.some(c=>c[1]?.cmd?.text?.includes('Team 1'))", to)
-    await g.wait_for_timeout(400); await g.evaluate("to=>{const s=structuredClone(demoState);s.clients.find(c=>c.id===2).channel=to;fire('state',s);calls.length=0;teams()}", to); await g.locator('#dlg .text', has_text='Bring everybody back').click(); await until(g, "h=>{const n=net_();return n.op==='move'&&n.id===2&&String(n.channel)===h}", here); return g
+    await g.wait_for_timeout(400); await g.evaluate("to=>{const s=structuredClone(demoState);s.clients.find(c=>c.id===2).channel=to;fire('state',s);calls.length=0;teams()}", to); await g.locator('#dlg .text', has_text='Bring everybody back').click(); await until(g, "h=>{const n=net_();return n.op==='move'&&n.id===2&&String(n.channel)===h}", here)
+    # refused twice: nobody else is tried, but the user still goes; a locked room asks first
+    ids = await g.evaluate("()=>{fire('state',demoState);$('#toasts').replaceChildren();calls.length=0;const l=state.clients.filter(c=>c.channel===mine().channel).map(c=>[c.id,'NEW']);const ch=state.channels.find(c=>c.id!==mine().channel&&!c.locked).id;l.forEach(x=>x[1]=ch);window.ran=moveAll(l,{});return l.length}")
+    for k in (1, 2): await until(g, "k=>calls.filter(c=>c[0]==='net').length===k", k); await g.evaluate("()=>fire('error',{code:'PermissionsClientInsufficient'})")
+    await g.evaluate('()=>ran'); assert ids > 3 and await g.evaluate("()=>calls.filter(c=>c[0]==='net').map(c=>c[1].cmd.op).join()") == 'move,move,join' and await g.locator('.toast').count() == 1
+    assert await g.evaluate("()=>{passes([[2,state.channels.find(c=>c.locked).id]]).then(p=>window.got=p);return true}"); await g.fill('#dlg input', 'pw'); await g.click('#dlg .go'); await until(g, "()=>Object.values(got)[0]==='pw'"); return g
 async def news(b):
     # the list of what is new: the same in the app and in CHANGELOG.md, offered once after an update and never on a new install
     g = await page(b); up = '#update'; assert await g.locator(up).is_hidden(); await g.evaluate("()=>{prefs.news='0.12.0';drawUpdate()}"); assert await g.inner_text(up) == 'New in 0.13.0'; await g.click(up)

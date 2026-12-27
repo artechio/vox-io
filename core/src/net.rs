@@ -306,7 +306,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                     up = false; faces.lost(); sign.icon = None;
                     *sh.sink.lock().unwrap() = None;
                     // Everybody may come back under another number.
-                    sh.mix.lock().unwrap().leave(); soft.clear();
+                    sh.mix.lock().unwrap().leave(); soft.clear(); sh.to.lock().unwrap().clear();
                     emit("status", json!({ "state": "reconnecting" }));
                 }
                 Some(Ok(StreamItem::MessageEvent(InMessage::PluginCommand(m)))) => for p in m.iter() {
@@ -348,7 +348,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         let raw = s.clients.values().filter(|c| game::is_raw(&c.metadata)).map(|c| c.id).collect();
                         let (vox, plain) = (s.clients.values().filter(|c| is_vox(c)).map(|c| c.id).collect(), s.clients.values().filter(|c| hifi(c)).map(|c| c.id).collect());
                         let mut mix = sh.mix.lock().unwrap(); let c = &mut mix.clean; (c.vox, c.plain, c.raw) = (vox, plain, raw);
-                        let here = s.clients.get(&s.own_client).map(|c| c.channel); let sit = s.clients.values().filter(|c| Some(c.channel) == here && c.id != s.own_client && c.metadata != "vox-io-bot" && matches!(c.client_type, ClientType::Normal)).map(|c| c.id).collect(); mix.seats.sit(sit);
+                        let here = s.clients.get(&s.own_client).map(|c| c.channel); let sit = s.clients.values().filter(|c| Some(c.channel) == here && c.id != s.own_client && c.metadata != "vox-io-bot" && (is_vox(c) || !mix.clean.bots.contains(&c.id)) && matches!(c.client_type, ClientType::Normal)).map(|c| c.id).collect(); mix.seats.sit(sit);
                     }
                     if let Some(s) = snapshot(&con) {
                     let own = s["me"].as_u64();
