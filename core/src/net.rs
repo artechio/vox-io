@@ -246,6 +246,8 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
     let mut log = tokio::time::interval_at(tokio::time::Instant::now() + Duration::from_secs(30), Duration::from_secs(30));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut talking = false;
+    // Whose last word was whispered, and what the page knows of it.
+    let (mut soft, mut hush) = (std::collections::HashSet::<ClientId>::new(), vec![]);
     let mut heard = Echoes::default();
     let (ftx, mut frx) = mpsc::unbounded_channel();
     let mut faces = Faces::new(ftx);
@@ -258,7 +260,9 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 None => break,
                 Some(Err(e)) => { let (code, detail) = err_code(&e); bye = Some(json!({ "state": "off", "code": code, "detail": detail })); break; }
                 Some(Ok(StreamItem::Audio(p))) => {
-                    let (from, empty) = match p.data().data() { AudioData::S2C { from, data, .. } | AudioData::S2CWhisper { from, data, .. } => (ClientId(*from), data.len() <= 1), _ => continue };
+                    let (from, empty, quietly) = match p.data().data() { AudioData::S2C { from, data, .. } => (ClientId(*from), data.len() <= 1, false), AudioData::S2CWhisper { from, data, .. } => (ClientId(*from), data.len() <= 1, true), _ => continue };
+                    // Whispered packets are counted on their own, so the queue of the other kind cannot go on with them.
+                    if quietly != soft.contains(&from) { if empty { continue; } sh.mix.lock().unwrap().handler.get_mut_queues().remove(&from); if quietly { soft.insert(from); } else { soft.remove(&from); } }
                     if voice.got == 0 { tracing::warn!("first voice packet received"); }
                     voice.got += 1;
                     let music = p.data().data().codec() == CodecType::OpusMusic;
@@ -302,7 +306,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                     up = false; faces.lost(); sign.icon = None;
                     *sh.sink.lock().unwrap() = None;
                     // Everybody may come back under another number.
-                    { let mut m = sh.mix.lock().unwrap(); m.handler.reset(); m.volumes.clear(); m.levels.clear(); m.clean.clear(); }
+                    sh.mix.lock().unwrap().leave(); soft.clear();
                     emit("status", json!({ "state": "reconnecting" }));
                 }
                 Some(Ok(StreamItem::MessageEvent(InMessage::PluginCommand(m)))) => for p in m.iter() {
@@ -343,7 +347,8 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         let hifi = |c: &data::Client| s.channels.get(&c.channel).is_some_and(|h| h.codec == tsclientlib::Codec::OpusMusic) && c.metadata != "vox-io-bot";
                         let raw = s.clients.values().filter(|c| game::is_raw(&c.metadata)).map(|c| c.id).collect();
                         let (vox, plain) = (s.clients.values().filter(|c| is_vox(c)).map(|c| c.id).collect(), s.clients.values().filter(|c| hifi(c)).map(|c| c.id).collect());
-                        let c = &mut sh.mix.lock().unwrap().clean; (c.vox, c.plain, c.raw) = (vox, plain, raw);
+                        let mut mix = sh.mix.lock().unwrap(); let c = &mut mix.clean; (c.vox, c.plain, c.raw) = (vox, plain, raw);
+                        let here = s.clients.get(&s.own_client).map(|c| c.channel); let sit = s.clients.values().filter(|c| Some(c.channel) == here && c.id != s.own_client && c.metadata != "vox-io-bot" && matches!(c.client_type, ClientType::Normal)).map(|c| c.id).collect(); mix.seats.sit(sit);
                     }
                     if let Some(s) = snapshot(&con) {
                     let own = s["me"].as_u64();
@@ -354,6 +359,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 } }
                 let levels: HashMap<String, f32> = { let m = sh.mix.lock().unwrap();
                     m.handler.get_queues().keys().map(|k| (k.0.to_string(), m.levels.get(k).copied().unwrap_or(0.0).max(0.001))).collect() };
+                let now: Vec<u16> = soft.iter().map(|c| c.0).filter(|c| levels.contains_key(&c.to_string())).collect(); if now != hush { emit("whispers", json!(now)); hush = now; }
                 if !levels.is_empty() || talking { talking = !levels.is_empty(); emit("talk", json!(levels)); }
             }
             _ = stat.tick() => if up { heard.look(&mut con, &sh, &emit); if let Ok(s) = con.get_network_stats() {
@@ -365,7 +371,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
     if sh.gen.load(Relaxed) != gen { return; }
     *sh.sink.lock().unwrap() = None;
     *me.lock().unwrap() = None;
-    { let mut m = sh.mix.lock().unwrap(); m.handler.reset(); m.volumes.clear(); m.levels.clear(); m.clean.clear(); }
+    { let mut m = sh.mix.lock().unwrap(); m.leave(); m.past = Default::default(); }
     emit("status", bye.unwrap_or(json!({ "state": "off" })));
 }
 

@@ -1,3 +1,4 @@
+pub mod again;
 pub mod back;
 pub mod board;
 pub mod apps;
@@ -13,7 +14,9 @@ pub mod ids;
 pub mod morph;
 pub mod music;
 pub mod net;
+pub mod query;
 pub mod report;
+pub mod seats;
 pub mod sounds;
 pub mod support;
 pub mod update;
@@ -57,7 +60,7 @@ fn on_thread<F: std::future::Future<Output = ()>>(name: &str, f: impl FnOnce() -
     });
 }
 
-fn hear(sh: &Shared, c: &AudioCfg) { let m = &mut sh.mix.lock().unwrap().clean; m.on = c.clean_in; m.undo = c.undo_in; m.no_music = !c.hear_music; m.no_fx = !c.hear_fx; m.duck = c.duck; }
+fn hear(sh: &Shared, c: &AudioCfg) { let mut x = sh.mix.lock().unwrap(); x.seats.on = c.place; let m = &mut x.clean; m.on = c.clean_in; m.undo = c.undo_in; m.no_music = !c.hear_music; m.no_fx = !c.hear_fx; m.duck = c.duck; }
 /// Two seconds of 48 kHz stereo, faded out if there was more.
 fn first(x: &[f32]) -> Vec<f32> {
     const MAX: usize = 48000 * 2 * 2; const FADE: usize = 48000 * 2 / 4;
@@ -75,15 +78,15 @@ impl Engine {
         { // microphone meter
             let (s, e) = (sh.clone(), emit.clone());
             std::thread::spawn(move || {
-                let mut last = (0i32, false, false, false, 3, false);
+                let mut last = (0i32, false, false, false, 3, false, false);
                 // Samples at the very top, over five seconds: the level in Windows is too high, and nothing can repair that later.
                 let (mut clip, mut hot, mut n) = (0, 0u32, 0u32);
                 loop {
                     std::thread::sleep(Duration::from_millis(66));
-                    let now = (f32::from_bits(s.mic_db.load(Relaxed)) as i32, s.tx.load(Relaxed), s.in_ok.load(Relaxed), s.out_ok.load(Relaxed), s.who.load(Relaxed), hot > 0);
+                    let now = (f32::from_bits(s.mic_db.load(Relaxed)) as i32, s.tx.load(Relaxed), s.in_ok.load(Relaxed), s.out_ok.load(Relaxed), s.who.load(Relaxed), hot > 0, s.whisper.load(Relaxed));
                     n += 1; hot = hot.saturating_sub(1);
                     if n % 75 == 0 { let c = s.clip.load(Relaxed); if c.wrapping_sub(clip) > 240 { hot = 300; } clip = c; }
-                    if now != last { last = now; e("mic", json!({ "db": now.0, "tx": now.1, "inOk": now.2, "outOk": now.3, "who": now.4, "hot": now.5, "latch": s.latch.load(Relaxed) })); }
+                    if now != last { last = now; e("mic", json!({ "db": now.0, "tx": now.1, "inOk": now.2, "outOk": now.3, "who": now.4, "hot": now.5, "whisper": now.6, "latch": s.latch.load(Relaxed) })); }
                 }
             });
         }
@@ -106,7 +109,7 @@ impl Engine {
         req.identity = saved.clone();
         *self.last.lock().unwrap() = req.clone();
         *self.here.lock().unwrap() = None;
-        { let mut m = self.sh.mix.lock().unwrap(); m.handler.reset(); m.volumes.clear(); m.levels.clear(); m.clean.clear(); }
+        { let mut m = self.sh.mix.lock().unwrap(); m.leave(); m.past = Default::default(); } self.whisper_to(vec![]);
         let (tx, rx) = unbounded_channel();
         *self.net.lock().unwrap() = Some(tx);
         let (sh, e, here) = (self.sh.clone(), self.emit.clone(), self.here.clone());
@@ -157,6 +160,13 @@ impl Engine {
         self.sh.replay.store(y.len() as u32 / 480 + 100, Relaxed); // it must not hear itself and act on it
         let mut m = self.sh.mix.lock().unwrap(); m.fx.retain(|f| f.id != "~v"); m.fx.push(Fx { id: "~v".into(), data: Arc::new(d), local: 0, mic: n, vol: 1.0 });
     }
+    /// What others said last, once more; again while it plays stops it. False when there is nothing.
+    pub fn again(&self) -> bool {
+        let g = self.sh.cfg.lock().unwrap().out_gain; let mut m = self.sh.mix.lock().unwrap(); let n = m.fx.len(); m.fx.retain(|f| f.id != audio::AGAIN); if m.fx.len() != n { return true; }
+        let y = m.past.take(); if y.is_empty() { return false; } let d: Vec<f32> = y.iter().flat_map(|v| [v * g; 2]).collect(); let n = d.len();
+        m.fx.push(Fx { id: audio::AGAIN.into(), data: Arc::new(d), local: 0, mic: n, vol: 1.0 }); true
+    }
+    pub fn whisper_to(&self, ids: Vec<u16>) { *self.sh.to.lock().unwrap() = ids.into_iter().take(50).collect(); }
     pub fn try_no(&self) -> u32 { self.tries.fetch_add(1, Relaxed) + 1 }
     pub fn mic_quiet(&self) { mic::quiet(&self.sh, 3) }
     /// `first`: how it sounds now is kept, to be compared later.

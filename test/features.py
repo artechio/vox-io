@@ -76,8 +76,8 @@ async def settings(b):
     await g.evaluate("()=>{window.offline=false;window.demoUpdate='0.20.0'}"); await up.click(); assert await until(g, "()=>$('#cfg .about button:first-of-type').textContent==='Update to 0.20.0'") and await g.locator('#update').is_visible(); await up.click(); assert '0.20.0' in await g.inner_text('#dlg'); await g.click('#dlg .text'); await g.keyboard.press('Escape')
     await g.click('#cfgBtn')
     for k in ('voice', 'notify', 'look', 'safe', 'keys', 'sound'): await g.click(f'#cfg [data-tab={k}] >> nth=0'); assert await g.locator('#cfg fieldset').count() > 0
-    await g.click('#cfg [data-tab=notify] >> nth=0'); n = "()=>calls.filter(c=>c[0]==='notify').length"; a = await g.evaluate(n); await g.locator('.note-row .sw').nth(4).click(); await g.evaluate(f"()=>({PM})(2,'x','y')"); assert await g.evaluate(n) == a
-    await g.locator('.note-row .sw').nth(4).click(); await g.evaluate(f"()=>({PM})(2,'x','y')"); assert await g.evaluate(n) == a + 1 and await g.evaluate("()=>last('notify').name") == 'pm'
+    await g.click('#cfg [data-tab=notify] >> nth=0'); n = "()=>calls.filter(c=>c[0]==='notify').length"; a = await g.evaluate(n); await g.locator('.note-row .sw').nth(5).click(); await g.evaluate(f"()=>({PM})(2,'x','y')"); assert await g.evaluate(n) == a
+    await g.locator('.note-row .sw').nth(5).click(); await g.evaluate(f"()=>({PM})(2,'x','y')"); assert await g.evaluate(n) == a + 1 and await g.evaluate("()=>last('notify').name") == 'pm'
     await g.locator('#cfg .phead .text', has_text='Report').click(); await g.fill('#dlg textarea >> nth=0', 'صدا نمیاد ' * 200); await g.click('#dlg .go'); await g.wait_for_timeout(80); u = await g.evaluate("()=>last('open_link').url"); assert u.startswith('https://github.com/artechio/vox-io/issues/new?') and len(u) < 1950 and 'version=0.10.0' in u
     assert 'WARN voxio' in await g.evaluate("()=>navigator.clipboard.readText()"); await g.click('#cfg .phead .go')
     await g.click('#panels [data-panel=music]'); await g.evaluate("()=>fire('music',{state:'on',queue:[],cur:null,playing:false,repeat:false,volume:.5,channel:'3'})"); await g.locator('#pMusic .text', has_text='program').click(); await g.locator('.pick button', has_text='Spotify').click(); assert await g.evaluate("()=>JSON.stringify(last('music_cmd')||calls.filter(c=>JSON.stringify(c).includes('app:7')).pop())") and await g.evaluate("()=>calls.some(c=>JSON.stringify(c).includes('app:7:Spotify'))"); return g
@@ -343,6 +343,50 @@ async def start(b):
     await g.evaluate("()=>{drawSupport();const g=prefs.support.goal;prefs.support={people:prefs.support.people,goal:{target:g.target,raised:g.raised,title_fa:'',title:g.title}};window.box=$('#support').firstChild;return lookForSupport()}"); assert await g.evaluate("()=>box===$('#support').firstChild"), 'drawn again for nothing'
     # an icon that was taken away goes from every entry of that server
     await g.evaluate("()=>{prefs.servers[1].icon='data:,y';fire('icon',{address:'a',data:null})}"); assert await g.evaluate("()=>prefs.servers.every(s=>!s.icon)&&!$('img.badge')"); return g
+async def friends(b):
+    # contacts who come online: from the start page without connecting, and on the server
+    g = await b.new_page(); g.errs = []; g.on('pageerror', lambda e: g.errs.append(str(e)))
+    await g.add_init_script("""window.demoPrefs={guided:true,toured:true,led:true,lang:'en',theme:'panel',people:{u1:{name:'Bro',was:'x'}},servers:[{address:'a',nickname:'S',title:'Night LAN'},{address:'b',nickname:'S'},{address:'c',nickname:'S'}]};
+      window.demoOn={a:[{name:'Zed',uid:'u9',channel:'Lobby'}],c:[]}""")
+    await g.add_init_script(path=str(R/'test/mock.js')); await g.goto(f'file://{R}/ui/index.html'); s = lambda i: g.inner_text(f'.srv small >> nth={i}')
+    await until(g, "()=>online.size===3"); assert '1 online: ' in await s(0) and 'Zed' in await s(0) and await s(1) == 'S' and await s(2) == 'Empty right now' and await g.get_attribute('.srv small >> nth=0', 'title') == 'Zed · Lobby'
+    # one more comes; a server that refused is left alone
+    n = "a=>calls.filter(c=>c[0]==='who_is_on'&&c[1].address===a).length"; await g.evaluate("()=>{demoOn.a.push({name:'Real',uid:'u1',channel:null});for(const o of online.values())if(o.list)o.again=0;return lookAround()}")
+    assert 'Bro' in (await s(0)).split(',')[0] and 'Real' not in await s(0) and 'Bro' in await g.inner_text('#toasts') and await g.evaluate(n, 'a') == 2 and await g.evaluate(n, 'b') == 1
+    await g.evaluate("()=>{prefs.look=false;for(const o of online.values())o.again=0;return lookAround()}"); assert await g.evaluate(n, 'a') == 2
+    # connected: nobody is asked; a contact on the server is told once, a stranger in another channel not
+    await g.evaluate("()=>{prefs.look=true}"); await join(g); await g.evaluate("()=>lookAround()"); assert await g.evaluate(n, 'a') == 2
+    await g.evaluate("()=>{$('#toasts').replaceChildren();prefs.people[peers.get(2).uid]={name:'Lil',was:'Arman_x'};const c=peers.get(2);for(const [id,uid] of [[2,c.uid],[99,'zz']])fire('people',{what:'joined',id,uid,name:'Arman_x',channel:c.channel})}")
+    await until(g, "()=>$('#toasts').textContent.includes('Lil is online')"); assert await g.evaluate("()=>$('#toasts').children.length") == 1; return g
+async def whisper(b):
+    g = await page(b); await join(g); row = '.who[data-id="2"]'; await g.evaluate("()=>{prefs.keys.whisper=null;fire('hotkey','whisper')}"); assert 'Nobody to whisper' in await g.inner_text('#toasts')
+    await ctx(g, row); await g.locator('#pop .row', has_text='Whisper').locator('input').click(); await until(g, "()=>last('whisper_to')?.ids.join()==='2'"); assert 'Pick its key' in await g.inner_text('#toasts'); await g.evaluate("()=>$('#pop').hidePopover()")
+    # they reconnect under another number; nobody is left when they are gone
+    await g.evaluate("()=>{const s=structuredClone(demoState);s.clients.find(c=>c.id===2).id=66;fire('state',s)}"); await until(g, "()=>last('whisper_to').ids.join()==='66'")
+    await g.evaluate("()=>{const s=structuredClone(demoState);s.clients=s.clients.filter(c=>c.id!==2);fire('state',s)}"); await until(g, "()=>last('whisper_to').ids.length===0"); await g.evaluate("()=>fire('state',demoState)"); await g.wait_for_timeout(400)
+    await g.evaluate("()=>{$('#toasts').replaceChildren();fire('whispers',[2])}"); assert 'is whispering' in await g.inner_text('#toasts') and 'Whispering to you' in await g.inner_html('.tile[data-id="2"]'); await g.evaluate("()=>{fire('whispers',[]);fire('whispers',[2]);fire('whispers',[])}")
+    assert await g.evaluate("()=>$('#toasts').children.length") == 1 and 'Whispering to you' not in await g.inner_html('.tile[data-id="2"]')
+    # the last words once more
+    await g.evaluate("()=>{$('#toasts').replaceChildren();fire('hotkey','again')}"); await until(g, "()=>calls.some(c=>c[0]==='again')"); assert await g.locator('.toast').count() == 0
+    await g.evaluate("()=>{demoAgain=false;fire('hotkey','again')}"); await until(g, "()=>$('#toasts').textContent.includes('Nobody has said')"); return g
+async def vote(b):
+    g = await page(b); await join(g); say = "([f,t])=>{const c=peers.get(f);fire('chat',{kind:'channel',from:f,uid:c.uid,name:c.name,text:t,mine:f===state.me})}"
+    await g.click('#more'); await g.locator('#pop .text', has_text='Vote').click(); await g.fill('#dlg input >> nth=0', 'What now?'); await g.fill('.votes input >> nth=0', 'CS'); await g.fill('.votes input >> nth=1', 'Dota'); await g.click('#dlg .text >> nth=0'); await g.fill('.votes input >> nth=2', 'Sleep'); await g.click('#dlg .go')
+    t = await g.evaluate("()=>net_().text"); assert t == '\U0001F4CA What now?\n1) CS\n2) Dota\n3) Sleep'
+    await g.evaluate(say, [await g.evaluate("()=>state.me"), t]); assert await g.locator('.vote button:not(.text)').count() == 3; n = await g.locator('#log .msg').count()
+    for f, x in ((2, '1'), (3, '۲'), (2, '3'), (3, '9')): await g.evaluate(say, [f, x])
+    # one vote each, the last one counts; a number that is no option is a message
+    assert await g.evaluate("()=>[...document.querySelectorAll('.vote em')].map(e=>e.textContent).join()") == '0,1,1' and await g.locator('#log .msg').count() == n + 1
+    await g.click('.vote button >> nth=1'); await until(g, "()=>net_().op==='say'&&net_().text==='2'"); await g.locator('.vote .text').click(); await until(g, "()=>net_().text.includes('CS: 0')"); end = await g.evaluate("()=>net_().text")
+    await g.evaluate(say, [3, end]); assert 'over' not in await g.inner_text('.vote'); await g.evaluate(say, [await g.evaluate("()=>state.me"), end]); assert 'over' in await g.inner_text('.vote') and await g.locator('.vote button').first.is_disabled()
+    m = await g.locator('#log .msg').count(); await g.evaluate(say, [2, '1']); assert await g.locator('#log .msg').count() == m + 1; return g
+async def teams(b):
+    g = await page(b); await join(g); here = await g.evaluate("()=>mine().channel"); await g.click('#more'); await g.locator('#pop .text', has_text='Teams').click()
+    n = await g.evaluate("()=>state.clients.filter(c=>c.channel===mine().channel&&!isBot(c)&&!c.bot).length"); sizes = "()=>[...document.querySelectorAll('.teams section')].map(s=>s.querySelectorAll('button').length)"; a = await g.evaluate(sizes); assert sum(a) == n and 0 <= a[0] - a[1] <= 1
+    await g.click('.teams section:nth-child(2) button >> nth=0'); z = await g.evaluate(sizes); assert z[1] == a[1] - 1 and z[2] == a[2] + 1; await g.click('.teams section:nth-child(3) button >> nth=0'); await g.click('#dlg .acts .text >> nth=0')
+    to = await g.input_value('.teams select >> nth=1'); assert to != here and await g.input_value('.teams select >> nth=0') == here; size = (await g.evaluate(sizes))[1]; await g.evaluate("()=>{calls.length=0}"); await g.click('#dlg .go')
+    await until(g, "n=>calls.filter(c=>c[0]==='net'&&['move','join'].includes(c[1].cmd.op)).length===n", size); assert await g.evaluate("to=>calls.filter(c=>c[1]?.cmd?.channel).every(c=>String(c[1].cmd.channel)===to)&&calls.some(c=>c[1]?.cmd?.text?.includes('Team 1'))", to)
+    await g.wait_for_timeout(400); await g.evaluate("to=>{const s=structuredClone(demoState);s.clients.find(c=>c.id===2).channel=to;fire('state',s);calls.length=0;teams()}", to); await g.locator('#dlg .text', has_text='Bring everybody back').click(); await until(g, "h=>{const n=net_();return n.op==='move'&&n.id===2&&String(n.channel)===h}", here); return g
 async def news(b):
     # the list of what is new: the same in the app and in CHANGELOG.md, offered once after an update and never on a new install
     g = await page(b); up = '#update'; assert await g.locator(up).is_hidden(); await g.evaluate("()=>{prefs.news='0.12.0';drawUpdate()}"); assert await g.inner_text(up) == 'New in 0.13.0'; await g.click(up)
@@ -364,5 +408,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, news, default) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, friends, whisper, vote, teams, news, default) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
 if __name__ == "__main__": asyncio.run(main())

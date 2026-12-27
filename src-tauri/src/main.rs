@@ -153,7 +153,16 @@ fn pick(app: tauri::AppHandle, window: Window) -> Vec<String> {
         .unwrap_or_default().into_iter().filter_map(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned()).collect()
 }
 #[tauri::command]
-fn set_keys(a: State<App>, keys: Vec<Key>) { *a.keys.lock().unwrap() = keys; a.eng.sh.ptt.store(false, Relaxed); }
+fn set_keys(a: State<App>, keys: Vec<Key>) { *a.keys.lock().unwrap() = keys; a.eng.sh.ptt.store(false, Relaxed); a.eng.sh.whisper.store(false, Relaxed); }
+/// What others said last, once more, for your ears only.
+#[tauri::command]
+fn again(a: State<App>) -> bool { a.eng.again() }
+/// Who hears what is said while the key for whispering is down.
+#[tauri::command]
+fn whisper_to(a: State<App>, ids: Vec<u16>) { a.eng.whisper_to(ids) }
+/// Who is on a server, without connecting to it.
+#[tauri::command(async)]
+fn who_is_on(address: String) -> Result<Vec<Value>, String> { voxio_core::query::who(&address) }
 /// The user's picture, seen by everybody on the server.
 #[tauri::command]
 fn set_face(a: State<App>, data: String, gone: Vec<String>) -> Result<String, String> { a.eng.set_face(&data, gone) }
@@ -289,6 +298,7 @@ fn watch(eng: Arc<Engine>, keys: Arc<Mutex<Vec<Key>>>, emit: Emit, dir: PathBuf)
                 if on { now.push(k.action.clone()); }
             }
             eng.sh.ptt.store(now.iter().any(|a| a == "ptt"), Relaxed);
+            eng.sh.whisper.store(now.iter().any(|a| a == "whisper"), Relaxed);
             // A key that was just picked in the settings is still down; that press was not meant for it.
             if ks != had { had = ks; held = now; continue; }
             for a in &now { if a != "ptt" && !held.contains(a) { emit("hotkey", json!(a)); } }
@@ -373,7 +383,7 @@ fn main() {
             if h.state::<App>().hide.load(Relaxed) && tray::there(h) { let _ = w.hide(); } else { leave(h); }
         })
         .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, set_audio, protect, connect, disconnect, net, mutes, monitor, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
-            bot_start, bot_stop, bot, pick, set_keys, open_link, win,
+            bot_start, bot_stop, bot, pick, set_keys, again, whisper_to, who_is_on, open_link, win,
             voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, support, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray])
         .run(tauri::generate_context!())
         .expect("could not start");

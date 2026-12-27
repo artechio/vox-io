@@ -137,6 +137,7 @@
   #pads{gap:8px;padding:2px 16px 16px}#kinds{padding:0 16px 12px}#kinds button{border-radius:99px;color:var(--faint)}#kinds button[aria-pressed=true]{color:#fff}.kinds button{border-radius:99px}.kinds button[aria-pressed=true]{background:#00c49a26;color:#6fe6cb}
   #now{border-radius:16px;background:var(--cell2)}#now b{font-size:20px}
   .ctl{align-items:center;justify-content:center;gap:8px}.ctl button{flex:none;width:46px;height:46px;border-radius:50%;background:none;color:var(--dim)}.ctl button:hover{background:var(--cell3);color:#fff}.ctl .main,.ctl .main:hover{flex:none;width:58px;height:58px;background:#fff;color:#000}.ctl button[aria-pressed=true]{color:var(--hi)}
+  .vote button:not(.text),.teams button{border-radius:12px}.vote button::before{background:var(--green)!important;opacity:.28!important}#more{border-radius:99px}
   .q{border-radius:10px}.q:hover{background:var(--cell2)}.q.cur{background:none;color:#fff;font-weight:500}
 
   /* Overlays */

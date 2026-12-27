@@ -25,6 +25,8 @@ use tsproto_packets::packets::{AudioData, CodecType, OutAudio, OutPacket};
 pub const FRAME: usize = 480;
 /// Kept from before the gate opened: 160 ms.
 const PRE: usize = 48 * 160;
+/// The last words of others, heard once more.
+pub const AGAIN: &str = "~g";
 /// Music under a voice: 11 dB less.
 const DUCK: f32 = 0.28;
 
@@ -60,12 +62,14 @@ pub struct AudioCfg {
     pub duck: bool,
     /// The own voice as from a studio.
     pub studio: bool,
+    /// Everybody from a direction of their own.
+    pub place: bool,
     /// One of `morph::KINDS`, or empty.
     pub morph: String,
 }
 impl Default for AudioCfg {
     fn default() -> Self {
-        Self { input: None, output: None, noise: "strong".into(), echo: true, agc: true, mode: "voice".into(), threshold: -48.0, mic_gain: 1.0, out_gain: 1.0, fx_local: 0.6, only_me: false, commands: false, clean_in: true, undo_in: true, hear_music: true, hear_fx: true, duck: true, studio: false, morph: String::new() }
+        Self { input: None, output: None, noise: "strong".into(), echo: true, agc: true, mode: "voice".into(), threshold: -48.0, mic_gain: 1.0, out_gain: 1.0, fx_local: 0.6, only_me: false, commands: false, clean_in: true, undo_in: true, hear_music: true, hear_fx: true, duck: true, studio: false, morph: String::new(), place: false }
     }
 }
 
@@ -79,6 +83,15 @@ pub struct Mix {
     pub fx: Vec<Fx>,
     pub monitor: VecDeque<f32>,
     pub clean: Clean,
+    pub seats: crate::seats::Seats,
+    pub past: crate::again::Past,
+    /// How far everybody is turned down while that is heard once more.
+    turn: f32,
+}
+
+impl Mix {
+    /// Everybody may come back under another number.
+    pub fn leave(&mut self) { self.handler.reset(); self.volumes.clear(); self.levels.clear(); self.clean.clear(); self.seats.clear(); }
 }
 
 /// Noise removal for what others send. Music would be destroyed by it, and Vox I/O has cleaned its own voice already.
@@ -164,6 +177,8 @@ pub struct Shared {
     pub ptt: AtomicBool,
     /// Talk key held by voice instead of by hand.
     pub latch: AtomicBool,
+    /// The key for whispering is down, and who hears it.
+    pub whisper: AtomicBool, pub to: Mutex<Vec<u16>>,
     pub voice: Mutex<Voice>,
     pub voice_ver: AtomicU32,
     pub job: Mutex<Job>,
@@ -206,7 +221,7 @@ impl Shared {
     fn tell(&self, n: &str, v: serde_json::Value) { if let Some(e) = self.emit.get() { e(n, v) } }
     pub fn new(cfg: AudioCfg) -> Arc<Self> {
         Arc::new(Self {
-            cfg: Mutex::new(cfg), cfg_ver: AtomicU32::new(1), gen: AtomicU32::new(0), muted: false.into(), deaf: false.into(), ptt: false.into(), latch: false.into(), voice: Default::default(), voice_ver: AtomicU32::new(1), job: Default::default(), replay: AtomicU32::new(0), who: AtomicU32::new(3), emit: Default::default(),
+            cfg: Mutex::new(cfg), cfg_ver: AtomicU32::new(1), gen: AtomicU32::new(0), muted: false.into(), deaf: false.into(), ptt: false.into(), latch: false.into(), whisper: false.into(), to: Default::default(), voice: Default::default(), voice_ver: AtomicU32::new(1), job: Default::default(), replay: AtomicU32::new(0), who: AtomicU32::new(3), emit: Default::default(),
             monitor: false.into(), tx: false.into(), out_ok: false.into(), in_ok: false.into(), mic_db: AtomicU32::new((-100f32).to_bits()), raw_peak: AtomicU32::new(0), top: AtomicU32::new(0), talk: AtomicU32::new(0), take: Default::default(), taking: false.into(), clip: AtomicU32::new(0), lost: AtomicU32::new(0), route: AtomicU32::new(0), echo_db: AtomicU32::new(0), echo_on: false.into(), echo_told: false.into(), full: AtomicU32::new(0),
             mix: Default::default(), far: Default::default(), game: Default::default(), face: Default::default(), sink: Mutex::new(None),
         })
@@ -317,6 +332,8 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
     let mut job = Job::None;
     let mut takes = Takes::default();
     let mut change = Morph::default();
+    // Who hears it when it is whispered, and how long the channel hears nothing afterwards: the end of the last word is not for it.
+    let (mut secret, mut calm): (Option<Vec<u16>>, u32) = (None, 0);
     loop {
         match rx.recv_timeout(Duration::from_millis(10)) {
             Ok(v) => { fifo.extend(v); clock = Instant::now(); }
@@ -383,13 +400,23 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
                     }
                 },
             }
+            let whisper = sh.whisper.load(Relaxed);
+            if whisper != secret.is_some() {
+                // Nothing of the one may end up in the other: what is still waiting goes.
+                if sending { send(&sh, &[], CodecType::OpusVoice, &secret); sending = false; }
+                pcm.clear(); board = false; held.clear(); pre.clear(); pre_lv.clear(); change.hush(); (hold, flow, was, passing) = (0, false, false, false);
+                secret = whisper.then(|| sh.to.lock().unwrap().clone()); calm = if whisper { 0 } else { 30 };
+            }
+            if calm > 0 { calm = if sh.ptt.load(Relaxed) { 0 } else { calm - 1 }; }
             let mut open = job == Job::None && !muted && match cfg.mode.as_str() {
+                _ if whisper => true,
+                _ if calm > 0 => false,
                 "ptt" => sh.ptt.load(Relaxed) || sh.latch.load(Relaxed),
                 "open" => true,
                 _ => heard(&mut hold, cfg.threshold, db, vad),
             };
-            let auto = !matches!(cfg.mode.as_str(), "ptt" | "open");
-            if muted || job != Job::None { pre.clear(); pre_lv.clear(); }
+            let auto = !whisper && !matches!(cfg.mode.as_str(), "ptt" | "open");
+            if muted || calm > 0 || job != Job::None { pre.clear(); pre_lv.clear(); }
             // Never with a key: nothing said before the press may go out.
             if open && !flow && auto {
                 // From where it stopped being silent, so the voice stays no later than it has to.
@@ -398,7 +425,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
                 let (a, b) = pre.as_slices(); held.push(a); held.push(b); }
             if open { pre.clear(); pre_lv.clear(); } else if auto && !muted && job == Job::None { pre.extend(&f); pre_lv.push_back((db, vad)); while pre.len() > PRE { pre.pop_front(); } while pre_lv.len() > PRE / FRAME { pre_lv.pop_front(); } }
             flow = open;
-            match voice.me.as_ref().filter(|_| cfg.only_me) {
+            match voice.me.as_ref().filter(|_| cfg.only_me && !whisper) {
                 Some(me) => {
                     let who = gate.push(me, &cl.clean, db, vad);
                     sh.who.store(match who { Who::Unsure => 0, Who::Mine => 1, Who::Other => 2 }, Relaxed);
@@ -440,7 +467,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
                         s.mic += 2;
                     }
                 }
-                if m.clean.listens() { if open || (any && !muted) { m.clean.own.say(&f); } else { m.clean.own.say(&[0.0; FRAME]); } }
+                if m.clean.listens() { if !whisper && (open || (any && !muted)) { m.clean.own.say(&f); } else { m.clean.own.say(&[0.0; FRAME]); } }
                 let out_ok = sh.out_ok.load(Relaxed);
                 m.fx.retain(|s| s.mic < s.data.len() || (out_ok && s.local < s.data.len()));
                 any
@@ -452,11 +479,11 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
             if sending {
                 pcm.extend(f.iter().map(|v| soft_clip(*v)));
                 if pcm.len() >= 960 {
-                    if let Ok(len) = enc.encode_float(&pcm[..960], &mut buf[..]) { send(&sh, &buf[..len], if board { CodecType::OpusMusic } else { CodecType::OpusVoice }); }
+                    if let Ok(len) = enc.encode_float(&pcm[..960], &mut buf[..]) { send(&sh, &buf[..len], if board { CodecType::OpusMusic } else { CodecType::OpusVoice }, &secret); }
                     pcm.clear();
                     board = false;
                     // An empty packet tells the server and everyone listening that we stopped.
-                    if !want { sending = false; send(&sh, &[], CodecType::OpusVoice); }
+                    if !want { sending = false; send(&sh, &[], CodecType::OpusVoice, &secret); }
                 }
             }
         }
@@ -464,8 +491,13 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
     }
 }
 
-fn send(sh: &Shared, data: &[u8], codec: CodecType) {
-    if let Some(s) = &*sh.sink.lock().unwrap() { if s.try_send(OutAudio::new(&AudioData::C2S { id: 0, codec, data })).is_err() { sh.full.fetch_add(1, Relaxed); } }
+/// `to`: only for these people, wherever they are. Nobody chosen means that nobody hears it, not everybody.
+fn packet(data: &[u8], codec: CodecType, to: &Option<Vec<u16>>) -> Option<OutPacket> {
+    Some(OutAudio::new(&match to { None => AudioData::C2S { id: 0, codec, data }, Some(v) if v.is_empty() => return None, Some(v) => AudioData::C2SWhisper { id: 0, codec, channels: vec![], clients: v.clone(), data } }))
+}
+fn send(sh: &Shared, data: &[u8], codec: CodecType, to: &Option<Vec<u16>>) {
+    let Some(p) = packet(data, codec, to) else { return };
+    if let Some(s) = &*sh.sink.lock().unwrap() { if s.try_send(p).is_err() { sh.full.fetch_add(1, Relaxed); } }
 }
 
 /// Fill 10 ms of 48 kHz stereo and hand the mono sum to the echo canceller.
@@ -480,6 +512,7 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
         for l in levels.values_mut() { *l *= 0.9; }
         let undo = clean.listens(); if !undo { clean.back.clear(); } let mut all = [0f32; FRAME];
         if undo { clean.own.tick(); }
+        let (seats, mut said, mut spoke) = (&mut m.seats, [0f32; FRAME], false);
         let mut talk = false; let bots = (1.0 - (1.0 - DUCK) * clean.low.0, 1.0 - (1.0 - DUCK) * clean.low.1);
         let gone = m.handler.fill_buffer_with_proc(out, |id, x| {
             if undo && x.len() == FRAME * 2 {
@@ -493,12 +526,19 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
             *e = e.max(l);
             if clean.is_bot(id) { let n = x.len().max(1) as f32; for (i, v) in x.iter_mut().enumerate() { *v *= bots.0 + (bots.1 - bots.0) * i as f32 / n; } }
             else if l * vols.get(id).copied().unwrap_or(1.0) > 0.012 && !clean.music.contains(id) { talk = true; }
+            if x.len() == FRAME * 2 && !clean.is_bot(id) {
+                let v = if clean.hushed(id) { 0.0 } else { vols.get(id).copied().unwrap_or(1.0) }; spoke |= l * v > 0.004;
+                for (a, c) in said.iter_mut().zip(x.chunks_exact(2)) { *a += (c[0] + c[1]) * 0.5 * v; }
+                seats.place(id, x);
+            }
         });
         clean.ducks(talk);
         // Whoever has been silent for a minute is forgotten, unless what was learned is needed again.
         if undo { let (own, pick) = (&clean.own, &clean.undo_pick); clean.back.retain(|id, b| { b.0.rest(own, &all); b.1 = b.1.saturating_add(1); b.1 < 6000 || b.0.found() || pick.get(id) == Some(&true) }); }
         for id in gone { levels.remove(&id); clean.den.remove(&id); clean.music.remove(&id); clean.heard.remove(&id); }
-        if deaf { out.fill(0.0); }
+        if deaf { out.fill(0.0); } else { m.past.push(&said, spoke); }
+        let (was, down) = (m.turn, m.fx.iter().any(|f| f.id == AGAIN)); m.turn = if down { (was + 0.1).min(1.0) } else { (was - 0.03).max(0.0) };
+        if was > 0.0 || m.turn > 0.0 { let n = out.len() as f32; for (i, v) in out.iter_mut().enumerate() { *v *= 1.0 - 0.7 * (was + (m.turn - was) * i as f32 / n); } }
         for v in out.iter_mut() { *v *= gain; }
         for s in m.fx.iter_mut() {
             let n = (s.data.len() - s.local).min(out.len());
@@ -915,5 +955,26 @@ mod tests {
         let mut n = 0; while orx.try_recv().is_ok() { n += 1; }
         assert!((22..=26).contains(&n), "{n}");
         assert!(sh.mix.lock().unwrap().fx.is_empty());
+    }
+    #[test]
+    fn a_whisper_stays_one() {
+        use tsproto_packets::packets::PacketType;
+        // What leaves the worker: whispered or not, to whom, and when, while the key goes down and up again.
+        let run = |to: Vec<u16>| {
+            let sh = Shared::new(AudioCfg { mode: "open".into(), noise: "off".into(), echo: false, agc: false, ..Default::default() }); *sh.to.lock().unwrap() = to;
+            let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(64); let (otx, mut orx) = mpsc::channel(4096); *sh.sink.lock().unwrap() = Some(otx);
+            { let s = sh.clone(); std::thread::spawn(move || mic_worker(s, rx)); }
+            let mut out = vec![];
+            for n in 0..150 { if n == 50 || n == 100 { std::thread::sleep(Duration::from_millis(60)); sh.whisper.store(n == 50, Relaxed); } let _ = tx.send((0..FRAME).map(|i| ((n * FRAME + i) as f32 * 0.03).sin() * 0.3).collect()); std::thread::sleep(Duration::from_millis(3)); while let Ok(p) = orx.try_recv() { out.push((n, p)); } }
+            std::thread::sleep(Duration::from_millis(100)); while let Ok(p) = orx.try_recv() { out.push((150, p)); }
+            out.into_iter().map(|(n, p)| (n, p.header().packet_type() == PacketType::VoiceWhisper, p.content().to_vec())).collect::<Vec<_>>()
+        };
+        let o = run(vec![5, 300]); let kinds: Vec<bool> = o.iter().map(|p| p.1).collect(); let a = kinds.iter().position(|k| *k).unwrap(); let b = kinds.iter().rposition(|k| *k).unwrap();
+        assert!(kinds[a..=b].iter().all(|k| *k) && (23..=26).contains(&(b - a)), "{kinds:?}");
+        assert!(o[a..=b].iter().all(|p| p.2[3..9] == [0, 2, 0, 5, 1, 44])); // no channel, two people
+        // Both ends are said, and the channel hears nothing right after it.
+        assert_eq!((o[a - 1].2.len(), o[b].2.len()), (3, 9)); assert!(o.len() - b - 1 >= 7 && o.len() - b - 1 <= 16, "{}", o.len() - b - 1);
+        // Nobody chosen: nobody hears it.
+        let o = run(vec![]); assert!(o.iter().all(|p| !p.1) && o.len() < 48, "{}", o.len());
     }
 }

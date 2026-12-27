@@ -68,6 +68,7 @@ pub fn note(name: &str) -> Option<Vec<f32>> {
         "on" => &[(523.3, 0.0), (659.3, 0.09), (784.0, 0.18)],
         "off" => &[(784.0, 0.0), (587.3, 0.11), (392.0, 0.22)],
         "join" => &[(587.3, 0.0), (880.0, 0.08)],
+        "friend" => &[(659.3, 0.0), (880.0, 0.08), (1318.5, 0.16)],
         "leave" => &[(880.0, 0.0), (587.3, 0.08)],
         "pm" => &[(1046.5, 0.0), (1318.5, 0.07)],
         "chat" => &[(987.8, 0.0)],
@@ -88,7 +89,7 @@ pub fn note(name: &str) -> Option<Vec<f32>> {
 mod tests {
     #[test]
     fn notes_are_short_and_clean() {
-        for n in ["on", "off", "join", "leave", "pm", "chat", "poke", "mute", "unmute"] {
+        for n in ["on", "off", "join", "friend", "leave", "pm", "chat", "poke", "mute", "unmute"] {
             let x = super::note(n).unwrap();
             assert!(x.len() < 48000 * 2 && x.iter().all(|v| v.abs() < 0.9) && x.iter().any(|v| v.abs() > 0.2) && x.last().unwrap().abs() < 0.01, "{n}");
         }

@@ -3,7 +3,7 @@
 
 /* ---------- notifications ---------- */
 /** id, name, whether it is important enough to be heard with the sound of others off. */
-const NOTES = [['on', 'وصل شدن'], ['off', 'قطع شدن', 1], ['join', 'کسی اومد توی کانالت'], ['leave', 'کسی از کانالت رفت'], ['pm', 'پیام خصوصی', 1], ['poke', 'سیخونک', 1], ['chat', 'پیام کانال'], ['mute', 'باز و بسته شدن میکروفون']];
+const NOTES = [['on', 'وصل شدن'], ['off', 'قطع شدن', 1], ['join', 'کسی اومد توی کانالت'], ['friend', 'مخاطبت آنلاین شد'], ['leave', 'کسی از کانالت رفت'], ['pm', 'پیام خصوصی', 1], ['poke', 'سیخونک', 1], ['chat', 'پیام کانال'], ['mute', 'باز و بسته شدن میکروفون']];
 const winNote = (title, text, chat) => call('toast', { title: title.replace(/[\u2066-\u2069]/g, ''), text, chat: chat == null ? null : { k: chat, uid: peers.get(chat)?.uid, at: current?.address } });
 function voices() { const all = window.speechSynthesis?.getVoices() || [], own = all.filter(v => v.lang.toLowerCase().startsWith(lang)); return own.length ? own : all.filter(v => v.lang.startsWith('en')); }
 function ring(id, text, body = '', chat = null) {
@@ -163,10 +163,10 @@ async function openSettings() {
   const test = btn(tr('صدای خودم رو بشنوم'), () => { testing = !testing; call('monitor', { on: testing }); test.textContent = testing ? tr('بسه') : tr('صدای خودم رو بشنوم'); });
   const TABS = {
     sound: ['صدا و میکروفون', () => [[checkGroup(() => { const y = page.scrollTop; show(cfgTab); page.scrollTop = y; }, () => { testing = false; test.textContent = tr('صدای خودم رو بشنوم'); }), group(tr('میکروفون'), el('canvas', { id: 'gwave', ariaHidden: 'true' }), field(tr('دستگاه'), list('input', dev.input)), field(tr('بلندی'), gain('mic_gain', 2)), el('.f', {}, el('span', {}, tr('کی باز بشه')), modeSeg()), gateRow(), el('div', {}, test))],
-      [group(tr('خروجی صدا'), field(tr('دستگاه'), list('output', dev.output)), field(tr('بلندی بقیه'), gain('out_gain', 2, drawVol)), field(tr('حذف نویز بقیه'), sw('clean_in')), field(tr('حذف اکوی بقیه'), sw('undo_in')), field(tr('موزیک بات‌ها'), sw('hear_music')), field(tr('ساندبورد بقیه'), sw('hear_fx')), field(tr('موزیک موقع حرف کم شه'), sw('duck'))),
+      [group(tr('خروجی صدا'), field(tr('دستگاه'), list('output', dev.output)), field(tr('بلندی بقیه'), gain('out_gain', 2, drawVol)), field(tr('حذف نویز بقیه'), sw('clean_in')), field(tr('حذف اکوی بقیه'), sw('undo_in')), field(tr('موزیک بات‌ها'), sw('hear_music')), field(tr('ساندبورد بقیه'), sw('hear_fx')), field(tr('موزیک موقع حرف کم شه'), sw('duck')), field(tr('هرکی از یه طرف'), sw('place')), el('p.hint', {}, tr('هر نفر رو یه کم چپ یا راست می‌شنوی. با هدفون معلومه.'))),
         group(tr('تمیز کردن صدا'), el('.f', {}, el('span', {}, tr('حذف نویز')), seg(a.noise, [['off', tr('خاموش')], ['normal', tr('معمولی')], ['strong', tr('قوی')]], v => setAudio({ noise: v }))), field(tr('حذف اکو'), sw('echo')), field(tr('یکسان کردن بلندی'), sw('agc')), field(tr('صدای استودیویی'), sw('studio')), el('p.hint', {}, tr('صدات رو شفاف و یکدست می‌کنه. با «صدای خودم رو بشنوم» امتحانش کن.')))]]],
     voice: ['صدای من', () => [[cmdGroup(vs, sw)], [morphGroup(test), enterGroup(), voiceGroup(vs, sw)]]],
-    notify: ['اعلان‌ها', () => [[noteList()], [noteMode(), group(tr('اعلان ویندوز'), field(tr('نشون بده'), own(prefs.notify, 'win')), el('p.hint', {}, tr('وقتی توی یه برنامه‌ی دیگه‌ای، گوشه‌ی صفحه میاد. متن پیام هم توشه.')), el('div', {}, btn(tr('امتحانش کن'), () => winNote('Vox I/O', tr('اعلان‌ها این شکلی میان.'), null))))]]],
+    notify: ['اعلان‌ها', () => [[noteList()], [noteMode(), lookGroup(own), group(tr('اعلان ویندوز'), field(tr('نشون بده'), own(prefs.notify, 'win')), el('p.hint', {}, tr('وقتی توی یه برنامه‌ی دیگه‌ای، گوشه‌ی صفحه میاد. متن پیام هم توشه.')), el('div', {}, btn(tr('امتحانش کن'), () => winNote('Vox I/O', tr('اعلان‌ها این شکلی میان.'), null))))]]],
     look: ['ظاهر و زبان', () => [[themeGroup()], [group(tr('زبان'), seg(lang, [['en', 'English'], ['fa', 'فارسی']], v => { setLang(v); again(); })), group(tr('جای سرورها'), seg(prefs.rail, [['left', tr('چپ')], ['right', tr('راست')]], v => { prefs.rail = root.dataset.rail = v; save(); drawTiles(false); })), shutGroup()]]],
     safe: ['هویت و امنیت', () => [[faceGroup(btn), identityGroup(btn)], [secretGroup(own, btn)]]],
     over: ['روی بازی', () => overTab(own)],

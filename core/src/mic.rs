@@ -63,7 +63,7 @@ fn wanted(state: &str, peak: f32, w: &Look) -> (Vec<f32>, f32) {
 /// Listens to the room, before the user talks.
 pub fn quiet(sh: &Shared, secs: u64) {
     // Nothing of our own may come out of the loudspeakers meanwhile.
-    { let mut m = sh.mix.lock().unwrap(); m.fx.retain(|f| f.id != "~v"); m.monitor.clear(); } sh.monitor.store(false, Relaxed);
+    { let mut m = sh.mix.lock().unwrap(); m.fx.retain(|f| f.id != "~v" && f.id != crate::audio::AGAIN); m.monitor.clear(); } sh.monitor.store(false, Relaxed);
     let no = { let mut t = sh.take.lock().unwrap(); let no = t.no.wrapping_add(1); *t = crate::tune::Take { no, max: (secs as usize + 1) * 48000, ..Default::default() }; no }; sh.taking.store(true, Relaxed);
     std::thread::sleep(std::time::Duration::from_secs(secs)); let mut t = sh.take.lock().unwrap(); if t.no == no { t.from = t.x.len(); }
 }

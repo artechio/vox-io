@@ -1,5 +1,13 @@
 # What is new
 
+## 0.18.0
+- Friends online, on the start page too
+- “What did they say?”: the last ten seconds once more
+- Whisper to one or two people
+- Votes in the chat
+- Random teams
+- Voices from different sides
+
 ## 0.17.0
 - One click sets up your sound
 - Server icon, fresh with every visit
