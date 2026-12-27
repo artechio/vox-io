@@ -1,5 +1,14 @@
 # What is new
 
+## 0.19.0
+- Whose fault a broken voice is: theirs, yours or the server’s
+- Pictures in the channel chat, with Ctrl+V
+- Music commands in the chat, like !play and !skip
+- Stats: who you were with and what you played
+- Channels, bans, complaints and keys for admins
+- Asking for permission to talk
+- The whisper key, right beside its switch
+
 ## 0.18.1
 - Tidier settings in a small window
 

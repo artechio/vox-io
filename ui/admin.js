@@ -1,0 +1,85 @@
+'use strict';
+/* What an admin does with rooms and the server (`core/src/desk.rs`). Everything is shown to everybody; the server refuses what is not allowed. */
+let deskNo = 0; const asked2 = new Map();
+/** One question to the server. Resolves to { data }, or to null after telling the user why not. */
+function desk(ask) { const no = ++deskNo; return new Promise(r => { asked2.set(no, { r, t: setTimeout(() => onAdmin({ no, code: 'late' }), 15000) }); net({ op: 'admin', no, ask }); }); }
+function onAdmin({ no, ok, code, data }) { const w = asked2.get(no); if (!w) return; asked2.delete(no); clearTimeout(w.t); if (!ok) toast(code === 'late' ? tr('سرور جواب نداد') : code === 'lost' ? tr('اتصال قطع شد') : errText({ code })); w.r(ok ? { data } : null); }
+/** Asks in the button itself, so no window has to close for it. */
+const sure = (t, f) => { let T; const b = el('button.text.del', { type: 'button', onclick: () => { if (!T) { b.textContent = tr('مطمئنی؟'); T = setTimeout(() => { T = 0; b.textContent = t; }, 4000); } else { clearTimeout(T); T = 0; b.textContent = t; f(b); } } }, t); return b; };
+const roomTitle = c => spacer(c.name)?.[2].trim() || c.name, inside = (c, top) => { for (let n = 0; c && n < 99; n++) { if (c.id === top) return true; c = state.channels.find(x => x.id === c.parent); } return false; };
+
+/* ---------- rooms ---------- */
+function roomMenu(c, e) {
+  e.preventDefault(); e.stopPropagation(); const p = $('#pop'), b = (t, f, k = '') => el('button.text' + k, { onclick: () => { p.hidePopover(); f(); } }, t), here = mine()?.channel, all = state.clients.filter(x => x.channel === c?.id && x.id !== state.me);
+  const at = e.clientX || e.clientY ? { getBoundingClientRect: () => ({ right: e.clientX + 130, top: e.clientY - 28 }) } : e.currentTarget;
+  p.replaceChildren(...(c ? [el('h2', { dir: 'auto' }, roomTitle(c)), c.topic && el('p', { dir: 'auto' }, c.topic), c.id !== here && b(tr('برو تو'), () => enter(c)), b(tr('توضیح کانال'), () => aboutRoom(c)), all.length && c.id !== here && b(tr('همه بیان پیش من'), async () => { const l = all.map(x => [x.id, here]), pass = await passes(l); if (pass) moveAll(l, pass); }),
+    b(tr('ویرایش کانال'), () => roomForm(c)), b(tr('کانال تازه، زیر همین'), () => roomForm(null, { parent: c.id, after: '0' })), b(tr('کانال تازه، بعد از این'), () => roomForm(null, { parent: c.parent ?? '0', after: c.id })), b(tr('حذف کانال'), () => dropRoom(c), '.del')]
+    : [b(tr('کانال تازه'), () => roomForm(null, { parent: '0', after: state.channels.filter(x => (x.parent ?? '0') === '0').at(-1)?.id || '0' })), b(tr('مدیریت سرور'), manage)]).filter(Boolean));
+  place(p, at);
+}
+async function dropRoom(c) {
+  const n = state.clients.filter(x => inside(state.channels.find(r => r.id === x.channel), c.id)).length, sub = state.channels.some(x => x.parent === c.id);
+  if (await ask(tr('کانال «{0}» پاک شه؟', roomTitle(c)), { confirm: true, ok: tr('پاک کن'), hint: [sub && tr('کانال‌های زیرش هم پاک می‌شن.'), n && tr('{0} نفر توشن و می‌رن کانال پیش‌فرض.', fa(n))].filter(Boolean).join(' ') }) && await desk({ do: 'drop', channel: Number(c.id) })) toast(tr('پاک شد'));
+}
+async function aboutRoom(c) {
+  const r = await desk({ do: 'about', channel: Number(c.id) }); if (!r || !state) return; const d = $('#dlg');
+  d.classList.add('own'); d.replaceChildren(el('h2', { dir: 'auto' }, roomTitle(c)), el('p.read2', { dir: 'auto', tabIndex: 0 }, r.data ? rich(r.data) : tr('این کانال توضیحی نداره.')), el('.acts', {}, el('button.go', { type: 'button', onclick: () => d.close() }, tr('بستن')), el('button.text', { type: 'button', onclick: () => { d.onclose = () => { d.classList.remove('own'); roomForm(c, null, r.data); }; d.close(); } }, tr('ویرایش'))));
+  d.onclose = () => d.classList.remove('own'); d.showModal();
+}
+const pickOf = (l, v, p = {}) => el('select', p, l.map(([k, t]) => el('option', { value: k, selected: k === v }, t)));
+/** A room of its own or a change of one. Only what was changed is sent, since every single thing may be forbidden. */
+async function roomForm(c, at, text) {
+  if (c && text == null) { const r = await desk({ do: 'about', channel: Number(c.id) }); if (!state) return; text = r ? r.data : null; }
+  const d = $('#dlg'), fl = (t, i) => el('label.fl', {}, t, i), num = (v, min, max, ph = '') => el('input', { type: 'number', value: v, min, max, placeholder: ph, dir: 'ltr' });
+  const name = el('input', { value: c?.name || '', required: true, maxLength: 40, dir: 'auto' }), topic = el('input', { value: c?.topic || '', dir: 'auto', maxLength: 250 }), about = el('textarea', { rows: 3, dir: 'auto', value: text || '', disabled: c && text == null });
+  const pass = el('input', { type: 'password', placeholder: c?.locked ? tr('همون قبلی') : tr('بدون رمز'), autocomplete: 'new-password' }), open = el('input.sw', { type: 'checkbox', onchange: e => { pass.disabled = e.target.checked; } });
+  const kind = pickOf([['temp', tr('تا وقتی کسی توشه')], ['semi', tr('تا خاموش شدن سرور')], ['perm', tr('همیشه')]], c?.kind || 'temp'), max = num(c && c.max >= 0 ? c.max : '', 0, 9999, tr('بی‌نهایت')), power = num(c?.talkPower ?? 0, 0, 99999);
+  const music = pickOf([['no', tr('حرف زدن')], ['yes', tr('موزیک')]], c?.music ? 'yes' : 'no'), q0 = c?.quality ?? 10, qOut = el('output', {}, fa(q0)), quality = el('input', { type: 'range', min: 0, max: 10, value: q0, oninput: () => { qOut.textContent = fa(quality.value); } }), first = el('input.sw', { type: 'checkbox', checked: !!c?.first, disabled: !!c?.first });
+  const were = { parent: at?.parent ?? c?.parent ?? '0', after: at?.after ?? c?.order ?? '0' }, parent = pickOf([['0', tr('هیچ‌کدوم')], ...state.channels.filter(x => !(c && inside(x, c.id))).map(x => [x.id, '\u2003'.repeat(x.depth) + roomTitle(x)])], were.parent, { onchange: () => sib('0') }), after = el('select');
+  const sib = v => { after.replaceChildren(...pickOf([['0', tr('اول از همه')], ...state.channels.filter(x => (x.parent ?? '0') === parent.value && x.id !== c?.id).map(x => [x.id, tr('بعد از {0}', roomTitle(x))])], v).children); after.value = v; }; sib(were.after);
+  const go = el('button.go', {}, c ? tr('ذخیره') : tr('بسازش')), was = [max.value, power.value, quality.value];
+  const send = async e => {
+    e.preventDefault(); const f = {}, put = (k, v, old) => { if (v !== old) f[k] = v; }; put('name', name.value.trim(), c?.name); put('topic', topic.value.trim(), c?.topic || ''); if (!about.disabled) put('text', about.value, text || '');
+    if (open.checked) f.password = ''; else if (pass.value) f.password = pass.value; put('kind', kind.value, c?.kind); if (max.value !== was[0]) f.max = max.value === '' ? -1 : +max.value; if (c && power.value !== was[1]) f.power = +power.value || 0;
+    if (music.value !== (c?.music ? 'yes' : 'no')) f.music = music.value === 'yes'; if (quality.value !== was[2]) f.quality = +quality.value; if (c && first.checked && !c.first) f.first = true;
+    go.disabled = true; let ok = true;
+    if (!c) ok = await desk({ do: 'make', parent: Number(parent.value), after: Number(after.value), form: f });
+    else { if (Object.keys(f).length) ok = await desk({ do: 'edit', channel: Number(c.id), form: f }); if (ok && (parent.value !== were.parent || after.value !== were.after)) ok = await desk({ do: 'place', channel: Number(c.id), parent: Number(parent.value), after: Number(after.value) }); }
+    go.disabled = false; if (!ok) return; if (c && 'password' in f) { roomPass.set(c.id, f.password); if (current?.rooms) delete current.rooms[c.id]; } if (form.isConnected) d.close(); toast(c ? tr('ذخیره شد') : tr('کانال ساخته شد'));
+  };
+  const form = el('form.wideform', { onsubmit: send }, el('h2', { dir: 'auto' }, c ? tr('ویرایش {0}', roomTitle(c)) : tr('کانال تازه')), el('.body2', {}, fl(tr('اسم'), name), fl(tr('موضوع'), topic), fl(tr('توضیح'), about), fl(tr('رمز'), pass), c?.locked ? el('label.row', {}, tr('رمزش رو بردار'), open) : '', fl(tr('بمونه'), kind),
+    el('details', {}, el('summary', {}, tr('بیشتر')), el('.two', {}, fl(tr('زیرِ'), parent), fl(tr('جاش'), after), fl(tr('ظرفیت'), max), c ? fl(tr('قدرت لازم برای حرف زدن'), power) : '', fl(tr('صدا برای'), music), el('label.fl', {}, el('.row', {}, tr('کیفیت صدا'), qOut), quality)), c ? el('label.row', {}, tr('هرکی وصل می‌شه بیاد اینجا'), first) : '')), el('.acts', {}, go, el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال'))));
+  d.classList.add('own'); d.replaceChildren(form); d.onclose = () => d.classList.remove('own'); d.showModal(); name.focus();
+}
+
+/* ---------- the server ---------- */
+let deskTab = 'server';
+const when = t => new Date(t * 1000).toLocaleDateString(lang === 'fa' ? 'fa-IR' : 'en', { year: 'numeric', month: 'short', day: 'numeric' });
+function manage() {
+  const d = $('#dlg'), box = el('.desk', { tabIndex: 0 }); let turn = 0;
+  const row = (t, lines, ...acts) => el('.idn', {}, el('div', {}, el('b', { dir: 'auto' }, t), ...lines.filter(Boolean).map(l => el('small', { dir: 'auto' }, l))), el('.acts', {}, ...acts)), drop = (t, ask) => sure(t, async b => { b.disabled = true; if (await desk(ask)) show(); else b.disabled = false; }), fl = (t, i) => el('label.fl', {}, t, i);
+  const TABS2 = {
+    server: ['سرور', { do: 'server' }, s => {
+      const name = el('input', { value: s.name, dir: 'auto', required: true }), hello = el('textarea', { rows: 3, dir: 'auto', value: s.welcome }), slots = el('input', { type: 'number', min: 1, max: 1024, value: s.slots, dir: 'ltr' }), pass = el('input', { type: 'password', placeholder: s.locked ? tr('همون قبلی') : tr('بدون رمز'), autocomplete: 'new-password' }), open = el('input.sw', { type: 'checkbox', onchange: () => { pass.disabled = open.checked; } });
+      return [el('form', { onsubmit: async e => { e.preventDefault(); const f = { do: 'serverSet' }; if (name.value.trim() !== s.name) f.name = name.value.trim(); if (hello.value !== s.welcome) f.welcome = hello.value; if (+slots.value !== s.slots) f.slots = +slots.value; if (open.checked) f.password = ''; else if (pass.value) f.password = pass.value; if (Object.keys(f).length > 1 && await desk(f)) { toast(tr('ذخیره شد')); show(); } } },
+        fl(tr('اسم سرور'), name), fl(tr('پیام خوش‌آمد'), hello), fl(tr('چند نفر جا داشته باشه'), slots), fl(tr('رمز سرور'), pass), s.locked ? el('label.row', {}, tr('رمزش رو بردار'), open) : '', el('.acts', {}, el('button.go', {}, tr('ذخیره')))), el('p.hint.after', {}, [s.version && tr('نسخه‌ی {0}', iso(s.version)), s.os, s.up != null && tr('{0} روشنه', span(s.up))].filter(Boolean).join(' · '))]; }],
+    bans: ['بن‌ها', { do: 'bans' }, l => {
+      const who = el('input', { required: true, dir: 'auto', placeholder: tr('شناسه، IP یا اسم') }), text = el('input', { dir: 'auto', placeholder: tr('دلیل، اگه خواستی') }), time = pickOf(BANS.map(([t, s]) => [String(s), tr(t)]), '86400');
+      const add = el('form.line', { onsubmit: async e => { e.preventDefault(); const v = who.value.trim(), k = /^[A-Za-z0-9+/]{27}=$/.test(v) ? 'uid' : /^(\d{1,3}(\.\d{1,3}){3}|[\da-f]*:[\da-f:.]+)$/i.test(v) ? 'ip' : 'name'; if (v && await desk({ do: 'ban', [k]: v, secs: +time.value, text: text.value.trim() })) show(); } }, who, text, time, el('button.key', {}, tr('بنش کن')));
+      return [add, ...l.reverse().map(b => { const left = b.secs ? b.at + b.secs - Date.now() / 1000 : 0; return row(nameFor(b.uid, b.last || b.name || b.ip.replace(/\\/g, '') || b.uid), [[b.ip && 'IP: ' + b.ip.replace(/\\/g, ''), b.name && tr('اسم: {0}', b.name), b.uid].filter(Boolean).join(' · '), b.text, [when(b.at), b.by && tr('کار {0}', iso(b.by)), b.secs ? tr('{0} مونده', span(Math.max(0, left))) : tr('برای همیشه')].filter(Boolean).join(' · ')], drop(tr('بن رو بردار'), { do: 'unban', id: b.id })); })]; }, 'کسی بن نیست.'],
+    complaints: ['شکایت‌ها', { do: 'complaints' }, l => l.map(c => row(tr('از {0}', iso(c.name)), [c.text, tr('{0} نوشته', iso(c.by)) + ' · ' + when(c.at)], drop(tr('پاک کن'), { do: 'settle', target: c.target, from: c.from }))), 'شکایتی نیست.'],
+    keys: ['کلیدها', { do: 'keys' }, l => {
+      const S = state, all = [...(S.sgroups || []).map(g => ['s' + g.id, g.name]), ...(S.cgroups || []).map(g => ['c' + g.id, tr('کانال: {0}', g.name)])], g = pickOf(all, all[0]?.[0], { ariaLabel: tr('گروه'), onchange: () => { ch.hidden = g.value[0] !== 'c'; } }), ch = pickOf(S.channels.filter(c => !(c.depth === 0 && spacer(c.name))).map(c => [c.id, c.name]), mine()?.channel, { ariaLabel: tr('کانال'), hidden: g.value[0] !== 'c' }), text = el('input', { dir: 'auto', placeholder: tr('برای کی؟') });
+      const nm = k => (k.channel ? (S.cgroups || []).find(x => x.id === k.group)?.name + ' · ' + roomName(k.channel) : (S.sgroups || []).find(x => x.id === k.group)?.name) || tr('گروه {0}', fa(k.group));
+      return [el('p.hint', {}, tr('هرکی کلید رو وارد کنه می‌ره توی اون گروه. هر کلید یه بار کار می‌کنه.')), el('form.line', { onsubmit: async e => { e.preventDefault(); const r = await desk({ do: 'keyNew', group: +g.value.slice(1), channel: g.value[0] === 'c' ? Number(ch.value) : 0, text: text.value.trim() }); if (!r) return; if (r.data?.[0]) copy(r.data[0]); show(); } }, g, ch, text, el('button.key', {}, tr('کلید بساز'))),
+        ...l.map(k => row(nm(k), [k.text, k.key, when(k.at)], el('button.text', { type: 'button', onclick: () => copy(k.key) }, tr('کپی')), drop(tr('پاک کن'), { do: 'keyDrop', key: k.key })))]; }, 'کلیدی نیست.'],
+  };
+  const nav = el('.seg', { role: 'group' }, Object.entries(TABS2).map(([k, [t]]) => el('button', { type: 'button', 'data-k': k, onclick: () => { deskTab = k; show(); } }, tr(t))));
+  async function show() {
+    const [, q, view, none] = TABS2[deskTab], me = ++turn, tabNow = deskTab; for (const b of nav.children) b.ariaPressed = String(b.dataset.k === tabNow); if (box.dataset.k !== tabNow) box.replaceChildren(el('p.empty', {}, tr('یه لحظه…'))); box.dataset.k = tabNow;
+    const r = await desk(q); if (me !== turn || !box.isConnected || !state) return; const y = box.scrollTop; box.replaceChildren(...(r ? [...view(r.data), none && !r.data.length ? el('p.empty', {}, tr(none)) : ''] : [el('p.empty', {}, tr('سرور این رو نشونت نمی‌ده.'))])); box.scrollTop = y;
+  }
+  d.classList.add('own'); d.replaceChildren(el('h2', {}, tr('مدیریت سرور')), nav, box, el('.acts', {}, el('button.go', { type: 'button', onclick: () => d.close() }, tr('بستن')))); d.onclose = () => d.classList.remove('own'); d.showModal(); show();
+}
+/** Where talking needs a permission: asking for it, or taking that back. */
+function beg() { const on = mine()?.begs == null; net({ op: 'beg', on, text: '' }); }

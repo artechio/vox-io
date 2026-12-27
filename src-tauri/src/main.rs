@@ -113,7 +113,7 @@ fn audio_apps() -> Vec<Value> {
 #[tauri::command]
 fn disconnect(a: State<App>) { a.eng.disconnect() }
 #[tauri::command]
-fn net(a: State<App>, mut cmd: NetCmd) { if let NetCmd::Join { password, .. } | NetCmd::Move { password, .. } = &mut cmd { *password = sys::unprotect(password); } a.eng.cmd(cmd) }
+fn net(a: State<App>, mut cmd: NetCmd) { if let NetCmd::Join { password, .. } | NetCmd::Move { password, .. } | NetCmd::Picture { password, .. } | NetCmd::Look { password, .. } | NetCmd::Admin { ask: voxio_core::desk::Ask::FileDrop { password, .. }, .. } = &mut cmd { *password = sys::unprotect(password); } a.eng.cmd(cmd) }
 #[tauri::command]
 fn mutes(a: State<App>, muted: bool, deaf: bool) { a.eng.set_mutes(muted, deaf) }
 #[tauri::command]
@@ -151,6 +151,17 @@ fn bot(a: State<App>, cmd: MusicCmd) { a.eng.bot(cmd) }
 fn pick(app: tauri::AppHandle, window: Window) -> Vec<String> {
     app.dialog().file().set_parent(&window).add_filter("Audio", &["mp3", "wav", "ogg", "flac", "m4a", "aac"]).blocking_pick_files()
         .unwrap_or_default().into_iter().filter_map(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned()).collect()
+}
+/// Where the bot looks for songs others ask for by name.
+#[tauri::command(async)]
+fn pick_folder(app: tauri::AppHandle, window: Window) -> Option<String> { app.dialog().file().set_parent(&window).blocking_pick_folder().and_then(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned()) }
+/// A picture of the chat, saved where the user wants it. Only what `shots::read` takes for a picture.
+#[tauri::command(async)]
+fn save_picture(app: tauri::AppHandle, window: Window, data: String, name: String) -> Result<bool, String> {
+    let bytes = voxio_core::shots::read(&data)?; let end = if bytes.starts_with(b"\x89PNG") { "png" } else if bytes.starts_with(b"GIF8") { "gif" } else { "jpg" };
+    let stem: String = std::path::Path::new(&name).file_stem().unwrap_or_default().to_string_lossy().chars().filter(|c| c.is_alphanumeric() || " -_".contains(*c)).take(80).collect();
+    let Some(p) = app.dialog().file().set_parent(&window).add_filter("Picture", &[end]).set_file_name(format!("{}.{end}", if stem.is_empty() { "picture" } else { &stem })).blocking_save_file().and_then(|f| f.into_path().ok()) else { return Ok(false) };
+    fs::write(p, bytes).map(|_| true).map_err(|e| e.to_string())
 }
 #[tauri::command]
 fn set_keys(a: State<App>, keys: Vec<Key>) { *a.keys.lock().unwrap() = keys; a.eng.sh.ptt.store(false, Relaxed); a.eng.sh.whisper.store(false, Relaxed); }
@@ -383,7 +394,7 @@ fn main() {
             if h.state::<App>().hide.load(Relaxed) && tray::there(h) { let _ = w.hide(); } else { leave(h); }
         })
         .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, set_audio, protect, connect, disconnect, net, mutes, monitor, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
-            bot_start, bot_stop, bot, pick, set_keys, again, whisper_to, who_is_on, open_link, win,
+            bot_start, bot_stop, bot, pick, pick_folder, save_picture, set_keys, again, whisper_to, who_is_on, open_link, win,
             voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, support, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray])
         .run(tauri::generate_context!())
         .expect("could not start");

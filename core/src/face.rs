@@ -50,7 +50,7 @@ fn size(b: &[u8]) -> Option<(u32, u32)> {
         match *b.get(i + 1)? { 0xff => i += 1, 0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf => return Some((be(i + 7)?, be(i + 5)?)), 0x01 | 0xd0..=0xd8 => i += 2, _ => i += 2 + be(i + 2)?.max(2) as usize }
     }
 }
-fn fits(b: &[u8]) -> bool { size(b).is_some_and(|(w, h)| (1..=4096).contains(&w) && (1..=4096).contains(&h)) }
+pub fn fits(b: &[u8]) -> bool { size(b).is_some_and(|(w, h)| (1..=4096).contains(&w) && (1..=4096).contains(&h)) }
 
 /// A person with a picture: in another channel, number, unique id, sum.
 type Seen = (bool, u16, String, String);

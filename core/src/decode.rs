@@ -2,6 +2,7 @@
 use crate::dsp::Resampler;
 use anyhow::{anyhow, bail, Result};
 use std::io::{Read, Seek, SeekFrom};
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::path::Path;
 use std::sync::Mutex;
 use symphonia::core::{
@@ -32,11 +33,15 @@ pub struct Source {
 pub fn is_url(s: &str) -> bool { s.starts_with("http://") || s.starts_with("https://") }
 
 impl Source {
-    pub fn open(loc: &str) -> Result<Self> { Self::probe(loc, symphonia::default::get_probe()) }
-    fn probe(loc: &str, probe: &symphonia::core::probe::Probe) -> Result<Self> {
+    pub fn open(loc: &str) -> Result<Self> { Self::probe(loc, symphonia::default::get_probe(), None) }
+    /// A link somebody wrote into the chat. Only MP3, since broken files of the other kinds can bring the whole app down, and only from the
+    /// internet: nobody gets to knock at the router or at this computer that way.
+    pub fn stranger(loc: &str) -> Result<Self> { if !is_url(loc) { bail!("not a link"); } Self::probe(loc, &mp3(), Some(outside)) }
+    fn probe(loc: &str, probe: &symphonia::core::probe::Probe, who: Option<fn(&str) -> std::io::Result<Vec<SocketAddr>>>) -> Result<Self> {
         let mut hint = Hint::new();
         let src: Box<dyn MediaSource> = if is_url(loc) {
-            let agent = ureq::AgentBuilder::new().timeout_connect(std::time::Duration::from_secs(8)).timeout_read(std::time::Duration::from_secs(15)).build();
+            let b = ureq::AgentBuilder::new().timeout_connect(std::time::Duration::from_secs(8)).timeout_read(std::time::Duration::from_secs(15));
+            let agent = match who { Some(f) => b.resolver(f), None => b }.build(); // asked again for every place it is sent on to
             let r = agent.get(loc).set("User-Agent", "VoxIO/0.8").call().map_err(|e| anyhow!("http: {e}"))?;
             match r.content_type() {
                 "audio/mpeg" | "audio/mp3" => { hint.with_extension("mp3"); }
@@ -85,8 +90,19 @@ impl Source {
 pub fn load_clip(path: &str, max_s: usize) -> Result<Vec<f32>> { whole(Source::open(path)?, max_s) }
 /// The same for a file of a stranger: nothing but MP3 is even looked at. Broken files of the other kinds can bring the whole app down.
 pub fn load_mp3(path: &str, max_s: usize) -> Result<Vec<f32>> {
-    let mut p = symphonia::core::probe::Probe::default(); p.register_all::<symphonia::default::formats::MpaReader>();
-    whole(Source::probe(path, &p)?, max_s)
+    whole(Source::probe(path, &mp3(), None)?, max_s)
+}
+fn mp3() -> symphonia::core::probe::Probe { let mut p = symphonia::core::probe::Probe::default(); p.register_all::<symphonia::default::formats::MpaReader>(); p }
+fn outside(place: &str) -> std::io::Result<Vec<SocketAddr>> {
+    let l: Vec<_> = place.to_socket_addrs()?.filter(|a| public(a.ip())).collect();
+    if l.is_empty() { Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "not on the internet")) } else { Ok(l) }
+}
+fn public(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(i) => { let [a, b, c, _] = i.octets(); !(i.is_private() || i.is_loopback() || i.is_link_local() || i.is_multicast() || a == 0 || a >= 240 || (a == 100 && (64..128).contains(&b)) || (a == 192 && b == 0 && c == 0) || (a == 198 && (b == 18 || b == 19))) }
+        // Everything handed out so far is in 2000::/3; the others are this house, this computer, or a way around the rule above.
+        IpAddr::V6(i) => { let s = i.segments(); s[0] & 0xe000 == 0x2000 && s[0] != 0x2002 && !(s[0] == 0x2001 && s[1] == 0) }
+    }
 }
 fn whole(mut s: Source, max_s: usize) -> Result<Vec<f32>> {
     let mut out = Vec::new();
@@ -111,6 +127,14 @@ pub fn write_wav(path: &Path, x: &[f32], ch: u16) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_stranger_stays_outside() {
+        for a in ["127.0.0.1", "10.1.2.3", "192.168.1.1", "172.20.0.1", "169.254.1.1", "100.64.0.1", "0.0.0.0", "255.255.255.255", "::1", "fe80::1", "fd00::1", "::ffff:192.168.1.1", "2002:c0a8:0101::", "64:ff9b::c0a8:101"] { assert!(!public(a.parse().unwrap()), "{a}"); }
+        for a in ["1.1.1.1", "185.1.2.3", "2606:4700::1111"] { assert!(public(a.parse().unwrap()), "{a}"); }
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); l.set_nonblocking(true).unwrap();
+        assert!(Source::stranger(&format!("http://{}/a.mp3", l.local_addr().unwrap())).is_err() && l.accept().is_err());
+        assert!(Source::stranger("/etc/passwd").is_err());
+    }
     #[test]
     fn wav_roundtrip() {
         let x: Vec<f32> = (0..48000).flat_map(|i| { let v = (i as f32 * 0.05).sin() * 0.4; [v, v] }).collect();

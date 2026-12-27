@@ -363,7 +363,7 @@ async def friends(b):
     await until(g, "()=>$('#toasts').textContent.includes('Lil is online')"); assert await g.evaluate("()=>$('#toasts').children.length") == 1; return g
 async def whisper(b):
     g = await page(b); await join(g); row = '.who[data-id="2"]'; await g.evaluate("()=>{prefs.keys.whisper=null;fire('hotkey','whisper')}"); assert 'Nobody to whisper' in await g.inner_text('#toasts')
-    await ctx(g, row); await g.locator('#pop .row', has_text='Whisper').locator('input').click(); await until(g, "()=>last('whisper_to')?.ids.join()==='2'"); assert 'Pick its key' in await g.inner_text('#toasts'); await g.evaluate("()=>$('#pop').hidePopover()")
+    await ctx(g, row); await g.locator('#pop .row', has_text='Whisper').locator('input').click(); await until(g, "()=>last('whisper_to')?.ids.join()==='2'"); assert 'Without it everybody hears you' in await g.inner_text('#pop .how'); await g.click('#pop .how .key'); await g.keyboard.press('F8'); await until(g, "()=>prefs.keys.whisper?.name==='F8'&&$('#pop .how .key').textContent==='F8'"); await g.evaluate("()=>$('#pop').hidePopover()")
     # they reconnect under another number; nobody is left when they are gone
     await g.evaluate("()=>{const s=structuredClone(demoState);s.clients.find(c=>c.id===2).id=66;fire('state',s)}"); await until(g, "()=>last('whisper_to').ids.join()==='66'")
     await g.evaluate("()=>{const s=structuredClone(demoState);s.clients=s.clients.filter(c=>c.id!==2);fire('state',s)}"); await until(g, "()=>last('whisper_to').ids.length===0"); await g.evaluate("()=>fire('state',demoState)"); await g.wait_for_timeout(400)
@@ -428,6 +428,63 @@ async def default(b):
     async def theme(prefs):
         g = await b.new_page(); await g.add_init_script(f'window.demoPrefs={prefs}'); await g.add_init_script(path=str(R/'test/mock.js')); await g.goto(f'file://{R}/ui/index.html'); await until(g, "()=>prefs&&prefs.led"); t = await g.evaluate("()=>document.documentElement.dataset.theme"); await g.close(); return t
     assert [await theme(x) for x in ('{}', '{"theme":"old","lang":"en"}', '{"led":true,"theme":"panel"}', '{"led":true,"theme":"gone"}')] == ['artech', 'artech', 'panel', 'artech']; return await page(b)
+async def blame(b):
+    # a broken voice says whose fault it is: on the card, in the list, in the menu, and in the bar when it is our own voice
+    g = await page(b); await join(g); await g.evaluate("()=>{fire('net',{ping:40,loss:0});fire('line',{who:[[2,'them',15],[3,'me',10]],up:0})}")
+    t = lambda i: g.evaluate("i=>cells.get(i).querySelector('.st').textContent", i); assert 'Their connection' in await t(2) and 'Your connection' in await t(3) and await g.locator('.who .weak').count() == 2 and 'weak' not in await g.inner_text('#net')
+    await ctx(g, '.who[data-id="2"]'); assert '15%' in await g.inner_text('#pop p.weak'); await g.evaluate("()=>{$('#pop').hidePopover();fire('line',{who:[],up:10})}"); assert 'your connection is weak' in await g.inner_text('#net') and await g.locator('.who .weak').count() == 0
+    return g
+PIX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+async def shots(b):
+    g = await page(b); await join(g); L = "(ch,name,extra='')=>`[URL=ts3file://evil.example?port=1&serverUID=x&channel=${ch}&path=%2F&filename=${name}&isDir=0&size=99${extra}]${name}[/URL]`"
+    await g.evaluate(f"()=>{{window.lnk={L};window.say=(id,t)=>fire('chat',{{kind:'channel',from:id,name:'x',mine:id===1,text:t}})}}")
+    # somebody else's picture is fetched from this server, once, and shown
+    await g.evaluate("()=>say(2,'look '+lnk(3,'a.jpg'))"); await until(g, "()=>{const n=net_();return n.op==='look'&&n.channel===3&&n.path==='/a.jpg'&&n.key==='3/a.jpg'}"); assert 'Loading' in await g.inner_text('.shot') and await g.inner_text('.msg p') == 'look'
+    await g.evaluate("u=>{fire('shot',{key:'3/a.jpg',data:u});say(5,lnk(3,'a.jpg'))}", PIX); assert await g.locator('.shot img').count() == 2 and await g.evaluate("()=>calls.filter(c=>c[0]==='net'&&c[1].cmd.op==='look').length") == 1
+    await g.click('.shot >> nth=0'); assert await g.evaluate("()=>$('#big').open"); await g.click('#big .go'); await until(g, "()=>last('save_picture')?.name==='a.jpg'"); await g.click('#big .text')
+    # other files stay links by name; one that is gone says so
+    await g.evaluate("()=>{say(2,lnk(3,'a.exe'));say(2,lnk('3x','b.jpg'));say(2,lnk(3,'c.png'));fire('shot',{key:'3/c.png',data:null,why:'FileNotFound'})}"); assert await g.locator('.shot').count() == 3 and 'no longer' in await g.locator('.shot').last.inner_text()
+    # pasted: waits for Enter, goes with the text, comes back without being fetched
+    paste = "async t=>{const c=document.createElement('canvas');c.width=2400;c.height=300;const x=c.getContext('2d');x.fillRect(0,0,9,9);const f=await new Promise(r=>c.toBlob(r,t)),d=new DataTransfer();d.items.add(new File([f],'s',{type:t}));$('#sayIn').dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))}"
+    await g.evaluate(paste, 'image/png'); await until(g, "()=>!$('#tray').hidden"); assert await g.evaluate("()=>net_().op") != 'picture'; await g.fill('#sayIn', 'mine'); await g.press('#sayIn', 'Enter'); n = await g.evaluate("()=>calls.filter(c=>c[0]==='net').map(c=>c[1].cmd).find(c=>c.op==='picture')"); assert n['data'].startswith('data:image/png')
+    assert await g.evaluate("async u=>{const i=await load(u);return i.width}", n['data']) == 1920
+    await g.evaluate("no=>fire('shot_sent',{no,ok:false,code:'PermissionsClientInsufficient'})", n['no']); assert 'does not let you use files' in await g.inner_text('#toasts') and await g.locator('#tray .x').count() == 1
+    await g.press('#sayIn', 'Enter'); n = await g.evaluate("()=>net_()"); assert n['op'] == 'picture'; await g.evaluate("no=>{fire('shot_sent',{no,ok:true,key:'3/voxio-1.png'});say(1,lnk(3,'voxio-1.png'))}", n['no']); assert await g.locator('#tray').is_hidden() and await g.locator('.shot').last.locator('img').count() == 1 and await g.evaluate("()=>net_().op") == 'picture'
+    await g.evaluate("()=>{window.demoDesk=a=>[]}"); await g.locator('.shot').last.click(button='right'); await g.locator('#pop .del').click(); await until(g, "()=>[...document.querySelectorAll('.shot')].at(-1).textContent.includes('was deleted')"); assert (await g.evaluate("()=>net_().ask"))['path'] == '/voxio-1.png'
+    await g.locator('.shot').first.click(button='right'); assert await g.locator('#pop .del').count() == 0; await g.evaluate("()=>$('#pop').hidePopover()")
+    # not into a private chat
+    await g.evaluate("()=>openChat(2)"); await g.evaluate(paste, 'image/png'); await until(g, "()=>$('#toasts').textContent.includes('only go into the channel')"); assert await g.locator('#tray').is_hidden(); return g
+async def music(b):
+    g = await page(b); await join(g); await g.click('#panels [data-panel=music]'); R = "()=>calls.filter(c=>c[0]==='bot'&&c[1].cmd.op==='rules').pop()?.[1].cmd"
+    await g.evaluate("()=>fire('music',{state:'on',queue:['a','b','c'],by:['','Kian',''],cur:0,playing:true,repeat:false,volume:.5,pos:1,dur:9,channel:'3'})"); r = await g.evaluate(R); assert r['songs'] and not r['links'] and r['owner'] == await g.evaluate("()=>mine().uid") and not r['fa']
+    assert 'Kian' in await g.inner_text('#queue'); await g.click('.ctl [aria-label="Shuffle the queue"]'); assert await g.evaluate("()=>last('bot').cmd.op") == 'shuffle'
+    await g.locator('#pMusic .text', has_text='Chat commands').click(); await g.click('#pop .sw >> nth=1'); assert (await g.evaluate(R))['links']; await g.locator('#pop .text', has_text='Choose a folder').click(); await until(g, "()=>$('#pop').textContent.includes('My songs')"); assert (await g.evaluate(R))['folder'].endswith('My songs')
+    await g.evaluate("()=>$('#pop').hidePopover()"); e = g.locator('#pMusic .del'); await e.click(); assert await g.evaluate("()=>last('bot').cmd.op") == 'rules'; await e.click(); assert await g.evaluate("()=>last('bot').cmd.op") == 'clear'; return g
+async def stats(b):
+    # time counts only with others in the channel, by what was true before; bots do not count
+    g = await page(b); await join(g); await g.evaluate("""()=>{window.now=Date.now();Date.now=()=>now;lastTally=now;fire('game',{name:'Dota 2'});fire('talk',{2:.2});now+=60000;fire('talk',{});now+=30000;tally();now+=3600000;tally()}""")
+    d = await g.evaluate("()=>prefs.stats.days[dayKey()]"); r = lambda v: round(v); u = await g.evaluate("()=>peers.get(2).uid"); assert r(d['on']) == 90 and r(d['near'][u]) == 90 and r(d['talk'][u]) == 60 and r(d['games']['Dota 2']) == 90, d
+    await g.click('#panels [data-panel=people]'); await g.locator('#pPeople .phead .text').click(); t = await g.inner_text('#dlg'); assert 'with friends' in t and 'Arman_x' in t and 'Dota 2' in t and await g.locator('.cols span').count() == 7
+    await g.locator('#dlg .seg button', has_text='30').click(); assert await g.locator('.cols span').count() == 30; await g.click('#dlg .sw'); await g.evaluate("()=>{now+=50000;tally()}"); assert round(await g.evaluate("()=>prefs.stats.days[dayKey()].on")) == 90
+    e = g.locator('#dlg .del'); await e.click(); await e.click(); assert 'Counting is off' in await g.inner_text('.stats'); return g
+async def desk(b):
+    g = await page(b); await g.evaluate("()=>{demoState.sgroups=[{id:6,name:'Server Admin'}];demoState.cgroups=[{id:5,name:'Channel Admin'}]}"); await join(g)
+    await g.evaluate("""()=>{window.asks=[];window.demoDesk=a=>{asks.push(a);return {about:'hello there',server:{name:'LAN',welcome:'hi',slots:32,locked:true,up:90000,version:'3.13.7',os:'Linux'},bans:[{id:4,ip:'10\\\\.0\\\\.0\\\\.1',name:'',uid:'',last:'Troll',at:1.7e9,secs:0,by:'S',text:'spam'}],complaints:[{target:7,from:8,name:'A',by:'B',text:'loud',at:1.7e9}],keys:[],keyNew:['KEY1']}[a.do]??[]};window.ask1=()=>asks.at(-1)}""")
+    room = g.locator('.room', has_text='Dota 2').first; pick = lambda t: g.locator('#pop .text', has_text=t).click(); await room.click(button='right'); await pick('About'); await until(g, "()=>$('.read2')?.textContent.includes('there')"); await g.click('#dlg .acts .text')
+    # only what was changed is sent
+    await until(g, "()=>$('.wideform')"); await g.fill('.wideform input >> nth=0', 'Dota'); await g.fill('.wideform input[type=password]', 'pw'); await g.click('#dlg .go'); await until(g, "()=>ask1().do==='edit'"); assert await g.evaluate("()=>JSON.stringify(ask1())") == '{"do":"edit","channel":4,"form":{"name":"Dota","password":"pw"}}'; await until(g, "()=>!$('#dlg').open")
+    await room.click(button='right'); await pick('New channel inside'); await until(g, "()=>$('.wideform')&&$('#dlg').open"); await g.fill('.wideform input >> nth=0', 'New'); await g.click('#dlg .go'); await until(g, "()=>ask1().do==='make'"); a = await g.evaluate('()=>ask1()'); assert a['parent'] == 4 and a['after'] == 0 and a['form']['name'] == 'New' and a['form']['kind'] == 'temp', a; await until(g, "()=>!$('#dlg').open")
+    # refused: the form stays
+    await g.evaluate("()=>{const f=demoDesk;window.demoDesk=a=>a.do==='make'?{code:'PermissionsClientInsufficient'}:f(a)}"); await room.click(button='right'); await pick('New channel below'); await until(g, "()=>$('#dlg').open"); await g.fill('.wideform input >> nth=0', 'No'); await g.click('#dlg .go'); await until(g, "()=>$('#toasts').textContent.length>5&&!$('#dlg .go').disabled"); assert await g.evaluate("()=>$('#dlg').open"); await g.click('#dlg .acts .text'); await until(g, "()=>!$('#dlg').classList.contains('own')")
+    await room.click(button='right'); await pick('Delete channel'); assert 'inside go too' in await g.inner_text('#dlg'); await g.click('#dlg .go'); await until(g, "()=>ask1().do==='drop'"); await g.wait_for_timeout(60)
+    await ctx(g, '.sv >> nth=0'); await pick('Manage server'); await until(g, "()=>$('.desk form')"); await g.fill('.desk input[type=number]', '40'); await g.click('.desk .go'); await until(g, "()=>asks.some(a=>JSON.stringify(a)==='{\"do\":\"serverSet\",\"slots\":40}')")
+    await g.click('#dlg [data-k=bans]'); await until(g, "()=>$('.desk').textContent.includes('Troll')"); assert 'IP: 10.0.0.1' in await g.inner_text('.desk'); e = g.locator('.desk .del'); await e.click(); await e.click(); await until(g, "()=>asks.some(a=>a.do==='unban'&&a.id===4)")
+    for v, k in (('1.2.3.4', 'ip'), ('Bad Guy', 'name'), ('A' * 27 + '=', 'uid')): await g.wait_for_timeout(150); await g.fill('.line input >> nth=0', v); await g.click('.line .key'); await until(g, "([k,v])=>asks.some(a=>a.do==='ban'&&a[k]===v)", [k, v])
+    await g.click('#dlg [data-k=complaints]'); await until(g, "()=>$('.desk').textContent.includes('loud')"); await g.click('#dlg [data-k=keys]'); await until(g, "()=>$('.line select')"); await g.select_option('.line select >> nth=0', 'c5'); await g.click('.line .key'); await until(g, "()=>asks.some(a=>a.do==='keyNew'&&a.group===5&&a.channel===3)"); await until(g, "()=>navigator.clipboard.readText().then(t=>t==='KEY1')")
+    await g.click('#dlg > .acts .go'); await until(g, "()=>!$('#dlg').open"); await g.evaluate("()=>$('#toasts').replaceChildren()")
+    # asking to talk
+    await g.evaluate("()=>{const s=structuredClone(demoState);s.channels.find(c=>c.id==='3').talkPower=50;fire('state',s)}"); await g.locator('#micText button').click(); assert await g.evaluate("()=>net_().op==='beg'&&net_().on"); await g.evaluate("()=>{const s=structuredClone(demoState);s.channels.find(c=>c.id==='3').talkPower=50;s.clients.find(c=>c.id===2).begs='pls';fire('state',s)}")
+    assert 'asks to talk' in await g.evaluate("()=>chats.get('channel').at(-1).text"); await ctx(g, '.who[data-id="2"]'); await g.locator('#pop .text', has_text='Let them talk').click(); assert await g.evaluate("()=>net_().op==='grant'&&net_().on&&net_().id===2"); return g
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files'])
@@ -435,5 +492,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, friends, whisper, vote, teams, fits, news, default) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, friends, whisper, vote, teams, fits, news, default, blame, shots, music, stats, desk) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
 if __name__ == "__main__": asyncio.run(main())

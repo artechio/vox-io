@@ -917,6 +917,12 @@ impl ConnectionStats {
 		bytes
 	}
 
+	/// Voice of the last second: how many packets there should have been, and how many did not arrive.
+	pub fn voice_in(&self) -> (u32, u32) {
+		let n = |s: PacketLossStat| self.packet_loss[s as usize];
+		(n(PacketLossStat::VoiceInCount), n(PacketLossStat::VoiceInLost))
+	}
+
 	// Packetloss stats for TeamSpeak
 	pub fn get_packetloss_s2c_speech(&self) -> f32 {
 		let count = self.packet_loss[PacketLossStat::VoiceInCount as usize];

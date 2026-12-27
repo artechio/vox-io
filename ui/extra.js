@@ -106,6 +106,7 @@ function moderate(c, at) {
   const groups = (title, list, on, f) => { p.replaceChildren(el('h2', { dir: 'auto' }, c.name), el('p', {}, title), el('.groups', {}, list.map(g => el('label.row', {}, el('span', { dir: 'auto' }, g.name), el('input.sw', { type: 'checkbox', checked: on(g), onchange: e => f(g, e.target.checked, e.target) }))))); place(p, at); };
   infoOf = id; net({ op: 'info', id });
   p.replaceChildren(...[el('h2', { dir: 'auto' }, c.name), c.desc && el('p', { dir: 'auto' }, c.desc), el('p', { id: 'cinfo' }, c.country || ''),
+    c.begs != null && el('p', { dir: 'auto' }, tr('اجازه‌ی حرف زدن می‌خواد') + (c.begs ? ': ' + c.begs : '')),
     c.channel !== mine()?.channel && b(tr('بیارش پیش من'), () => { close(); net({ op: 'move', id, channel: Number(mine().channel) }); }),
     b(tr('ببرش به کانال…'), () => { p.replaceChildren(el('h2', { dir: 'auto' }, tr('{0} بره کجا؟', c.name)), el('.groups', {}, S.channels.filter(x => x.id !== c.channel && !(x.depth === 0 && spacer(x.name))).map(x => b(x.name, () => { close(); carry(id, x); })))); place(p, at); }),
     b(c.granted ? tr('اجازه‌ی حرف زدنش رو بگیر') : tr('اجازه‌ی حرف زدن بده'), () => { close(); net({ op: 'grant', id, on: !c.granted }); }),

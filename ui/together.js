@@ -6,9 +6,12 @@
 let whispering = new Set(), toSig = ''; const whisperSaid = new Map();
 const confidants = () => (state?.clients || []).filter(c => c.id !== state.me && !isBot(c) && !c.bot && prefs.whisper[c.uid]);
 function whisperTo() { if (lost) return; const ids = confidants().map(c => c.id), sig = ids.join(); if (sig === toSig) return; toSig = sig; call('whisper_to', { ids }); }
+const whisperPick = () => { const b = keyBtn('whisper'); if (!prefs.keys.whisper) b.textContent = tr('انتخاب کلید'); return b; };
 function whisperRow(c) {
-  return el('label.row', { title: tr('وقتی کلید پچ‌پچ رو نگه داری، فقط کسایی که این رو براشون روشن کردی صدات رو می‌شنون.') }, tr('پچ‌پچ'), el('input.sw', { type: 'checkbox', checked: !!prefs.whisper[c.uid], onchange: e => {
-    if (e.target.checked) prefs.whisper[c.uid] = true; else delete prefs.whisper[c.uid]; save(); whisperTo(); if (e.target.checked && !prefs.keys.whisper) toast(tr('کلیدش رو توی تنظیمات، «کلید و بازی» انتخاب کن')); } }));
+  // The switch only chooses who hears it; without the key nothing changes, so the key stands right here.
+  const how = el('.how'), draw = () => how.replaceChildren(...(prefs.whisper[c.uid] ? [el('p', {}, tr('این کلید رو نگه دار و حرف بزن. بدونش همه می‌شنون.')), whisperPick()] : []));
+  draw(); return [el('label.row', { title: tr('وقتی کلید پچ‌پچ رو نگه داری، فقط کسایی که این رو براشون روشن کردی صدات رو می‌شنون.') }, tr('پچ‌پچ'), el('input.sw', { type: 'checkbox', checked: !!prefs.whisper[c.uid], onchange: e => {
+    if (e.target.checked) prefs.whisper[c.uid] = true; else delete prefs.whisper[c.uid]; save(); whisperTo(); draw(); } })), how];
 }
 function whisperKey() { if (state && !confidants().length) toast(tr('کسی برای پچ‌پچ نیست؛ روی اسمش راست‌کلیک کن و «پچ‌پچ» رو روشن کن')); }
 function onWhispers(ids) {
@@ -106,4 +109,4 @@ function teams() {
     can ? el('button.text', { type: 'button', onclick: back }, tr('همه رو برگردون')) : '', el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال'))));
   deal(); d.onclose = () => d.classList.remove('own'); d.showModal();
 }
-function moreMenu(at) { const p = $('#pop'), b = (t, f) => el('button.text', { onclick: () => { p.hidePopover(); f(); } }, t); p.replaceChildren(b(tr('رأی‌گیری'), startVote), b(tr('تیم‌کشی'), teams), b(tr('چی گفت؟'), sayAgain)); place(p, at); }
+function moreMenu(at) { const p = $('#pop'), b = (t, f) => el('button.text', { onclick: () => { p.hidePopover(); f(); } }, t); p.replaceChildren(b(tr('عکس'), pickShot), b(tr('رأی‌گیری'), startVote), b(tr('تیم‌کشی'), teams), b(tr('چی گفت؟'), sayAgain)); place(p, at); }

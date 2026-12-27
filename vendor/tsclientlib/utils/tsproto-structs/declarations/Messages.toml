@@ -213,6 +213,7 @@ fields = [
 	{ map="id2", ts="id2", pretty="Id2", type="u64" }, # {0|ChannelGroupId|ClientDbId}
 	{ map="ident", ts="ident", pretty="ExternalIdentity", type="str" },
 	{ map="ip", ts="ip", pretty="Ip", type="IpAddr" },
+	{ map="ip@ban", ts="ip", pretty="Ip", type="str" }, # empty for a ban by name, or a pattern
 	{ map="instance", ts="instance", pretty="InstanceLog", type="bool" },
 	{ map="invokerid", ts="invokerid", pretty="InvokerId", type="ClientId" },
 	{ map="invokercldbid", ts="invokercldbid", pretty="InvokerDatabaseId", type="ClientDbId" },
@@ -567,7 +568,7 @@ msg = [
 [[msg_group]]
 default = { s2c=true, c2s=false, response=true, low=false, np=false }
 msg = [
-	{ name="BanList",                   notify="notifybanlist",                     attributes=["banid", "ip", "name", "uid", "mytsid?", "lastnickname", "created", "duration@time", "invokercldbid", "invokername", "invokeruid?", "reason", "enforcements"] },
+	{ name="BanList",                   notify="notifybanlist",                     attributes=["banid", "ip@ban", "name", "uid", "mytsid?", "lastnickname", "created", "duration@time", "invokercldbid", "invokername", "invokeruid?", "reason", "enforcements"] },
 	{ name="ChannelClientPermList",     notify="notifychannelclientpermlist",       attributes=["cid", "cldbid", "permid?", "permsid?", "permvalue", "permnegated", "permskip"] },
 	{ name="ChannelCreated",            notify="notifychannelcreated",              attributes=["cid", "invokerid", "invokername", "invokeruid?", "channel_order", "channel_name", "channel_topic?", "channel_flag_default?", "channel_flag_password?", "channel_flag_permanent?", "channel_flag_semi_permanent?", "channel_codec?", "channel_codec_quality?", "channel_needed_talk_power?", "channel_icon_id?", "channel_maxclients?", "channel_maxfamilyclients?", "channel_codec_latency_factor?", "channel_codec_is_unencrypted?", "channel_delete_delay?", "channel_unique_identifier?", "channel_flag_maxclients_unlimited?", "channel_flag_maxfamilyclients_unlimited?", "channel_flag_maxfamilyclients_inherited?", "channel_name_phonetic?", "channel_storage_quota?", "cpid"] },
 	{ name="ChannelDeleted",            notify="notifychanneldeleted",              attributes=["cid", "invokerid", "invokername", "invokeruid?"] },
@@ -617,7 +618,7 @@ msg = [
 	{ name="PluginCommandRequest",          notify="plugincmd",                     attributes=["name", "data", "targetmode@plugin", "target@plugin?"] },
 	# banadd ip=42\\.42\\.42\\.42 name=test uid=b+P0CqXms5I0C+A66HZ4Sbu\/PNw= time=5 banreason=test
 	# -> void
-	{ name="BanAdd",                        notify="banadd",                        attributes=["ip?", "name?", "uid?", "time?", "banreason?"] },
+	{ name="BanAdd",                        notify="banadd",                        attributes=["ip@ban?", "name?", "uid?", "time?", "banreason?"] },
 	# banclient uid=Np\/KHoMinRjzz54VORp6Ks\/3b3c= time=1 banreason=this\sperson
 	# -> void
 	{ name="BanClient",                     notify="banclient",                     attributes=["clid", "time?", "banreason?"] },
