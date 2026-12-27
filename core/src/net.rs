@@ -215,8 +215,8 @@ impl Echoes {
 }
 
 /// Whose line is bad: theirs, ours or the server's. The page is told only when it changes.
-struct Line { blame: Blame, since: std::time::Instant, /** What the server misses of our voice, and the question for it. */ up: f32, msg: Option<tsclientlib::MessageHandle>, refused: bool, sent: u64, n: u32, told: Value }
-impl Default for Line { fn default() -> Self { Self { blame: Blame::default(), since: std::time::Instant::now(), up: 0.0, msg: None, refused: false, sent: 0, n: 0, told: json!(null) } } }
+struct Line { blame: Blame, since: std::time::Instant, /** What the server misses of our voice, and the question for it. */ up: f32, msg: Option<tsclientlib::MessageHandle>, refused: bool, sent: u64, n: u32, told: Value, /** When the ping last jumped about. */ shook: Option<std::time::Instant> }
+impl Default for Line { fn default() -> Self { Self { blame: Blame::default(), since: std::time::Instant::now(), up: 0.0, msg: None, refused: false, sent: 0, n: 0, told: json!(null), shook: None } } }
 impl Line {
     fn lost(&mut self, emit: &Emit) { *self = Self { refused: self.refused, ..Self::default() }; emit("line", json!({ "who": [], "up": 0 })); }
     /// Our own question must not become an error on the screen.
@@ -225,7 +225,7 @@ impl Line {
     fn look(&mut self, con: &mut Connection, sent: u64, emit: &Emit) {
         // Only the server knows how our voice reaches it, so it is asked now and then, while we talk.
         self.n += 1; if self.n % 8 == 0 { let talked = sent - self.sent > 100; self.sent = sent; if !talked { self.up = 0.0; } else if !self.refused && self.msg.is_none() { let me = con.get_state().map(|s| s.own_client); if let Ok(me) = me { self.msg = c2s::OutClientConnectionInfoRequestMessage::new(&mut std::iter::once(c2s::OutClientConnectionInfoRequestPart { client_id: me })).send_with_result(con).ok(); } } }
-        let shaky = con.get_network_stats().is_ok_and(|s| s.rtt_dev > Duration::from_millis(70));
+        if con.get_network_stats().is_ok_and(|s| s.rtt_dev > Duration::from_millis(70)) { self.shook = Some(std::time::Instant::now()); } let shaky = self.shook.is_some_and(|s| s.elapsed().as_secs() < 9);
         let step = |v: f32| (v * 20.0).round() as u32 * 5; // per cent, in fives: the number is a hint, not a meter
         let now = json!({ "who": self.blame.look(shaky).into_iter().map(|(c, w, r)| json!([c.0, w.word(), step(r).max(5)])).collect::<Vec<_>>(), "up": if self.up >= 0.05 { step(self.up) } else { 0 } });
         if now != self.told { if !self.told.is_null() || now["up"] != 0 || now["who"].as_array().is_some_and(|w| !w.is_empty()) { emit("line", now.clone()); } self.told = now; }
@@ -320,12 +320,17 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         if tag(&sh) != "vox-io" { let _ = on_cmd(&mut con, NetCmd::Game, &sh, &emit); }
                     }
                     sign.look(&mut con, &emit, &req.address);
-                    for e in evs { on_event(&con, e, &sh, &emit, &mut bye); }
+                    desk.look(&con, &emit); let own = con.get_state().map(|s| s.own_client).ok();
+                    for e in evs { match &e {
+                        Event::PropertyChanged { id: PropertyId::ClientInputMuted(c) | PropertyId::ClientAwayMessage(c), .. } => line.blame.rest(*c),
+                        Event::PropertyChanged { id: PropertyId::ClientChannel(c), .. } => if Some(*c) == own { line.blame.clear() } else { line.blame.forget(*c) },
+                        _ => {}
+                    } on_event(&con, e, &sh, &emit, &mut bye); }
                 }
                 Some(Ok(StreamItem::NetworkStatsUpdated)) => { let (all, lost) = con.get_network_stats().map_or((0, 0), |s| s.voice_in()); line.blame.second(all, lost); }
                 // Faces, pictures of the chat and the server's icon are the only files ever asked for.
                 Some(Ok(StreamItem::FileUpload(h, f))) => if let Some(f) = shots.upload(h, f) { faces.upload(h, f) },
-                Some(Ok(StreamItem::FiletransferFailed(h, e))) => if !shots.failed(h, &e, &mut con, &emit) { if h.0 == sign.id { match &e { tsclientlib::Error::CommandError(e) => sign.failed(e.error, &emit, &req.address), e => tracing::warn!("server icon: {e}") } } faces.failed(h, &e, &emit) }
+                Some(Ok(StreamItem::FiletransferFailed(h, e))) => if !shots.failed(h, &e, &mut con, &req.address, &emit) { if h.0 == sign.id { match &e { tsclientlib::Error::CommandError(e) => sign.failed(e.error, &emit, &req.address), e => tracing::warn!("server icon: {e}") } } faces.failed(h, &e, &emit) }
                 Some(Ok(StreamItem::FileDownload(h, f))) => if let Some(f) = shots.download(h, f).and_then(|f| faces.download(h, f, &emit)).filter(|_| h.0 == sign.id) {
                     let (emit, address) = (emit.clone(), req.address.clone());
                     tokio::spawn(async move {
@@ -334,7 +339,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         if let (Ok(Ok(_)), true, Some(p)) = (r, b.len() as u64 == f.size, picture(&b)) { emit("icon", json!({ "address": address, "data": p })); }
                     });
                 }
-                Some(Ok(StreamItem::MessageResult(h, r))) => if desk.answer(&con, h, r.as_ref().err().map(|e| format!("{:?}", e.error)), &emit) || line.answer(h, r.is_err()) {} else if let Err(e) = r { if shots.answer(h, &format!("{:?}", e.error), &mut con, &emit) {} else if sign.msg == Some(h) { sign.failed(e.error, &emit, &req.address) } else if !faces.answer(h, &format!("{:?}", e.error), &emit) { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })) } },
+                Some(Ok(StreamItem::MessageResult(h, r))) => if desk.answer(&con, h, r.as_ref().err().map(|e| format!("{:?}", e.error)), &emit) || line.answer(h, r.is_err()) || shots.told(h, r.as_ref().err().map(|e| format!("{:?}", e.error)).as_deref(), &mut con, &emit) {} else if let Err(e) = r { if shots.answer(h, &format!("{:?}", e.error), &mut con, &emit) {} else if sign.msg == Some(h) { sign.failed(e.error, &emit, &req.address) } else if !faces.answer(h, &format!("{:?}", e.error), &emit) { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })) } },
                 Some(Ok(StreamItem::IdentityLevelIncreasing(l))) => emit("status", json!({ "state": "identity", "level": l })),
                 Some(Ok(StreamItem::DisconnectedTemporarily(_))) => {
                     up = false; faces.lost(); shots.lost(&emit); desk.lost(&emit); line.lost(&emit); sign.icon = None;
@@ -376,12 +381,12 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 Some(c) => {
                     let gone = match &c { NetCmd::Away { on, .. } => *on, _ => away };
                     let now = if matches!(c, NetCmd::Mutes) { mutes() } else { told };
-                    if let Err(e) = on_cmd(&mut con, c, &sh, &emit) { let (code, detail) = err_code(&e); emit("error", json!({ "code": code, "detail": detail })); } else { away = gone; told = now; }
+                    if let Err(e) = on_cmd(&mut con, c, &sh, &emit) { let (code, detail) = err_code(&e); emit("error", json!({ "code": code, "detail": detail })); } else { if told.1 != now.1 { line.blame.clear(); } away = gone; told = now; }
                 }
             },
             Some(d) = frx.recv() => faces.done(d, &mut con, &emit),
             Some(d) = srx.recv() => shots.done(d, &mut con, &req.address, &emit),
-            _ = pics.tick() => if up { shots.tick(&mut con, &emit); let mine = sh.face.lock().unwrap().clone(); faces.tick(&mut con, &mine, &emit) },
+            _ = pics.tick() => if up { desk.look(&con, &emit); shots.tick(&mut con, &emit); let mine = sh.face.lock().unwrap().clone(); faces.tick(&mut con, &mine, &emit) },
             _ = log.tick() => voice.report(&sh),
             _ = tick.tick() => {
                 voice.peak = voice.peak.max(f32::from_bits(sh.mic_db.load(Relaxed)));

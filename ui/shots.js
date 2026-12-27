@@ -21,9 +21,11 @@ function fillShot(b) {
   if (h.url) b.replaceChildren(el('img', { src: h.url, alt: tr('عکس'), draggable: false, onload: () => { const l = $('#log'); if (b.stick) { b.stick = false; l.scrollTop = l.scrollHeight; } } })); else b.replaceChildren(el('span', {}, h.gone ? tr('این عکس پاک شده') : h.why ? /FileNotFound|InvalidPath/i.test(h.why) ? tr('این عکس دیگه روی سرور نیست') : shotWhy(h.why) : h.wait ? tr('عکس داره میاد…') : tr('دیدن عکس')));
 }
 function shotBox(s) {
-  const b = el('button.shot', { type: 'button', title: tr('بزرگ دیدن'), onclick: () => { const h = shots.get(s.key); h?.url ? bigShot(h.url, s.path.slice(s.path.lastIndexOf('/') + 1)) : h?.gone || getShot(s); drawShot(s.key); } });
+  const b = el('button.shot', { type: 'button', title: tr('بزرگ دیدن'), onclick: () => { const h = shots.get(s.key); if (h?.url) return bigShot(h.url, s.path.slice(s.path.lastIndexOf('/') + 1)); if (h?.gone) return; if (h?.why === 'ChannelInvalidPassword') return askPass(s.channel, () => { for (const [k, v] of shots) if (v.why === h.why) shots.set(k, {}); getShot(s); drawShot(s.key); }); getShot(s); drawShot(s.key); } });
   b.dataset.key = s.key; b.s = s; b.stick = true; if (!shots.has(s.key)) getShot(s); fillShot(b); return b;
 }
+/** Somebody brought into a locked room never typed its password, but its files want it. */
+async function askPass(ch, then) { if ($('#dlg').open) return; const p = await ask(tr('رمز {0}', roomName(ch)), { type: 'password' }); if (p && state) { roomPass.set(ch, p); then(); } }
 const drawShot = key => { for (const b of $('#log').querySelectorAll('.shot')) if (b.dataset.key === key) fillShot(b); };
 function keepShot(key, v) {
   shots.delete(key); shots.set(key, v); let n = 0; const had = [...shots.entries()].filter(([, h]) => h.url).reverse();
@@ -46,18 +48,26 @@ async function shrink(file) {
 /** It waits above the text until it is sent: what is in the clipboard is not always meant for everybody. */
 async function offerShot(file) {
   if (!state) return; if (tab !== 'channel') return toast(tr('عکس فقط توی چت کانال می‌ره'));
-  try { pending = { url: await shrink(file) }; } catch { return toast(tr('این فایل عکس نیست')); } shotTray(); $('#sayIn').focus();
+  const busy = () => pending?.no && (toast(tr('عکس قبلی هنوز داره می‌ره')), true); if (busy()) return;
+  let url; try { url = await shrink(file); } catch { return toast(tr('این فایل عکس نیست')); } if (!state || busy()) return; pending = { url }; shotTray(); $('#sayIn').focus();
 }
 function shotTray() {
   const t = $('#tray'); t.hidden = !pending || tab !== 'channel'; if (t.hidden) return t.replaceChildren();
   t.classList.toggle('going', !!pending.no); t.replaceChildren(el('img', { src: pending.url, alt: tr('عکس') }), el('span', { role: 'status' }, pending.no ? tr('داره می‌ره…') : tr('Enter بزن تا بره')), pending.no ? '' : el('button.x', { type: 'button', ariaLabel: tr('حذف عکس'), title: tr('حذف عکس'), onclick: () => { pending = null; shotTray(); $('#sayIn').focus(); } }, '✕'));
 }
 function sendShot() { if (!pending || pending.no || !state) return; pending.no = ++shotNo; net({ op: 'picture', no: pending.no, data: pending.url, password: passOf(mine()?.channel) }); shotTray(); }
-function onShotSent({ no, ok, key, code }) { const p = pending; if (p?.no !== no) return; if (ok) { shots.set(key, { url: p.url }); pending = null; } else { p.no = 0; toast(shotWhy(code)); } shotTray(); }
+/** First comes its name on the server, so our own picture is known when the message comes back; then whether the message arrived. */
+function onShotSent({ no, ok, key, code }) {
+  const p = pending; if (p?.no !== no) return; if (ok == null) return void shots.set(key, { url: p.url });
+  if (ok) pending = null; else { p.no = 0; if (code === 'ChannelInvalidPassword') askPass(mine()?.channel, sendShot); toast(shotWhy(code)); } shotTray();
+}
 async function dropShot(s) { if (await desk({ do: 'fileDrop', channel: Number(s.channel), path: s.path, password: passOf(s.channel) })) { shots.set(s.key, { gone: true }); drawShot(s.key); toast(tr('پاک شد')); } }
 const picIn = l => [...(l?.items || [])].find(i => i.kind === 'file' && /^image\//.test(i.type))?.getAsFile();
+const hasFile = e => [...(e.dataTransfer?.types || [])].includes('Files');
 function pickShot() { const i = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', onchange: () => { if (i.files[0]) offerShot(i.files[0]); } }); i.click(); }
 function wireShots() {
-  $('#sayIn').addEventListener('paste', e => { const f = picIn(e.clipboardData); if (f) { e.preventDefault(); offerShot(f); } });
-  const p = $('#pChat'); p.addEventListener('dragover', e => { if (dragged == null && [...e.dataTransfer.items].some(i => i.kind === 'file')) e.preventDefault(); }); p.addEventListener('drop', e => { const f = picIn(e.dataTransfer); if (f) { e.preventDefault(); offerShot(f); } });
+  $('#sayIn').addEventListener('paste', e => { const f = picIn(e.clipboardData); if (f && !e.clipboardData.getData('text/plain').trim()) { /* office programs put a picture beside the text */ e.preventDefault(); offerShot(f); } });
+  // A file that is dropped anywhere else would be opened in place of the app.
+  addEventListener('dragover', e => { if (!hasFile(e)) return; e.preventDefault(); if (!e.target.closest?.('#pChat')) e.dataTransfer.dropEffect = 'none'; });
+  addEventListener('drop', e => { if (!hasFile(e)) return; e.preventDefault(); if (!e.target.closest?.('#pChat')) return; const f = picIn(e.dataTransfer); f ? offerShot(f) : toast(tr('این فایل عکس نیست')); });
 }

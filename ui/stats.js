@@ -5,7 +5,7 @@ const DAYS = 60; let lastTally = 0, tallyT = 0, unsaved = 0, statSpan = 7;
 const dayKey = (back = 0) => { const d = new Date(); d.setDate(d.getDate() - back); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
 /** Adds what passed since the last call, by what was true until now; so it is called before anything changes. */
 function tally() {
-  const now = Date.now(), s = (now - lastTally) / 1000; lastTally = now; if (!state || !prefs.stats.on || !(s > 0) || s > 90) return; // the computer slept
+  const now = Date.now(), s = (now - lastTally) / 1000; lastTally = now; if (!state || lost || !prefs.stats.on || !(s > 0) || s > 90) return; // the computer slept
   const here = mine()?.channel, near = state.clients.filter(c => c.channel === here && c.id !== state.me && c.uid && !c.bot && !isBot(c)); if (!near.length) return;
   const S = prefs.stats, d = S.days[dayKey()] ??= { on: 0, me: 0, near: {}, talk: {}, games: {} }, add = (o, k) => { o[k] = (o[k] || 0) + s; };
   d.on += s; if (mic.tx) d.me += s; if (game?.name) add(d.games, game.name); for (const uid of new Set(near.map(c => c.uid))) add(d.near, uid); for (const c of near) { if (c.id in talk) add(d.talk, c.uid); S.names[c.uid] = c.real ?? c.name; }

@@ -174,3 +174,4 @@
 @media(max-height:640px){[data-theme=artech]{#app{grid-template-rows:minmax(0,1fr) 72px}#connect h1{font-size:28px;margin:0}#connect label input{height:44px;min-height:44px}#connect .go{min-height:44px}}}
 @media(max-width:1040px){[data-theme=artech] #support strong{font-size:21px}}
 [data-theme=artech]{.shot,#tray{border-radius:12px}#big img{border-radius:10px}.who .weak,#pop p.weak,.tile .st .bad,.tile.on .st .bad{color:#e9b36a}.shot span{border-radius:12px}}
+@media(max-width:960px){[data-theme=artech]{.ctl{gap:2px;padding-inline:6px}.ctl button{flex:0 1 40px;width:auto;min-width:0}.ctl .main,.ctl .main:hover{flex:none;width:48px;height:48px}}}

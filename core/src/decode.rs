@@ -4,15 +4,23 @@ use anyhow::{anyhow, bail, Result};
 use std::io::{Read, Seek, SeekFrom};
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}, Arc, Mutex};
 use symphonia::core::{
     audio::SampleBuffer, codecs::{Decoder, CODEC_TYPE_NULL}, errors::Error as SErr,
     formats::FormatReader, io::{MediaSource, MediaSourceStream}, meta::MetadataOptions, probe::Hint,
 };
 
-struct HttpSource(Mutex<Box<dyn Read + Send + Sync>>);
+/// Looking for the next sound can go on for ever in what a server sends without an end. So it ends here: when nobody wants it any more, or after
+/// this much without any sound (pictures in front of a song are large).
+const DRY: u64 = 16 << 20;
+#[derive(Clone, Default)]
+struct Leash { stop: Arc<AtomicBool>, dry: Arc<AtomicU64> }
+struct HttpSource(Mutex<Box<dyn Read + Send + Sync>>, Leash);
 impl Read for HttpSource {
-    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> { self.0.get_mut().unwrap().read(b) }
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        if self.1.stop.load(Relaxed) || self.1.dry.load(Relaxed) > DRY { return Err(std::io::Error::other("enough")); }
+        let n = self.0.get_mut().unwrap().read(b)?; self.1.dry.fetch_add(n as u64, Relaxed); Ok(n)
+    }
 }
 impl Seek for HttpSource {
     fn seek(&mut self, _: SeekFrom) -> std::io::Result<u64> { Err(std::io::ErrorKind::Unsupported.into()) }
@@ -27,17 +35,21 @@ pub struct Source {
     dec: Box<dyn Decoder>,
     track: u32,
     rs: Option<(u32, Resampler)>,
+    leash: Leash,
     pub duration: Option<f32>,
 }
 
 pub fn is_url(s: &str) -> bool { s.starts_with("http://") || s.starts_with("https://") }
 
 impl Source {
-    pub fn open(loc: &str) -> Result<Self> { Self::probe(loc, symphonia::default::get_probe(), None) }
+    pub fn open(loc: &str) -> Result<Self> { Self::probe(loc, symphonia::default::get_probe(), None, Leash::default()) }
+    /// A song for the bot, given up as soon as `stop` is set. `care`: a stranger named it.
+    pub fn song(loc: &str, care: bool, stop: Arc<AtomicBool>) -> Result<Self> { let l = Leash { stop, ..Default::default() }; if care { Self::stranger(loc, l) } else { Self::probe(loc, symphonia::default::get_probe(), None, l) } }
     /// A link somebody wrote into the chat. Only MP3, since broken files of the other kinds can bring the whole app down, and only from the
-    /// internet: nobody gets to knock at the router or at this computer that way.
-    pub fn stranger(loc: &str) -> Result<Self> { if !is_url(loc) { bail!("not a link"); } Self::probe(loc, &mp3(), Some(outside)) }
-    fn probe(loc: &str, probe: &symphonia::core::probe::Probe, who: Option<fn(&str) -> std::io::Result<Vec<SocketAddr>>>) -> Result<Self> {
+    /// internet: nobody gets to knock at this computer or at the others in the house that way. (Many routers answer inside to the address they have
+    /// outside, too; that one cannot be known here.)
+    fn stranger(loc: &str, l: Leash) -> Result<Self> { if !is_url(loc) { bail!("not a link"); } Self::probe(loc, &mp3(), Some(outside), l) }
+    fn probe(loc: &str, probe: &symphonia::core::probe::Probe, who: Option<fn(&str) -> std::io::Result<Vec<SocketAddr>>>, leash: Leash) -> Result<Self> {
         let mut hint = Hint::new();
         let src: Box<dyn MediaSource> = if is_url(loc) {
             let b = ureq::AgentBuilder::new().timeout_connect(std::time::Duration::from_secs(8)).timeout_read(std::time::Duration::from_secs(15));
@@ -50,7 +62,7 @@ impl Source {
                 t if t.starts_with("text/") => bail!("not-audio"),
                 _ => {}
             }
-            Box::new(HttpSource(Mutex::new(r.into_reader())))
+            Box::new(HttpSource(Mutex::new(r.into_reader()), leash.clone()))
         } else {
             if let Some(e) = Path::new(loc).extension().and_then(|e| e.to_str()) { hint.with_extension(e); }
             Box::new(std::fs::File::open(loc)?)
@@ -62,12 +74,13 @@ impl Source {
         let duration = match (t.codec_params.n_frames, t.codec_params.sample_rate) {
             (Some(n), Some(r)) => Some(n as f32 / r as f32), _ => None };
         let dec = symphonia::default::get_codecs().make(&t.codec_params, &Default::default())?;
-        Ok(Self { track: t.id, dec, fmt, rs: None, duration })
+        Ok(Self { track: t.id, dec, fmt, rs: None, leash, duration })
     }
 
     /// Appends decoded audio; `false` at the end.
     pub fn next(&mut self, out: &mut Vec<f32>) -> bool {
         loop {
+            if self.leash.stop.load(Relaxed) { return false; }
             let p = match self.fmt.next_packet() { Ok(p) => p, Err(_) => return false };
             if p.track_id() != self.track { continue; }
             let a = match self.dec.decode(&p) { Ok(a) => a, Err(SErr::DecodeError(_)) => continue, Err(_) => return false };
@@ -80,7 +93,7 @@ impl Source {
                 _ => sb.samples().chunks_exact(ch).flat_map(|c| [c[0], c[1]]).collect(),
             };
             if self.rs.as_ref().map(|r| r.0) != Some(spec.rate) { self.rs = Some((spec.rate, Resampler::new(spec.rate, 48000, 2))); }
-            self.rs.as_mut().unwrap().1.push(&st, out);
+            self.rs.as_mut().unwrap().1.push(&st, out); if !st.is_empty() { self.leash.dry.store(0, Relaxed); }
             return true;
         }
     }
@@ -90,13 +103,19 @@ impl Source {
 pub fn load_clip(path: &str, max_s: usize) -> Result<Vec<f32>> { whole(Source::open(path)?, max_s) }
 /// The same for a file of a stranger: nothing but MP3 is even looked at. Broken files of the other kinds can bring the whole app down.
 pub fn load_mp3(path: &str, max_s: usize) -> Result<Vec<f32>> {
-    whole(Source::probe(path, &mp3(), None)?, max_s)
+    whole(Source::probe(path, &mp3(), None, Leash::default())?, max_s)
 }
 fn mp3() -> symphonia::core::probe::Probe { let mut p = symphonia::core::probe::Probe::default(); p.register_all::<symphonia::default::formats::MpaReader>(); p }
 fn outside(place: &str) -> std::io::Result<Vec<SocketAddr>> {
-    let l: Vec<_> = place.to_socket_addrs()?.filter(|a| public(a.ip())).collect();
+    let l: Vec<_> = place.to_socket_addrs()?.filter(|a| public(a.ip()) && !at_home(a)).collect();
     if l.is_empty() { Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "not on the internet")) } else { Ok(l) }
 }
+/// The way there tells the address of this computer (nothing is sent for that). With the new addresses the whole house has the same first half.
+fn at_home(a: &SocketAddr) -> bool {
+    let me = std::net::UdpSocket::bind(if a.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" }).and_then(|s| { s.connect(a)?; s.local_addr() });
+    me.is_ok_and(|m| same_house(m.ip(), a.ip()))
+}
+fn same_house(a: IpAddr, b: IpAddr) -> bool { match (a, b) { (IpAddr::V6(a), IpAddr::V6(b)) => a.segments()[..4] == b.segments()[..4], (a, b) => a == b } }
 fn public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(i) => { let [a, b, c, _] = i.octets(); !(i.is_private() || i.is_loopback() || i.is_link_local() || i.is_multicast() || a == 0 || a >= 240 || (a == 100 && (64..128).contains(&b)) || (a == 192 && b == 0 && c == 0) || (a == 198 && (b == 18 || b == 19))) }
@@ -132,8 +151,21 @@ mod tests {
         for a in ["127.0.0.1", "10.1.2.3", "192.168.1.1", "172.20.0.1", "169.254.1.1", "100.64.0.1", "0.0.0.0", "255.255.255.255", "::1", "fe80::1", "fd00::1", "::ffff:192.168.1.1", "2002:c0a8:0101::", "64:ff9b::c0a8:101"] { assert!(!public(a.parse().unwrap()), "{a}"); }
         for a in ["1.1.1.1", "185.1.2.3", "2606:4700::1111"] { assert!(public(a.parse().unwrap()), "{a}"); }
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); l.set_nonblocking(true).unwrap();
-        assert!(Source::stranger(&format!("http://{}/a.mp3", l.local_addr().unwrap())).is_err() && l.accept().is_err());
-        assert!(Source::stranger("/etc/passwd").is_err());
+        assert!(Source::song(&format!("http://{}/a.mp3", l.local_addr().unwrap()), true, Default::default()).is_err() && l.accept().is_err());
+        assert!(Source::song("/etc/passwd", true, Default::default()).is_err());
+        for (a, b, home) in [("2001:db8:1:2::5", "2001:db8:1:2:9::1", true), ("2001:db8:1:2::5", "2001:db8:1:3::5", false), ("9.9.9.9", "9.9.9.9", true), ("9.9.9.9", "9.9.9.8", false)] { assert_eq!(same_house(a.parse().unwrap(), b.parse().unwrap()), home); }
+    }
+    /// A server that sends frames nobody can play, without an end.
+    fn endless() -> String {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); let a = l.local_addr().unwrap();
+        std::thread::spawn(move || for s in l.incoming() { let mut s = s.unwrap(); std::thread::spawn(move || { use std::io::Write; let _ = s.read(&mut [0; 1024]); let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\n\r\n"); let mut f = vec![0u8; 417]; f[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0]); let good = f.repeat(8); let _ = s.write_all(&good); while s.write_all(&[0; 65536]).is_ok() {} }); });
+        format!("http://{a}/a.mp3")
+    }
+    #[test]
+    fn what_never_ends_is_given_up() {
+        let url = endless(); let mut out = vec![];
+        let mut s = Source::song(&url, false, Default::default()).unwrap(); let t = std::time::Instant::now(); while s.next(&mut out) { assert!(out.len() < 48000); } assert!(t.elapsed().as_secs() < 20);
+        let stop = Arc::new(AtomicBool::new(false)); let mut s = Source::song(&url, false, stop.clone()).unwrap(); stop.store(true, Relaxed); assert!(!s.next(&mut out));
     }
     #[test]
     fn wav_roundtrip() {

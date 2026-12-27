@@ -33,7 +33,7 @@ struct Open { no: u32, msg: MessageHandle, what: What }
 enum What { Plain, About(u64), Bans, Complaints, Keys, KeyNew, Server }
 
 #[derive(Default)]
-pub struct Desk { open: Vec<Open>, rows: Vec<(What, Value)> }
+pub struct Desk { late: Vec<(u32, u64, std::time::Instant)>, open: Vec<Open>, rows: Vec<(What, Value)> }
 
 fn some(s: &str) -> Option<std::borrow::Cow<'_, str>> { (!s.trim().is_empty()).then(|| s.trim().into()) }
 fn secret(p: &Option<String>) -> (Option<bool>, Option<std::borrow::Cow<'static, str>>) { match p.as_deref() { None => (None, None), Some("") => (Some(false), Some("".into())), Some(p) => (Some(true), Some(tsproto_types::crypto::encode_password(p.as_bytes()).into())) } }
@@ -81,7 +81,13 @@ impl Desk {
     pub fn ask(&mut self, con: &mut Connection, no: u32, a: Ask, emit: &Emit) {
         match send(con, a) { Ok((msg, what)) => self.open.push(Open { no, msg, what }), Err(e) => { tracing::warn!("admin: {e}"); say(emit, no, Some("lost".into()), json!(null)); } }
     }
-    pub fn lost(&mut self, emit: &Emit) { for o in self.open.drain(..) { say(emit, o.no, Some("lost".into()), json!(null)); } self.rows.clear(); }
+    /// The text of a channel comes by another road than the word that all is well, and may be later than that. Known or not, after two
+    /// seconds the page hears what there is; nothing at all means that we do not know it.
+    pub fn look(&mut self, con: &Connection, emit: &Emit) {
+        let Ok(s) = con.get_state() else { return };
+        self.late.retain(|(no, ch, at)| { let t = s.channels.get(&ChannelId(*ch)).and_then(|c| c.optional_data.as_ref()).map(|o| &o.description); let wait = t.is_none() && at.elapsed().as_secs() < 2; if !wait { say(emit, *no, None, json!(t)); } wait });
+    }
+    pub fn lost(&mut self, emit: &Emit) { for l in self.late.drain(..) { say(emit, l.0, Some("lost".into()), json!(null)); } for o in self.open.drain(..) { say(emit, o.no, Some("lost".into()), json!(null)); } self.rows.clear(); }
     /// Rows come before the answer they belong to. Without an open question nobody wants them.
     pub fn hear(&mut self, m: &InMessage) {
         let mut put = |w: What, v: Value| if self.open.iter().any(|o| o.what == w) && self.rows.len() < 5000 { self.rows.push((w, v)); };
@@ -101,7 +107,7 @@ impl Desk {
         let code = code.filter(|c| !(c.ends_with("EmptyResult") && matches!(o.what, What::Bans | What::Complaints | What::Keys)));
         let s = con.get_state().ok();
         let data = match o.what {
-            What::About(ch) => json!(s.and_then(|s| Some(s.channels.get(&ChannelId(ch))?.optional_data.as_ref()?.description.clone())).unwrap_or_default()),
+            What::About(ch) if code.is_none() => { self.late.push((o.no, ch, std::time::Instant::now())); self.look(con, emit); return true; }
             What::Server => s.map_or(json!(null), |s| { let v = &s.server; json!({ "name": v.name, "welcome": v.welcome_message, "slots": v.max_clients, "locked": v.optional_data.as_ref().is_some_and(|o| o.has_password), "up": v.optional_data.as_ref().map(|o| o.uptime.whole_seconds()), "version": v.version.split_whitespace().next(), "os": v.platform }) }),
             _ => json!(rows),
         };

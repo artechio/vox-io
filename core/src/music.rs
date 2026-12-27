@@ -89,7 +89,7 @@ fn decode(loc: String, care: bool, stop: Arc<AtomicBool>) -> Receiver<Msg> {
     if let Some((pid, _)) = apps::parse(&loc) { return listen(pid, stop); }
     let (tx, rx) = sync_channel(75); // 1.5 s ahead
     std::thread::spawn(move || {
-        let mut s = match if care { Source::stranger(&loc) } else { Source::open(&loc) } { Ok(s) => s, Err(e) => { let _ = tx.send(Msg::Fail(e.to_string())); return; } };
+        let mut s = match Source::song(&loc, care, stop.clone()) { Ok(s) => s, Err(e) => { let _ = tx.send(Msg::Fail(e.to_string())); return; } };
         let _ = tx.send(Msg::Meta(s.duration));
         let mut b = Vec::new();
         loop {
@@ -182,19 +182,21 @@ impl Player {
             match self.rx.as_ref()?.try_recv() {
                 Ok(Msg::Meta(d)) => { self.dur = d; self.dirty = true; }
                 Ok(Msg::Pcm(mut p)) => {
-                    self.fails = 0; self.pos += 0.02;
+                    self.pos += 0.02; if self.pos > 1.0 { self.fails = 0; }
                     if loud(&p) { self.still = 0; }
                     let g = self.volume * self.volume;
                     for v in p.iter_mut() { *v = soft_clip(*v * g); }
                     return Some(p);
                 }
-                Ok(Msg::Fail(e)) => { self.theirs = !self.queue[self.cur?].by.is_empty() || self.queue[self.cur?].care; self.error = Some(format!("{}\n{e}", title(&self.queue[self.cur?].loc))); self.fails += 1; self.skip(); return None; }
-                Ok(Msg::End) => { self.skip(); return None; }
+                Ok(Msg::Fail(e)) => { self.flop(&e); return None; }
+                // A song without a sound is a broken one; a link that is over at once would be asked for again and again with repeat.
+                Ok(Msg::End) => { if self.pos == 0.0 { self.flop("not-audio"); } else { if self.pos < 1.0 && self.cur.is_some_and(|c| is_url(&self.queue[c].loc)) { self.fails += 1; } else { self.fails = 0; } self.skip(); } return None; }
                 Err(TryRecvError::Empty) => return None,
-                Err(TryRecvError::Disconnected) => { self.skip(); return None; }
+                Err(TryRecvError::Disconnected) => { if self.pos == 0.0 { self.fails += 1; } self.skip(); return None; }
             }
         }
     }
+    fn flop(&mut self, e: &str) { let Some(s) = self.cur.and_then(|c| self.queue.get(c)) else { return }; self.theirs = !s.by.is_empty() || s.care; self.error = Some(format!("{}\n{e}", title(&s.loc))); self.fails += 1; self.skip(); }
     pub fn view(&self, state: &str, channel: Option<u64>) -> serde_json::Value {
         json!({ "state": state, "queue": self.queue.iter().map(|q| title(&q.loc)).collect::<Vec<_>>(), "by": self.queue.iter().map(|q| &q.name).collect::<Vec<_>>(), "cur": self.cur, "playing": self.playing, "live": self.cur.is_some_and(|c| apps::parse(&self.queue[c].loc).is_some()), "quiet": self.still > 150, "repeat": self.repeat,
             "volume": self.volume, "pos": self.pos, "dur": self.dur, "channel": channel.map(|c| c.to_string()) })
@@ -202,14 +204,15 @@ impl Player {
     fn t(&self, en: &str, fa: &str) -> String { if self.rules.fa { fa } else { en }.into() }
     fn upcoming(&self) -> std::ops::Range<usize> { self.cur.map_or(self.queue.len(), |c| c + 1)..self.queue.len() }
     /// May they add one more? Otherwise why not.
-    fn room(&mut self, who: &Who) -> Result<(), String> {
+    fn room(&self, who: &Who) -> Result<(), String> {
         if !who.owner && !self.rules.songs { return Err(self.t("Only the one who brought me can add songs.", "فقط کسی که من رو آورده می‌تونه آهنگ اضافه کنه.")); }
         if !who.owner && self.queue[self.upcoming()].iter().filter(|s| s.by == who.uid).count() >= EACH { return Err(self.t("You have 5 songs waiting; let some of them play first.", "۵ تا آهنگت توی صفه؛ بذار چندتاش پخش شه.")); }
-        // What was played makes room.
-        if self.queue.len() >= ALL { let c = self.cur.unwrap_or(self.queue.len()); self.queue.drain(..c); if self.cur.is_some() { self.cur = Some(0); } }
-        if self.queue.len() >= ALL { return Err(self.t("The queue is full.", "صف پره.")); } Ok(())
+        if self.queue.len() - self.played() >= ALL { return Err(self.t("The queue is full.", "صف پره.")); } Ok(())
     }
+    /// How many are over and will not come again: they make room for new ones.
+    fn played(&self) -> usize { if self.repeat { 0 } else { self.cur.unwrap_or(self.queue.len()) } }
     fn put(&mut self, loc: String, care: bool, who: &Who) -> String {
+        let old = (self.queue.len() + 1).saturating_sub(ALL).min(self.played()); self.queue.drain(..old); self.cur = self.cur.map(|c| c - old);
         let name = title(&loc); let n = self.queue[self.upcoming()].len(); let idle = self.cur.is_none();
         self.add(Song { loc, by: if who.owner { String::new() } else { who.uid.clone() }, name: if who.owner { String::new() } else { tidy(&who.name) }, care });
         if idle { format!("▶ {}", tidy(&name)) } else { format!("+ {} ({})", tidy(&name), n + 1) }
@@ -219,9 +222,9 @@ impl Player {
         let Some(p) = file else { return format!("{} {}", self.t("Not found:", "پیدا نشد:"), tidy(words)) };
         match self.room(who) { Ok(()) => self.put(p.to_string_lossy().into_owned(), false, who), Err(e) => e }
     }
-    /// What people in the channel may do. `ears`: how many of them listen. Files are only ever named, never given as a path; links are
+    /// What people in the channel may do. `ears`: those who listen. Files are only ever named, never given as a path; links are
     /// opened with care (`Source::stranger`), and those of others only when the owner allows it, since the address of this computer shows.
-    pub fn chat(&mut self, text: &str, who: &Who, ears: usize) -> Say {
+    pub fn chat(&mut self, text: &str, who: &Who, ears: &[String]) -> Say {
         let text = text.trim(); let (word, rest) = text.split_once(char::is_whitespace).unwrap_or((text, "")); let rest = crate::music::bare(rest.trim());
         let number = |s: &str| s.chars().map(|c| match c { '۰'..='۹' => char::from(b'0' + (c as u32 - '۰' as u32) as u8), c => c }).collect::<String>().trim_end_matches(['%', '٪']).parse::<usize>().ok();
         let next = self.upcoming(); let own = who.owner || self.cur.is_some_and(|c| self.queue[c].by == who.uid);
@@ -240,7 +243,7 @@ impl Player {
                 Say::Text(match hit { Some((l, care)) => self.put(l, care, who), None => self.t("I have no folder to look in. Send a direct link, or ask the one who brought me to choose a folder.", "پوشه‌ای ندارم که بگردم. لینک مستقیم بفرست، یا به کسی که من رو آورده بگو یه پوشه انتخاب کنه.") })
             }
             "!skip" | "!next" | "!s" | "!بعدی" => {
-                if self.cur.is_none() { return Say::Nothing; } self.votes.insert(who.uid.clone()); let need = if ears <= 2 { 1 } else { ears.div_ceil(2) };
+                if self.cur.is_none() { return Say::Nothing; } self.votes.retain(|v| ears.contains(v)); self.votes.insert(who.uid.clone()); let need = if ears.len() <= 2 { 1 } else { ears.len().div_ceil(2) };
                 if own || self.votes.len() >= need { self.apply(MusicCmd::Next); return Say::Nothing; }
                 Say::Text(if self.rules.fa { format!("⏭ {} از {}؛ بقیه هم ‎!skip بنویسن", self.votes.len(), need) } else { format!("⏭ {} of {}: others write !skip, too", self.votes.len(), need) })
             }
@@ -262,7 +265,7 @@ impl Player {
             }
             // Everybody clears away their own.
             "!clear" | "!خالی" => { let c = self.cur; let mut i = 0; self.queue.retain(|s| { let stays = Some(i) == c || c.is_some_and(|c| i < c) || !(who.owner || s.by == who.uid); i += 1; stays }); self.dirty = true; Say::Nothing }
-            "!help" | "!کمک" => Say::Text(self.t("!play name or link · !skip · !queue · !np · !pause · !resume · !prev · !vol 40 · !remove 2 · !clear · !shuffle · !loop", "‎!play اسم یا لینک · ‎!skip بعدی · ‎!queue صف · ‎!np چی پخش می‌شه · ‎!pause · ‎!resume · ‎!prev قبلی · ‎!vol 40 · ‎!remove 2 · ‎!clear · ‎!shuffle قاطی · ‎!loop تکرار")),
+            "!help" | "!کمک" => Say::Text(self.t("♪ !play name or link · !skip · !queue · !np · !pause · !resume · !prev · !vol 40 · !remove 2 · !clear · !shuffle · !loop", "‎!play اسم یا لینک · ‎!skip بعدی · ‎!queue صف · ‎!np چی پخش می‌شه · ‎!pause · ‎!resume · ‎!prev قبلی · ‎!vol 40 · ‎!remove 2 · ‎!clear · ‎!shuffle قاطی · ‎!loop تکرار")),
             _ => Say::Nothing,
         }
     }
@@ -316,9 +319,9 @@ pub async fn run(req: ConnectReq, id: Identity, channel: Option<u64>, volume: f3
                             if invoker.id == s.own_client { continue; }
                             // Another bot must not talk to this one for ever.
                             let Some(uid) = invoker.uid.as_ref().map(|u| u.to_string()) else { continue }; if s.clients.get(&invoker.id).is_some_and(|c| c.metadata == "vox-io-bot") { continue; }
-                            let here = s.clients.get(&s.own_client).map(|c| c.channel); let ears = s.clients.values().filter(|c| Some(c.channel) == here && c.id != s.own_client && !c.output_muted && c.metadata != "vox-io-bot" && matches!(c.client_type, tsclientlib::ClientType::Normal)).count();
+                            let here = s.clients.get(&s.own_client).map(|c| c.channel); let ears = s.clients.values().filter(|c| Some(c.channel) == here && c.id != s.own_client && !c.output_muted && c.metadata != "vox-io-bot" && matches!(c.client_type, tsclientlib::ClientType::Normal)).filter_map(|c| c.uid.as_ref().map(|u| u.to_string())).collect::<Vec<_>>();
                             let who = Who { owner: !p.rules.owner.is_empty() && uid == p.rules.owner, uid, name: invoker.name.clone() };
-                            match p.chat(&message, &who, ears) {
+                            match p.chat(&message, &who, &ears) {
                                 Say::Nothing => {}
                                 Say::Text(t) => tell(&mut con, &t),
                                 // Reading a large folder takes a while, and the music goes on meanwhile.
@@ -395,35 +398,36 @@ mod tests {
         assert!(p.cur.is_none());
     }
     fn who(n: &str) -> Who { Who { uid: n.into(), name: n.into(), owner: n == "me" } }
+    fn ears(n: usize) -> Vec<String> { ["a", "b", "c", "d", "e", "f", "g", "h", "i"][..n].iter().map(|s| s.to_string()).collect() }
     fn said(s: Say) -> String { match s { Say::Text(t) => t, s => format!("{s:?}") } }
     #[test]
     fn chat_controls() {
         let mut p = Player::new(1.0); let me = who("me");
         p.apply(MusicCmd::Add { items: vec![wav("hs_c.wav", 2.0), wav("hs_d.wav", 2.0)] });
-        assert!(said(p.chat("!np", &me, 2)).starts_with("♪ hs_c · 0:00"));
-        p.chat("!skip", &me, 9); assert_eq!(p.cur, Some(1));
-        p.chat("!vol ۴۰٪", &me, 2); assert!((p.volume - 0.4).abs() < 1e-6);
-        p.chat("!pause", &me, 2); assert!(!p.playing);
-        p.chat("!play", &me, 2); assert!(p.playing && p.cur == Some(1));
-        assert_eq!(p.chat("hello !skip", &me, 2), Say::Nothing);
+        assert!(said(p.chat("!np", &me, &ears(2))).starts_with("♪ hs_c · 0:00"));
+        p.chat("!skip", &me, &ears(9)); assert_eq!(p.cur, Some(1));
+        p.chat("!vol ۴۰٪", &me, &ears(2)); assert!((p.volume - 0.4).abs() < 1e-6);
+        p.chat("!pause", &me, &ears(2)); assert!(!p.playing);
+        p.chat("!play", &me, &ears(2)); assert!(p.playing && p.cur == Some(1));
+        assert_eq!(p.chat("hello !skip", &me, &ears(2)), Say::Nothing);
     }
     #[test]
     fn what_others_may_add() {
         let mut p = Player::new(1.0); let (a, b) = (who("a"), who("b")); p.apply(MusicCmd::Add { items: vec![wav("hs_e.wav", 2.0)] });
-        assert!(said(p.chat("!play http://x.example/a.mp3", &a, 2)).starts_with("Only the one") && p.queue.len() == 1);
+        assert!(said(p.chat("!play http://x.example/a.mp3", &a, &ears(2))).starts_with("Only the one") && p.queue.len() == 1);
         p.apply(MusicCmd::Rules { songs: true, links: false, folder: String::new(), owner: "me".into(), fa: false });
-        assert!(said(p.chat("!play http://x.example/a.mp3", &a, 2)).starts_with("Links are") && p.queue.len() == 1);
-        p.chat("!play [URL]http://x.example/a.mp3[/URL]", &who("me"), 2); assert!(p.queue[1].loc == "http://x.example/a.mp3" && p.queue[1].care && p.queue[1].by.is_empty());
-        assert!(said(p.chat("!play https://www.youtube.com/watch?v=1", &who("me"), 2)).starts_with("That site"));
-        assert!(said(p.chat("!play C:\\Windows\\win.ini", &a, 2)).starts_with("I have no folder"));
-        for _ in 0..EACH { assert!(said(p.chat("!play HS e", &a, 2)).starts_with("+ hs_e")); } assert!(said(p.chat("!play hs_e", &a, 2)).starts_with("You have 5"));
-        assert!(said(p.chat("!remove 2", &b, 2)).starts_with("That one")); assert_eq!(said(p.chat("!remove 2", &a, 2)), "− hs_e"); p.chat("!clear", &a, 2); assert_eq!((p.queue.len(), p.cur), (2, Some(0)));
+        assert!(said(p.chat("!play http://x.example/a.mp3", &a, &ears(2))).starts_with("Links are") && p.queue.len() == 1);
+        p.chat("!play [URL]http://x.example/a.mp3[/URL]", &who("me"), &ears(2)); assert!(p.queue[1].loc == "http://x.example/a.mp3" && p.queue[1].care && p.queue[1].by.is_empty());
+        assert!(said(p.chat("!play https://www.youtube.com/watch?v=1", &who("me"), &ears(2))).starts_with("That site"));
+        assert!(said(p.chat("!play C:\\Windows\\win.ini", &a, &ears(2))).starts_with("I have no folder"));
+        for _ in 0..EACH { assert!(said(p.chat("!play HS e", &a, &ears(2))).starts_with("+ hs_e")); } assert!(said(p.chat("!play hs_e", &a, &ears(2))).starts_with("You have 5"));
+        assert!(said(p.chat("!remove 2", &b, &ears(2))).starts_with("That one")); assert_eq!(said(p.chat("!remove 2", &a, &ears(2))), "− hs_e"); p.chat("!clear", &a, &ears(2)); assert_eq!((p.queue.len(), p.cur), (2, Some(0)));
     }
     #[test]
     fn the_next_song_needs_enough_of_them() {
         let mut p = Player::new(1.0); p.apply(MusicCmd::Add { items: (0..3).map(|_| wav("hs_f.wav", 2.0)).collect() });
-        assert_eq!(said(p.chat("!skip", &who("a"), 5)), "⏭ 1 of 3: others write !skip, too"); p.chat("!skip", &who("a"), 5); p.chat("!skip", &who("b"), 5); assert_eq!(p.cur, Some(0)); p.chat("!skip", &who("c"), 5); assert_eq!(p.cur, Some(1));
-        p.chat("!skip", &who("a"), 5); assert_eq!(p.cur, Some(1)); p.chat("!skip", &who("a"), 2); assert_eq!(p.cur, Some(2)); // two listeners: one is enough
+        assert_eq!(said(p.chat("!skip", &who("a"), &ears(5))), "⏭ 1 of 3: others write !skip, too"); p.chat("!skip", &who("a"), &ears(5)); p.chat("!skip", &who("b"), &ears(5)); assert_eq!(p.cur, Some(0)); p.chat("!skip", &who("c"), &ears(5)); assert_eq!(p.cur, Some(1));
+        p.chat("!skip", &who("a"), &ears(5)); assert_eq!(p.cur, Some(1)); p.chat("!skip", &who("a"), &ears(2)); assert_eq!(p.cur, Some(2)); // two listeners: one is enough
     }
     #[test]
     fn songs_are_found_by_their_names() {
@@ -436,5 +440,22 @@ mod tests {
     fn shuffling_leaves_what_plays() {
         let mut p = Player::new(1.0); p.queue = (0..20).map(|i| Song { loc: i.to_string(), ..Default::default() }).collect(); p.cur = Some(4); let was = p.queue.clone(); p.apply(MusicCmd::Shuffle);
         assert!(p.queue[..5] == was[..5] && p.queue != was); let mut l: Vec<_> = p.queue.iter().map(|s| s.loc.parse::<i32>().unwrap()).collect(); l.sort(); assert_eq!(l, (0..20).collect::<Vec<_>>());
+    }
+    #[test]
+    fn a_full_queue_keeps_what_repeats() {
+        let mut p = Player::new(1.0); p.queue = (0..ALL + 50).map(|i| Song { loc: format!("/nope/{i}.mp3"), ..Default::default() }).collect(); p.cur = Some(220);
+        p.apply(MusicCmd::Rules { songs: true, links: false, folder: "/nope".into(), owner: "me".into(), fa: false }); let a = who("a");
+        p.chat("!play https://www.youtube.com/watch?v=1", &a, &ears(2)); p.found("x", None, &a); assert_eq!((p.queue.len(), p.cur), (ALL + 50, Some(220))); // refused: nothing goes
+        p.repeat = true; assert!(p.found("x", Some("/nope/x.mp3".into()), &a).starts_with("The queue is full") && p.queue.len() == ALL + 50);
+        p.repeat = false; p.found("x", Some("/nope/x.mp3".into()), &a); assert_eq!((p.queue.len(), p.cur, title(&p.queue[169].loc)), (ALL, Some(169), "220".into()));
+    }
+    #[test]
+    fn songs_without_a_sound_do_not_go_round_for_ever() {
+        let f = wav("hs_empty.wav", 0.0); let mut p = Player::new(1.0); p.repeat = true; p.apply(MusicCmd::Add { items: vec![f] }); assert_eq!(pull(&mut p, 5), 0); assert!(p.cur.is_none() && p.error.is_some());
+    }
+    #[test]
+    fn who_left_has_no_vote() {
+        let mut p = Player::new(1.0); p.apply(MusicCmd::Add { items: vec![wav("hs_v.wav", 2.0), wav("hs_w.wav", 2.0)] }); let here = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        for v in ["a", "b"] { p.chat("!skip", &who(v), &here(&["a", "b", "c", "d", "e", "f"])); } p.chat("!skip", &who("c"), &here(&["c", "d", "e", "f"])); assert_eq!(p.cur, Some(0)); p.chat("!skip", &who("d"), &here(&["c", "d", "e", "f"])); assert_eq!(p.cur, Some(1));
     }
 }

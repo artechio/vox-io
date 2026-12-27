@@ -139,7 +139,7 @@ $('#connect').onsubmit = async e => {
   enterServer(s); // same place again: it keeps its icon
 };
 function onStatus(s) {
-  lost = s.state === 'reconnecting';
+  tally(); lost = s.state === 'reconnecting';
   if (s.state === 'on') {
     hello(''); body.dataset.view = 'app';
     if (current && !current.gone && !prefs.servers.includes(current)) { prefs.servers = [...prefs.servers.filter(x => x.address !== current.address), current]; if (current.password && !current.password.startsWith('dpapi:')) current.password = ''; }
@@ -163,7 +163,10 @@ const isBot = c => music.state === 'on' && (c.real ?? c.name) === prefs.botName;
 let troubles = new Map(), netNow = null, upLoss = 0;
 /** Whose line is bad, see `core/src/blame.rs`. */
 const TROUBLE = { them: 'قطعی از نت خودشه', me: 'قطعی از نت توئه', server: 'قطعی از سروره' };
-function onLine(l) { troubles = new Map(l.who.map(([id, w, p]) => [id, [w, p]])); upLoss = l.up; drawNet(); if (state) { drawRooms(); drawTiles(false); } }
+function onLine(l) {
+  const sig = () => [...troubles].map(([id, [w]]) => id + w).join(), was = sig(); troubles = new Map(l.who.map(([id, w, p]) => [id, [w, p]])); upLoss = l.up; drawNet();
+  if (state && sig() !== was) { if (dragged == null) drawRooms(); drawTiles(false); } // the list shows who, not how much
+}
 function drawNet() { if (!netNow || !state || lost) return; $('#net').textContent = tr('پینگ {0}', fa(Math.round(netNow.ping))) + (netNow.loss > .5 ? tr('، {0} صدا گم می‌شه', pct(netNow.loss.toFixed(0))) : '') + (upLoss ? tr('، صدات ناقص می‌رسه؛ نتت ضعیفه') : ''); }
 function onState(s) {
   tally(); if (state) for (const c of s.clients) if (c.begs != null && c.id !== s.me && c.channel === mine()?.channel && peers.has(c.id) && peers.get(c.id).begs == null) note('channel', tr('{0} اجازه‌ی حرف زدن می‌خواد', iso(nameFor(c.uid, c.name))), 'mic');
@@ -188,15 +191,15 @@ function onState(s) {
 const shutText = p => [p.mic || tr('میکروفون بسته'), p.ears || tr('نمی‌شنوه')].filter(t => t !== true).join(tr('، '));
 function drawRooms() {
   $('#rooms').oncontextmenu = e => roomMenu(null, e); const by = {}; for (const c of state.clients) (by[c.channel] ??= []).push(c);
-  const here = mine()?.channel, top = $('#rooms').scrollTop, out = [];
+  const here = mine()?.channel, top = $('#rooms').scrollTop, out = [], at = document.activeElement?.closest?.('#rooms > button')?.dataset;
   for (const c of state.channels) {
     const sp = c.depth === 0 && spacer(c.name), ppl = by[c.id] || [], pad = `${c.depth * 12}px`;
     if (sp && !ppl.length) { const t = sp[2].trim(), rule = !t || /^[\W_]{1,3}$/.test(t); out.push(el('.spacer' + (rule ? '.l' : sp[1] === 'c' ? '.c' : ''), { dir: 'auto', oncontextmenu: e => roomMenu(c, e) }, rule ? '' : t)); continue; }
     const b = el('button.room' + (c.id === here ? '.here' : ppl.length ? '.full' : ''), { onclick: () => enter(c), oncontextmenu: e => roomMenu(c, e), title: c.topic || '' }, el('span', { dir: 'auto' }, sp ? sp[2] : c.name), c.locked && svg(I.lock), ppl.length > 0 && el('em', {}, fa(ppl.length)));
-    b.style.marginInlineStart = pad; b.style.width = `calc(100% - ${pad})`; dropOn(b, c); out.push(b);
+    b.style.marginInlineStart = pad; b.style.width = `calc(100% - ${pad})`; b.dataset.room = c.id; dropOn(b, c); out.push(b);
     for (const p of ppl) { const w = el('button.who' + (p.id === state.me ? '.me' : ''), { onclick: () => greet(p.id), oncontextmenu: e => whoMenu(p.id, e) }, av(p), el('span', {}, p.name), p.game && el('small', { dir: 'auto', title: p.game }, p.game), troubles.has(p.id) && el('span.weak', { role: 'img', title: tr(TROUBLE[troubles.get(p.id)[0]]), ariaLabel: tr(TROUBLE[troubles.get(p.id)[0]]) }, svg(I.weak)), !isBot(p) && !(p.mic && p.ears) && el('span.shut', { role: 'img', title: shutText(p), ariaLabel: shutText(p) }, p.mic ? '' : svg([...I.mic, I.off]), p.ears ? '' : svg([...I.ear, I.off]))); w.dataset.id = p.id; w.draggable = true; w.ondragstart = e => { dragged = p.id; e.dataTransfer.setData('text/plain', p.name); e.dataTransfer.effectAllowed = 'move'; }; w.ondragend = () => { dragged = null; }; dropOn(w, c); w.style.paddingInlineStart = `${c.depth * 12 + 16}px`; out.push(w); }
   }
-  $('#rooms').replaceChildren(...out); $('#rooms').scrollTop = top; paint();
+  $('#rooms').replaceChildren(...out); if (at) out.find(b => b.dataset.id === at.id && b.dataset.room === at.room)?.focus({ preventScroll: true }); $('#rooms').scrollTop = top; paint();
 }
 let trying = null;
 async function enter(c, again) {
@@ -534,7 +537,7 @@ function padMenu(p, at) {
     el('button.text', { onclick: async () => { close(); const n = await ask(tr('اسم صدا'), { value: padName(p) }); if (n?.trim()) { p.name = n.trim(); save(); drawPads(); } } }, tr('تغییر اسم')),
     el('label.row', {}, tr('دسته'), el('select', { onkeydown: e => { if (/^Arrow(Up|Down)$/.test(e.key) && !e.target.matches(':open')) { e.preventDefault(); e.target.showPicker(); } }, onchange: async e => { const to = e.target.value; close(); if (to) p.kind = to; else { const n = (await ask(tr('اسم دسته'), { ok: tr('بساز') }))?.trim(); if (!n) return; p.kind = [...new Set([...Object.keys(KINDS), ...kinds()])].find(k => kindName(k) === n) || (Object.hasOwn(KINDS, n) || n[0] === '=' ? '=' + n : n); } if (kind) kind = p.kind; save(); drawPads(); } },
       ...[...new Set([...Object.keys(KINDS), ...kinds()])].map(k => el('option', { value: k, selected: k === kindOf(p) }, kindName(k))), el('option', { value: '' }, tr('دسته‌ی تازه…')))),
-    el('button.text', { onclick: async e => { e.target.textContent = tr('کلیدش رو بزن…'); const k = await grab(); if (k !== undefined) p.key = k; save(); pushKeys(); drawPads(); close(); } }, p.key ? tr('کلید: {0}', keyName(p.key)) : tr('کلید میانبر')),
+    el('button.text', { onclick: async e => { const b = e.currentTarget; if (b.rec) return; b.rec = true; b.textContent = tr('کلیدش رو بزن…'); const k = await grab(b); if (k !== undefined) p.key = k; save(); pushKeys(); drawPads(); close(); } }, p.key ? tr('کلید: {0}', keyName(p.key)) : tr('کلید میانبر')),
     el('button.text', { onclick: () => { close(); prefs.enter = prefs.enter === p.id ? '' : p.id; save(); drawPads(); if (prefs.enter) toast(tr('از این به بعد با «{0}» وارد می‌شی', padName(p))); } }, prefs.enter === p.id ? tr('دیگه صدای ورودم نباشه') : tr('صدای ورودم باشه')),
     el('button.text.del', { onclick: () => { close(); if (prefs.enter === p.id) prefs.enter = ''; prefs.pads.splice(prefs.pads.indexOf(p), 1); if (p.src && !prefs.pads.some(x => x.path === p.path)) call('sound_drop', { path: p.path }); save(); pushKeys(); drawPads(); } }, tr('حذف')));
   place(m, at);
@@ -546,15 +549,15 @@ $('#fxAdd').onclick = async () => {
 };
 
 /* ---------- hotkeys ---------- */
-/** Resolves to a key, null for "none" (Backspace), undefined when cancelled (Esc). */
-function grab() {
+/** Resolves to a key, null for "none" (Backspace), undefined when cancelled (Esc, or a click beside the button `at`). */
+function grab(at) {
   call('set_keys', { keys: [] });
   return new Promise(res => {
-    const done = v => { removeEventListener('keydown', kd, true); removeEventListener('mousedown', md, true); res(v); };
+    let up; const done = v => { if (up) removeEventListener('keyup', up, true); removeEventListener('keydown', kd, true); removeEventListener('mousedown', md, true); res(v); };
     const kd = e => { e.preventDefault(); e.stopPropagation(); if (e.code === 'Escape') return done(undefined); if (e.code === 'Backspace') return done(null);
-      const solo = /^(Control|Shift|Alt|Meta)/.test(e.code); if (solo) { const up = u => { if (u.code === e.code) { removeEventListener('keyup', up, true); done({ vk: e.keyCode, name: e.code.replace(/(Left|Right)$/, '') }); } }; addEventListener('keyup', up, true); return; }
+      const solo = /^(Control|Shift|Alt|Meta)/.test(e.code); if (solo) { if (up) removeEventListener('keyup', up, true); up = u => { if (u.code === e.code) { done({ vk: e.keyCode, name: e.code.replace(/(Left|Right)$/, '') }); } }; addEventListener('keyup', up, true); return; }
       done({ vk: e.keyCode, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, name: e.code.replace(/^(Key|Digit)/, '').replace('Numpad', 'Num ') }); };
-    const md = e => { if (e.button === 0 || e.button === 2) return; e.preventDefault(); done({ vk: { 1: 4, 3: 5, 4: 6 }[e.button], name: 'Mouse ' + (e.button + 1) }); };
+    const md = e => { if (e.button === 0 || e.button === 2) { if (at && !at.contains(e.target)) done(undefined); return; } e.preventDefault(); done({ vk: { 1: 4, 3: 5, 4: 6 }[e.button], name: 'Mouse ' + (e.button + 1) }); };
     addEventListener('keydown', kd, true); addEventListener('mousedown', md, true);
   });
 }
@@ -650,7 +653,7 @@ $('#fxLocal').oninput = e => setAudio({ fx_local: +e.target.value });
 
 /* ---------- settings ---------- */
 const gateRow = () => el('.f', { id: 'gateRow', hidden: prefs.audio.mode !== 'voice' }, el('span', {}, tr('حساسیت')), el('.gate', {}, el('i', { id: 'gate' }), el('input', { type: 'range', ariaLabel: tr('حساسیت'), min: -70, max: -5, value: prefs.audio.threshold, oninput: e => setAudio({ threshold: +e.target.value }) })));
-const keyBtn = k => el('button.key', { type: 'button', onclick: async e => { const b = e.currentTarget; b.classList.add('rec'); b.textContent = tr('بزن…'); const v = await grab(); if (v !== undefined) prefs.keys[k] = v; b.classList.remove('rec'); b.textContent = keyName(prefs.keys[k]) || tr('ندارد'); save(); pushKeys(); drawDock(); } }, keyName(prefs.keys[k]) || tr('ندارد'));
+const keyBtn = k => el('button.key', { type: 'button', onclick: async e => { const b = e.currentTarget; if (b.classList.contains('rec')) return; b.classList.add('rec'); b.textContent = tr('بزن…'); const v = await grab(b); if (v !== undefined) prefs.keys[k] = v; b.classList.remove('rec'); b.textContent = keyName(prefs.keys[k]) || tr('ندارد'); save(); pushKeys(); drawDock(); } }, keyName(prefs.keys[k]) || tr('ندارد'));
 const modeSeg = () => seg(prefs.audio.mode, [['voice', tr('وقتی حرف می‌زنم')], ['ptt', tr('با کلید')], ['open', tr('همیشه')]], v => { setAudio({ mode: v }); if ($('#gateRow')) $('#gateRow').hidden = v !== 'voice'; if ($('#pttRow')) $('#pttRow').hidden = v !== 'ptt'; drawDock(); });
 const seg = (cur, opts, f) => { const s = el('.seg', { role: 'group' }, opts.map(([v, t]) => el('button', { type: 'button', ariaPressed: String(v === cur), onclick: e => { for (const b of s.children) b.ariaPressed = String(b === e.currentTarget); f(v); } }, t))); return s; };
 const field = (t, ...c) => el('label.f', {}, el('span', {}, t), ...c), group = (t, ...c) => el('fieldset', {}, el('h3', {}, t), ...c);
