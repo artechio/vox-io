@@ -179,7 +179,7 @@ async function openSettings() {
   const page = el('.body'), nav = el('.tabs', { role: 'tablist' });
   const show = k => { cfgTab = k; testing = false; test.textContent = tr('صدای خودم رو بشنوم'); overShown = k === 'over'; overlay(); call('monitor', { on: false }); if (onVoice) { onVoice = null; call('voice_job', { kind: 'stop', action: '' }); } page.replaceChildren(...TABS[k][1]().map(c => el('.col', {}, c))); page.dataset.tab = k; page.scrollTop = 0; for (const b of nav.children) b.ariaSelected = String(b.dataset.tab === k); wake(300); };
   nav.append(...Object.entries(TABS).map(([k, [t]]) => { const b = btn(tr(t), () => show(k), ''); b.dataset.tab = k; b.setAttribute('role', 'tab'); return b; }));
-  d.replaceChildren(el('.phead', {}, el('h2', {}, tr('تنظیمات')), btn(tr('راهنما'), () => { d.close(); showList(); }), btn(tr('گزارش باگ'), report), btn(tr('بستن'), () => d.close(), '.go')), nav, page, el('.foot', {}, aboutRow(), sponsor()));
+  d.replaceChildren(el('.phead', {}, el('h2', {}, tr('تنظیمات')), btn(tr('راهنما'), () => { d.close(); showNews('all'); }), btn(tr('گزارش باگ'), report), btn(tr('بستن'), () => d.close(), '.go')), nav, page, el('.foot', {}, aboutRow(), sponsor()));
   show(TABS[cfgTab] ? cfgTab : 'sound');
   d.onclose = () => { checkOn++; overShown = false; overlay(); call('monitor', { on: false }); call('voice_job', { kind: 'stop', action: '' }); onVoice = null; pushKeys(); }; d.tabIndex = -1; d.showModal(); d.focus(); wake(300);
 }

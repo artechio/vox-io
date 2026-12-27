@@ -415,40 +415,49 @@ async def fits(b):
         assert not bad, bad; return g
     await one('fa'); return await one('en')
 async def news(b):
-    # the list of what is new: the same in the app and in CHANGELOG.md, offered once after an update and never on a new install
-    g = await page(b); up = '#update'; assert await g.locator(up).is_hidden(); await g.evaluate("()=>{prefs.news='0.12.0';drawUpdate()}"); assert await g.inner_text(up) == 'New in 0.13.0'; await g.click(up)
-    assert await g.locator(up).is_hidden() and await g.evaluate("()=>prefs.news==='0.13.0'&&$('#dlg').open") and 'Profile pictures' in await g.inner_text('.news'); await g.click('#dlg .go'); assert await g.evaluate("()=>!$('#dlg').open")
+    # the list of what is new: the same in the app and in CHANGELOG.md. It opens by itself once after an update, with everything since the old version, never on a new install; its button is always there
+    g = await page(b); nb = '#newsBtn'; assert await g.inner_text(nb) == 'What’s new' and await g.evaluate("()=>!$('#dlg').open"); await g.evaluate("()=>{prefs.news='0.11.0';newsOf=null;drawUpdate()}"); assert await g.inner_text(nb) == 'New in 0.13.0'; await g.click(nb)
+    assert await g.inner_text(nb) == 'What’s new' and await g.evaluate("()=>prefs.news==='0.13.0'&&$('#dlg').open&&newsOf.map(n=>n[0]).join()==='0.13.0,0.12.0'") and 'Profile pictures' in await g.inner_text('.news'); await g.locator('#dlg .acts button', has_text='Close').click(); assert await g.evaluate("()=>!$('#dlg').open")
+    o = await b.new_page(); await o.add_init_script('window.demoPrefs={"guided":true,"toured":true,"led":true,"lang":"en","theme":"panel","news":"0.12.0"}'); await o.add_init_script(path=str(R/'test/mock.js')); await o.goto(f'file://{R}/ui/index.html'); await until(o, "()=>$('#dlg').open&&$('#dlg .news')&&prefs.news==='0.13.0'"); await o.close()
     import json, re; t = (R/'CHANGELOG.md').read_text(); ours = [[m[1], re.findall(r'^- (.*)', m[2], re.M)] for m in re.finditer(r'^## (\S+)\n([\s\S]*?)(?=^## |\Z)', t, re.M)]; assert await g.evaluate("()=>NEWS.map(([v,l])=>[v,l.map(tr)])") == ours and ours[0][0] == json.loads((R/'src-tauri/tauri.conf.json').read_text())['version']
-    n = await b.new_page(); await n.add_init_script(path=str(R/'test/mock.js')); await n.goto(f'file://{R}/ui/index.html'); await until(n, "()=>prefs&&prefs.led"); assert await n.locator(up).is_hidden(); await n.close()
+    n = await b.new_page(); await n.add_init_script(path=str(R/'test/mock.js')); await n.goto(f'file://{R}/ui/index.html'); await until(n, "()=>prefs&&prefs.led"); assert await n.evaluate("()=>!$('#newsBtn').classList.contains('new')&&!$('#dlg').open"); await n.close()
     # who is muted or deaf stands beside the name; reasons of a server in plain words
     await join(g); k = lambda i: g.locator(f'.who[data-id="{i}"] .shut svg').count(); assert [await k(i) for i in (2, 3, 11)] == [0, 1, 2] and await g.get_attribute('.who[data-id="11"] .shut', 'title') == "Mic off, Can't hear"
     assert 'already connected' in await g.evaluate("()=>errText({code:'ClientTooManyClonesConnected',detail:'x'})"); return g
 async def show(b):
-    # "show me": every line of the newest version has a guide, and every step points at something that is there, can be clicked on, and is above everything
-    g = await page(b); assert await g.evaluate("()=>NEWS[0][1].filter(l=>!showOf(l))") == [] and await g.evaluate("()=>{const all=NEWS.flatMap(n=>n[1]);return Object.entries(SHOW).flatMap(([k,s])=>[k,...s.also||[]]).filter(l=>!all.includes(l))}") == []
-    go = "#tip .go"; ready = "()=>walking&&!walking.busy&&!$('#coach').hidden"; over = "()=>!walking&&$('#coach').hidden&&$('#pop').popover==='auto'"
-    # what needs a server waits for one; the rest is shown at once
-    await g.evaluate("()=>showMe(['عکس پروفایل'])"); await until(g, ready); await g.click(go); await until(g, over); assert await g.evaluate("()=>$('#cfg').open"); await g.evaluate("()=>$('#cfg').close()")
-    await g.evaluate("()=>showNews()"); n = await g.evaluate("()=>NEWS.flatMap(x=>x[1]).filter(showOf).length"); assert await g.locator('.news li button').count() == n; await g.click('#dlg .acts .text'); assert await g.evaluate("()=>!walking&&showNext.length>1&&!$('#dlg').open")
-    await join(g); await g.evaluate("()=>fire('net',{ping:40,loss:0})"); await until(g, ready); assert '1 of' in await g.inner_text('#tip'); await g.keyboard.press('Tab'); await g.keyboard.press('Tab'); assert await g.evaluate("()=>document.activeElement.matches('#tip .go')"); await g.keyboard.press('Escape'); await until(g, over)
-    wrong = []
+    # "show me": everything the app can do has a guide. Every line of the news has one too, but for repairs; every step points at something that is there, can be clicked on, and is above everything
+    g = await page(b); plain = ['Tidier settings in a small window', 'Clearer messages when a server refuses you']
+    assert await g.evaluate("()=>NEWS.flatMap(n=>n[1]).filter(l=>!showOf(l)).map(tr)") == plain and await g.evaluate("()=>{const all=NEWS.flatMap(n=>n[1]);return IDS.flatMap(k=>GUIDES[k].of||[]).filter((l,i,a)=>!all.includes(l)||a.indexOf(l)!==i)}") == []
+    go = "#tip .go"; ready = "()=>walking&&!walking.busy&&!$('#coach').hidden"; over = "()=>!walking&&$('#coach').hidden&&$('#pop').popover==='auto'"; wrong = []
+    # without a server: what needs none is shown, the rest waits for one
+    await g.click('#newsBtn'); await g.locator('#dlg .seg button').nth(1).click(); assert await g.locator('.news li').count() == await g.evaluate("()=>IDS.length") > 40; await g.locator('.news li', has_text='Profile picture').locator('button').click(); await until(g, ready); await g.click(go); await until(g, over)
+    assert await g.evaluate("()=>$('#cfg').open&&prefs.seen.join()==='face'"); await g.evaluate("()=>$('#cfg').close()")
+    async def through(lang, w, ids):
+        await g.set_viewport_size({'width': w, 'height': 720 if w > 1000 else 500}); await g.evaluate("([l,k])=>{setLang(l);showMe(k)}", [lang, ids]); n = await g.evaluate("()=>walking.steps.length")
+        for i in range(n):
+            await until(g, "i=>walking&&walking.i===i&&!walking.busy&&!$('#coach').hidden", i)
+            bad = await g.evaluate("""()=>{const t=$('#tip').getBoundingClientRect(),b=$('#tip .go'),r=b.getBoundingClientRect(),h=walking.at()?.getBoundingClientRect();
+              return [$('#hole').classList.contains('none')&&'nothing there',document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)!==b&&'covered',(t.left<0||t.top<0||t.right>innerWidth||t.bottom>innerHeight)&&'outside',
+                h&&h.width<innerWidth*.4&&h.height<innerHeight*.4&&t.left<h.right&&t.right>h.left&&t.top<h.bottom&&t.bottom>h.top&&'over the thing',h&&(h.bottom<5||h.top>innerHeight-10)&&'not in sight',walking.at()?.getAttribute('role')==='tab'&&'a tab'].filter(Boolean)}""")
+            if bad: wrong.append((lang, w, i, await g.inner_text('#tip h2'), bad))
+            await g.evaluate("()=>stepOn(1)")
+        await until(g, over); await g.evaluate("()=>{$('#cfg').close();$('#dlg').close()}")
+    offline = await g.evaluate("()=>IDS.filter(k=>!GUIDES[k].on)")
     for lang in ('en', 'fa'):
-        for w, h in ((1120, 720), (720, 500)):
-            await g.set_viewport_size({'width': w, 'height': h}); await g.evaluate("l=>{setLang(l);showMe(Object.keys(SHOW))}", lang); n = await g.evaluate("()=>walking.steps.length")
-            for i in range(n):
-                await until(g, "i=>walking&&walking.i===i&&!walking.busy&&!$('#coach').hidden", i)
-                bad = await g.evaluate("""()=>{const t=$('#tip').getBoundingClientRect(),b=$('#tip .go'),r=b.getBoundingClientRect(),h=walking.at()?.getBoundingClientRect();
-                  return [$('#hole').classList.contains('none')&&'nothing there',document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)!==b&&'covered',(t.left<0||t.top<0||t.right>innerWidth||t.bottom>innerHeight)&&'outside',
-                    h&&h.width<innerWidth*.4&&h.height<innerHeight*.4&&t.left<h.right&&t.right>h.left&&t.top<h.bottom&&t.bottom>h.top&&'over the thing',h&&(h.bottom<5||h.top>innerHeight-10)&&'not in sight',walking.at()?.getAttribute('role')==='tab'&&'a tab'].filter(Boolean)}""")
-                if bad: wrong.append((lang, w, i, await g.inner_text("#tip h2"), bad))
-                await g.evaluate("()=>stepOn(1)")
-            await until(g, over); await g.evaluate("()=>{$('#cfg').close();$('#dlg').close()}")
-    assert not wrong, wrong
+        for w in (1120, 720): await through(lang, w, offline)
+    await g.set_viewport_size({'width': 1120, 'height': 720}); await g.evaluate("()=>{setLang('en');prefs.seen=['face'];showNews('all')}"); assert await g.inner_text('#dlg .go') == 'Show me the rest'; await g.evaluate("()=>$('#dlg').close()")
+    await g.evaluate("()=>showMe(['blame','keys'])"); await until(g, ready); assert await g.evaluate("()=>walking.steps.length===1&&showNext.join()==='blame'"); await g.click(go); await until(g, over); await g.evaluate("()=>$('#cfg').close()")
+    await join(g); await g.evaluate("()=>fire('net',{ping:40,loss:0})"); await until(g, ready); assert '1 of 3' in await g.inner_text('#tip'); await g.keyboard.press('Tab'); await g.keyboard.press('Tab'); assert await g.evaluate("()=>document.activeElement.matches('#tip .go')"); await g.keyboard.press('Escape'); await until(g, over)
+    assert await g.evaluate("()=>showNext===null&&!prefs.seen.includes('blame')")
+    online = await g.evaluate("()=>IDS.filter(k=>!GUIDES[k].off)")
+    for lang in ('en', 'fa'):
+        for w in (1120, 720): await through(lang, w, online)
+    assert not wrong, wrong; assert await g.evaluate("()=>IDS.every(k=>GUIDES[k].off||prefs.seen.includes(k))"); await g.evaluate("()=>{prefs.seen=[...IDS]}")
     # nobody there: the words stand alone in the middle. Leaving the server ends it
-    await g.set_viewport_size({'width': 1120, 'height': 720}); await g.evaluate("()=>{setLang('en');state.clients=state.clients.filter(c=>c.id===state.me);showMe(['شفاف کردن صدای بم یه نفر'])}"); await until(g, ready); assert await g.evaluate("()=>$('#hole').classList.contains('none')")
+    await g.set_viewport_size({'width': 1120, 'height': 720}); await g.evaluate("()=>{setLang('en');state.clients=state.clients.filter(c=>c.id===state.me);showMe(['bright'])}"); await until(g, ready); assert await g.evaluate("()=>$('#hole').classList.contains('none')")
     await g.evaluate("()=>wipe()"); assert await g.evaluate(over)
-    # the settings have the whole list
-    await g.evaluate("()=>showList()"); assert await g.locator('.news li button').count() == await g.evaluate("()=>Object.keys(SHOW).length"); await g.click('#dlg .acts .text'); await until(g, "()=>$('#guide').open"); return g
+    # the settings lead to the whole list, and from there to the first steps
+    await g.evaluate("()=>openSettings()"); await g.locator('#cfg .phead .text', has_text='Guide').click(); assert await g.locator('.news li').count() == len(set(offline + online)); assert await g.inner_text('#dlg .go') == 'Show me all of it again'; await g.click('#dlg .first'); await until(g, "()=>$('#guide').open"); return g
 async def default(b):
     # a new install and settings from before 0.9 open in Artech; a theme somebody picked stays
     async def theme(prefs):

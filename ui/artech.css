@@ -57,6 +57,7 @@
   /* Frame */
   #bar{border-bottom:1px solid var(--line)}#barTitle{display:flex;direction:ltr;gap:1px;font:500 13px var(--mono)}#barTitle::before{content:"~/";color:var(--green)}#net{font:12px var(--mono);color:var(--faint)}
   #winbtns button:hover{background:var(--cell3)}
+  #newsBtn{border-radius:999px}#newsBtn.new{background:var(--green);color:var(--on-green);font-weight:600}
   #update{border-radius:999px;background:var(--green);color:var(--on-green);font-weight:600}
   #rail{padding-top:12px;border-left:1px solid var(--line)}#rail{gap:10px}&[data-rail=left] #rail{border-left:0;border-right:1px solid var(--line)}
   .sv{border-radius:22px;background:var(--cell2);color:var(--faint);box-shadow:none;transition:border-radius .25s var(--out),color .2s,background-color .2s}.sv:hover{border-radius:14px;background:var(--cell3);color:#fff}.sv[aria-current=true]{border-radius:14px;background:var(--cell3);color:#fff}

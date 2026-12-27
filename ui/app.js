@@ -762,9 +762,10 @@ addEventListener('input', e => { if (e.target.type === 'range') fill(e.target); 
 
 /* ---------- new versions ---------- */
 let newer = null, fetching = false;
-function drawUpdate() { const b = $('#update'); b.hidden = !newer && !unread(); if (!newer) b.textContent = tr('تازه‌های {0}', fa(version)); else b.textContent = fetching ? tr('داره دانلود می‌شه…') : tr('به‌روزرسانی به {0}', fa(newer)); b.disabled = fetching; }
+function drawUpdate() { const b = $('#update'); const n = $('#newsBtn'), on = unread(); n.classList.toggle('new', on); n.textContent = on ? tr('تازه‌های {0}', fa(version)) : tr('تازه‌ها'); b.hidden = !newer; if (newer) b.textContent = fetching ? tr('داره دانلود می‌شه…') : tr('به‌روزرسانی به {0}', fa(newer)); b.disabled = fetching; }
+$('#newsBtn').onclick = () => showNews();
 $('#update').onclick = async () => {
-  if (!newer) return showNews();
+  if (!newer) return;
   if (!await ask(tr('برنامه بسته می‌شه و با نسخه‌ی {0} باز می‌شه.', fa(newer)), { ok: tr('نصب کن'), confirm: true })) return;
   fetching = true; drawUpdate(); try { await call('update_install'); } catch { fetching = false; drawUpdate(); toast(tr('به‌روزرسانی نشد؛ یه بار دیگه بزن')); }
 };
@@ -777,7 +778,7 @@ function aboutRow() {
     if (newer) return $('#update').click(); b.disabled = true; say.textContent = tr('داره می‌گرده…'); const ok = await lookForUpdate(); b.disabled = false;
     say.textContent = !ok ? tr('نشد؛ اینترنتت وصله؟') : newer ? '' : tr('تازه‌ترین نسخه رو داری'); name(); } });
   const name = () => { b.textContent = newer ? tr('به‌روزرسانی به {0}', fa(newer)) : tr('چک کردن آپدیت'); }; name();
-  return el('.about', {}, el('bdi', {}, 'Vox I/O ' + version), b, el('button.text', { type: 'button', onclick: showNews }, tr('تازه‌ها')), say);
+  return el('.about', {}, el('bdi', {}, 'Vox I/O ' + version), b, el('button.text', { type: 'button', onclick: () => showNews() }, tr('تازه‌ها')), say);
 }
 
 /* ---------- your own server ---------- */
@@ -800,7 +801,7 @@ $('#ownBtn').onclick = () => {
 async function appear() { void body.offsetHeight; await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 600))]); body.classList.add('on'); }
 (async () => {
   const b = await call('boot'), p = b.prefs || {};
-  const known = !!p.lang; prefs = { theme: 'artech', servers: [], rail: 'right', nickname: '', volumes: {}, clean: {}, boards: {}, undo: {}, bright: {}, people: {}, whisper: {}, look: true, game: true, face: '', faceSum: '', faceGone: [], keepRooms: true, panel: 'chat', botName: 'بات موزیک', botVolume: .5, ...p, botRules: { songs: true, links: false, folder: '', ...p.botRules }, stats: { on: true, days: {}, names: {}, ...p.stats }, notify: { mode: 'sound', volume: .6, voice: '', deaf: false, win: p.notify?.mode !== 'off', off: ['chat'], ...p.notify }, morph: MORPHS[p.morph] ? p.morph : 'robot', enter: p.enter || '', keys: { ptt: null, mute: null, deaf: null, whisper: null, again: null, morph: null, over: null, ...p.keys }, over: { ...OVER, ...p.over }, shut: p.shut === 'tray' ? 'tray' : 'quit', mini: { pin: true, at: null, ...p.mini }, pads: p.pads || structuredClone(PADS), audio: { duck: true, ...b.audio, ...p.audio, morph: '' } };
+  const known = !!p.lang; prefs = { theme: 'artech', servers: [], rail: 'right', nickname: '', volumes: {}, clean: {}, boards: {}, undo: {}, bright: {}, people: {}, whisper: {}, seen: [], look: true, game: true, face: '', faceSum: '', faceGone: [], keepRooms: true, panel: 'chat', botName: 'بات موزیک', botVolume: .5, ...p, botRules: { songs: true, links: false, folder: '', ...p.botRules }, stats: { on: true, days: {}, names: {}, ...p.stats }, notify: { mode: 'sound', volume: .6, voice: '', deaf: false, win: p.notify?.mode !== 'off', off: ['chat'], ...p.notify }, morph: MORPHS[p.morph] ? p.morph : 'robot', enter: p.enter || '', keys: { ptt: null, mute: null, deaf: null, whisper: null, again: null, morph: null, over: null, ...p.keys }, over: { ...OVER, ...p.over }, shut: p.shut === 'tray' ? 'tray' : 'quit', mini: { pin: true, at: null, ...p.mini }, pads: p.pads || structuredClone(PADS), audio: { duck: true, ...b.audio, ...p.audio, morph: '' } };
   // Sounds that came later join once; what the user took out stays out.
   version = b.version || ''; if (!known) prefs.news = version; const since = { 3: PADS.length, 2: 30 }[prefs.padSet] ?? 6;
   if (p.pads && since < PADS.length) for (const x of p.pads) for (const k of ['meme', 'mood']) if (x.kind === KINDS[k] || x.kind === EN[KINDS[k]]) x.kind = k; // a group of the user that is one of ours now
@@ -813,6 +814,6 @@ async function appear() { void body.offsetHeight; await Promise.race([document.f
   on('whispers', onWhispers); on('echoes', v => { echoing = new Set(v); }); on('echo_told', onEchoTold);
   on('talk', t => { tally(); talk = t; paint(); if (state) follow(); if (small) drawMini(); }); on('error', onError);
   on('net', n => { netNow = n; drawNet(); }); on('line', onLine); on('admin', onAdmin); on('shot', onShot); on('shot_sent', onShotSent); wireShots();
-  new ResizeObserver(() => drawTiles(false)).observe($('#tiles')); addEventListener('resize', () => wake(400)); wake(); if (!prefs.guided || !known) guide();
+  new ResizeObserver(() => drawTiles(false)).observe($('#tiles')); addEventListener('resize', () => wake(400)); wake(); if (!prefs.guided || !known) guide(); else if (unread()) showNews();
   call('set_face', { data: prefs.face, gone: prefs.faceGone }).catch(() => {}); call('show_game', { on: prefs.game }); lookForSupport(); lookForUpdate(); setInterval(lookForUpdate, 6 * 36e5); lookAround(); setInterval(lookAround, EACH);
 })();

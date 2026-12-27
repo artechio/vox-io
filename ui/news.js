@@ -1,7 +1,7 @@
 'use strict';
 /* What is new, the newest first; the same lines stand in CHANGELOG.md. A new version needs an entry here, in `en.js` and there. */
 const NEWS = [
-  ['0.19.0', ['مشکل صدا از کیه: خودش، تو یا سرور', 'عکس توی چت کانال، با Ctrl+V', 'فرمان‌های آهنگ توی چت، مثل ‎!play و ‎!skip', 'آمار: با کی بودی و چی بازی کردی', 'ساختن و ویرایش کانال، بن‌ها، شکایت‌ها و کلیدها', 'درخواست اجازه‌ی حرف زدن', 'کلید پچ‌پچ، کنار خودش', 'راهنمای قدم‌به‌قدم برای چیزهای تازه']],
+  ['0.19.0', ['مشکل صدا از کیه: خودش، تو یا سرور', 'عکس توی چت کانال، با Ctrl+V', 'فرمان‌های آهنگ توی چت، مثل ‎!play و ‎!skip', 'آمار: با کی بودی و چی بازی کردی', 'ساختن و ویرایش کانال، بن‌ها، شکایت‌ها و کلیدها', 'درخواست اجازه‌ی حرف زدن', 'کلید پچ‌پچ، کنار خودش', 'راهنمای قدم‌به‌قدم برای همه‌ی امکانات']],
   ['0.18.1', ['تنظیمات مرتب‌تر توی پنجره‌ی کوچیک']],
   ['0.18.0', ['دوست‌های آنلاین، از صفحه‌ی اول هم', '«چی گفت؟»: ده ثانیه‌ی آخر حرف بقیه، دوباره', 'پچ‌پچ با یکی دو نفر', 'رأی‌گیری توی چت', 'تیم‌کشی شانسی', 'هر صدا از یه طرف']],
   ['0.17.0', ['تنظیم خودکار صدا با یه کلیک', 'آیکن سرور، تازه با هر بار وصل شدن']],
@@ -13,10 +13,21 @@ const NEWS = [
   ['0.11.0', ['تم آرتک از نو', 'بستن موزیک و ساندبورد بقیه برای خودت', 'اعلان ویندوز', 'کشیدن آدم‌ها به کانال دیگه', 'منوی آدم‌ها با راست‌کلیک', 'سرورها چپ یا راست']],
   ['0.10.0', ['فهرست سرورها با یه کلیک', 'ابزار مدیرها', 'چند هویت، و آوردنش از برنامه‌ی رسمی', 'اعلان با صدا یا گفتار', 'صدای یه برنامه از بات', 'شش تم']],
 ];
-/** Shown once in the title bar after an update, until it was opened. */
+const num = v => String(v || 0).split('.').reduce((a, x) => a * 1000 + +x, 0);
 const unread = () => prefs && prefs.news !== version && NEWS.some(([v]) => v === version);
-function showNews() {
-  prefs.news = version; save(); drawUpdate(); const d = $('#dlg');
-  d.replaceChildren(el('h2', {}, tr('تازه‌ها')), el('.news', { tabIndex: 0 }, NEWS.map(([v, l]) => el('section', {}, el('h3', {}, fa(v)), el('ul', {}, l.map(t => el('li', { dir: 'auto' }, el('span', {}, tr(t)), showBtn(t))))))), el('.acts', {}, el('button.go', { type: 'button', onclick: () => d.close() }, tr('بستن')), NEWS[0][1].some(showOf) ? el('button.text', { type: 'button', onclick: () => showMe(NEWS[0][1]) }, tr('همه‌ی تازه‌ها رو نشونم بده')) : ''));
-  d.classList.add('own'); d.onclose = () => d.classList.remove('own'); if (!d.open) d.showModal();
+/** The versions this user has not read about, also those skipped by updating late; otherwise the newest one. */
+let newsOf = null;
+/** What is new, and beside it everything the app can do, each with a button that shows it in its real place (`show.js`). Opens by itself once after an update; the button in the title bar is always there. */
+function showNews(page = 'new') {
+  if (!newsOf || unread()) { const l = NEWS.filter(([v]) => num(v) > num(prefs.news) && num(v) <= num(version)); newsOf = l.length ? l : NEWS.slice(0, 1); }
+  prefs.news = version; save(); drawUpdate(); const d = $('#dlg'), box = el('.news', { tabIndex: 0 }), go = el('button.go', { type: 'button' });
+  const row = (t, id) => el('li' + (prefs.seen.includes(id) ? '.seen' : ''), { dir: 'auto' }, el('span', {}, tr(t)), id ? el('button.text', { type: 'button', ariaLabel: tr('نشونم بده: {0}', tr(t)), onclick: () => showMe([id]) }, prefs.seen.includes(id) ? tr('دوباره ببین') : tr('نشونم بده')) : '');
+  const part = (t, rows) => el('section', {}, el('h3', {}, t), el('ul', {}, rows));
+  const draw = p => {
+    const all = p === 'all', ids = all ? IDS : [...new Set(newsOf.flatMap(([, l]) => l.map(showOf)).filter(Boolean))], left = ids.filter(k => !prefs.seen.includes(k));
+    box.replaceChildren(...(all ? Object.entries(SHOW).map(([t, l]) => part(tr(t), Object.entries(l).map(([k, g]) => row(g.t, k)))) : NEWS.map(([v, l]) => part(fa(v), l.map(t => row(t, showOf(t))))))); box.scrollTop = 0;
+    go.textContent = !left.length ? tr('دوباره همه رو نشونم بده') : left.length < ids.length ? tr('بقیه‌اش رو نشونم بده') : tr('همه رو نشونم بده'); go.onclick = () => showMe(left.length ? left : ids); go.hidden = !ids.length;
+  };
+  d.replaceChildren(el('h2', {}, tr('چی بلده؟')), seg(page, [['new', tr('تازه‌ها')], ['all', tr('همه‌ی امکانات')]], draw), box, el('.acts', {}, go, el('button.text', { type: 'button', onclick: () => d.close() }, tr('بستن')), el('button.text.first', { type: 'button', onclick: () => { d.close(); guide(); } }, tr('راهنمای شروع'))));
+  draw(page); d.classList.add('own'); d.onclose = () => d.classList.remove('own'); if (!d.open) d.showModal();
 }

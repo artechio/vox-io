@@ -8,7 +8,7 @@
 - Channels, bans, complaints and keys for admins
 - Asking for permission to talk
 - The whisper key, right beside its switch
-- “Show me”: a step-by-step guide for what is new
+- “Show me”: a step-by-step guide to everything the app can do
 
 ## 0.18.1
 - Tidier settings in a small window
