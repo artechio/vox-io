@@ -243,7 +243,7 @@ async def mini(b):
     # whatever opens a dialog brings the big window back, and with a dialog open there is no small one
     await g.evaluate("()=>{const i=__TAURI__.core.invoke;__TAURI__.core.invoke=(c,a)=>{const r=i(c,a);return c==='win_mini'&&!a.on?Promise.resolve([5,6]):r}}"); await g.evaluate("()=>{openSettings()}"); await g.set_viewport_size({'width': 1120, 'height': 720})
     assert await until(g, "()=>!last('win_mini').on&&prefs.mini.at?.[1]===6") and await g.locator('#mini').is_hidden(); k = await g.evaluate(n); await g.evaluate("()=>fire('mini')"); assert await g.evaluate(n) == k
-    await g.click('#cfg [data-tab=look] >> nth=0'); await g.locator('#cfg .seg button', has_text='Go next to the clock').click(); assert await until(g, "()=>last('tray').hide&&prefs.shut==='tray'"); await g.locator('#cfg .phead .go').click(); return g
+    await g.click('#cfg [data-tab=look] >> nth=0'); await g.locator('#cfg .seg button', has_text='Next to the clock').click(); assert await until(g, "()=>last('tray').hide&&prefs.shut==='tray'"); await g.locator('#cfg .phead .go').click(); return g
 async def face(b):
     # your own picture: chosen from a file, made small and square, seen at once, sent when the program starts
     g = await page(b); await join(g); me = '#tiles .tile[data-id="1"]'
@@ -400,6 +400,20 @@ async def teams(b):
     # the same from the window itself
     await g.evaluate("()=>{home=null;teams()}"); lock = await g.evaluate("()=>state.channels.find(c=>c.locked).id"); await g.select_option('.teams select >> nth=1', lock); await g.evaluate('()=>{calls.length=0}'); await g.click('#dlg .go'); await g.wait_for_selector('#dlg input[type=password]'); await g.fill('#dlg input', 'pw'); await g.click('#dlg .go')
     await until(g, "h=>calls.some(c=>c[0]==='net'&&String(c[1].cmd.channel)===h&&c[1].cmd.password==='pw')", lock); assert await g.evaluate("()=>!$('#dlg').classList.contains('own')"); return g
+async def fits(b):
+    # nothing in the settings sticks out of its button or its box, in both languages, also in a small window
+    async def one(lang):
+        g = await page(b, lang, 'artech'); await join(g); await g.click('#cfgBtn'); await g.wait_for_selector('#cfg[open]'); bad = []
+        for w in (1120, 900):
+            await g.set_viewport_size({'width': w, 'height': 720})
+            for t in await g.evaluate("()=>[...document.querySelectorAll('#cfg [data-tab]')].map(e=>e.dataset.tab)"):
+                await g.evaluate("t=>document.querySelector(`#cfg [data-tab=${t}]`).click()", t)
+                for i in range(await g.evaluate("()=>Math.max(1,...[...document.querySelectorAll('#cfg .seg')].map(s=>s.children.length))")):
+                    # every choice once as the chosen one: it is wider then
+                    bad += [(lang, w, t, x) for x in await g.evaluate("""i=>{const o=[];for(const s of document.querySelectorAll('#cfg .seg'))[...s.children].forEach((e,k)=>e.ariaPressed=String(k===i%s.children.length));for(const a of document.getAnimations())a.finish();
+                      for(const e of document.querySelectorAll('#cfg fieldset :is(button,select,.seg)')){if(!e.offsetParent)continue;const b=e.getBoundingClientRect(),p=e.closest('fieldset').getBoundingClientRect(),r=document.createRange();r.selectNodeContents(e);const c=r.getBoundingClientRect();if(e.tagName==='BUTTON'&&(c.right>b.right+1||c.left<b.left-1)||b.right>p.right+1||b.left<p.left-1)o.push(e.textContent.slice(0,40))}return o}""", i)]
+        assert not bad, bad; return g
+    await one('fa'); return await one('en')
 async def news(b):
     # the list of what is new: the same in the app and in CHANGELOG.md, offered once after an update and never on a new install
     g = await page(b); up = '#update'; assert await g.locator(up).is_hidden(); await g.evaluate("()=>{prefs.news='0.12.0';drawUpdate()}"); assert await g.inner_text(up) == 'New in 0.13.0'; await g.click(up)
@@ -421,5 +435,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, friends, whisper, vote, teams, news, default) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, friends, whisper, vote, teams, fits, news, default) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
 if __name__ == "__main__": asyncio.run(main())

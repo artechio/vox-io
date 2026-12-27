@@ -609,7 +609,7 @@ const EN = {
  "خروج": "Quit",
  "دکمه‌ی بستن": "Close button",
  "خارج شو": "Quit",
- "برو کنار ساعت": "Go next to the clock",
+ "برو کنار ساعت": "Next to the clock",
  "کنار ساعت که بره وصل می‌مونه و میکروفونت هم کار می‌کنه. برای خروج روی آیکنش کلیک راست کن.": "Next to the clock it stays connected and your microphone keeps working. To quit, right-click its icon.",
  "عکس بذار": "Add a picture",
  "عوض کردن عکس": "Change picture",
