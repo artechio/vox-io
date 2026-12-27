@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering::Relaxed;
 /// How loud the loudest syllable should be, in dB below full scale.
 const GOAL: f32 = -9.0;
 
-/// Loudest sample in dB, how many were at the very top, and for how many frames somebody talked: keys or a fan are not a quiet voice. Of six seconds of speech at least 219 frames were heard as such down to a peak of -48 dB, of keys and a fan about 56.
+/// Loudest sample in dB, how many were at the very top, and for how many frames somebody talked: keys or a fan are not a quiet voice. In six seconds of speech at least 219 frames were heard as such down to a peak of -48 dB, of keys and a fan about 56.
 fn judge(peak: f32, clipped: u32, talk: u32) -> &'static str { if clipped > 20 || peak > -0.5 { "loud" } else if peak < -50.0 || talk < 100 { "none" } else if peak < -28.0 { "quiet" } else { "ok" } }
 
 /// Now, least, most and step of a level in dB.
@@ -36,12 +36,13 @@ fn closer(now: &str, all: &[(String, String, bool, bool)]) -> Option<usize> {
     })
 }
 
-/// What was set before the last change.
+/// What was set in one microphone before the first change.
 #[derive(Clone)]
 pub struct Before { id: String, boosts: Vec<f32>, level: f32, muted: bool }
 impl Before {
     /// After several changes the way back leads to the first one; only a microphone that was opened since stays open.
-    pub fn after(self, first: Option<Before>) -> Before { match first { Some(f) if f.id == self.id => Before { muted: self.muted, ..f }, _ => self } }
+    /// Another microphone has a way back of its own.
+    pub fn keep(self, all: &mut Vec<Before>) { match all.iter_mut().find(|f| f.id == self.id) { Some(f) => f.muted = self.muted, None => all.push(self) } }
 }
 
 type Mic = (cpal::Device, String);
@@ -59,10 +60,20 @@ fn wanted(state: &str, peak: f32, w: &Look) -> (Vec<f32>, f32) {
     }
 }
 
+/// Listens to the room, before the user talks.
+pub fn quiet(sh: &Shared, secs: u64) {
+    // Nothing of our own may come out of the loudspeakers meanwhile.
+    { let mut m = sh.mix.lock().unwrap(); m.fx.retain(|f| f.id != "~v"); m.monitor.clear(); } sh.monitor.store(false, Relaxed);
+    let no = { let mut t = sh.take.lock().unwrap(); let no = t.no.wrapping_add(1); *t = crate::tune::Take { no, max: (secs as usize + 1) * 48000, ..Default::default() }; no }; sh.taking.store(true, Relaxed);
+    std::thread::sleep(std::time::Duration::from_secs(secs)); let mut t = sh.take.lock().unwrap(); if t.no == no { t.from = t.x.len(); }
+}
 /// Listens for `secs` seconds, in which the user talks.
 pub fn check(sh: &Shared, secs: u64) -> Value {
     let want = sh.cfg.lock().unwrap().input.clone(); let w = want.clone(); let id = aside(move || chosen(&w).map(|m| m.1)).flatten();
+    let no = { let mut t = sh.take.lock().unwrap(); t.from = t.x.len(); t.max = t.from + (secs as usize + 1) * 48000; t.no };
     sh.top.store(0, Relaxed); let (c, t) = (sh.clip.load(Relaxed), sh.talk.load(Relaxed)); std::thread::sleep(std::time::Duration::from_secs(secs));
+    // Another run has begun meanwhile: the recording is no longer ours.
+    { let t = sh.take.lock().unwrap(); if t.no != no { return json!({ "state": "moved" }); } sh.taking.store(false, Relaxed); }
     let peak = 20.0 * f32::from_bits(sh.top.load(Relaxed)).max(1e-5).log10(); let (clipped, talk) = (sh.clip.load(Relaxed).wrapping_sub(c), sh.talk.load(Relaxed).wrapping_sub(t));
     let still = sh.cfg.lock().unwrap().input == want; let heard = judge(peak, clipped, talk);
     aside(move || {
@@ -191,6 +202,6 @@ mod tests {
     #[test]
     fn the_way_back_leads_to_the_start() {
         let b = |id: &str, level, muted| Before { id: id.into(), boosts: vec![], level, muted };
-        let x = b("a", -9.0, false).after(Some(b("a", 0.0, true))); assert!(x.level == 0.0 && !x.muted); assert_eq!(b("b", -9.0, false).after(Some(b("a", 0.0, true))).level, -9.0);
+        let mut all = vec![]; b("a", 0.0, true).keep(&mut all); b("a", -9.0, false).keep(&mut all); assert!(all.len() == 1 && all[0].level == 0.0 && !all[0].muted); b("b", -9.0, false).keep(&mut all); assert!(all.len() == 2 && all[0].level == 0.0 && all[1].level == -9.0);
     }
 }

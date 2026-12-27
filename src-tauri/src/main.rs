@@ -33,7 +33,13 @@ fn save_prefs(a: State<App>, prefs: Value) -> Result<(), String> { save(a.dir.jo
 #[tauri::command(async)]
 fn devices() -> Value { json!({ "input": audio::devices(true), "output": audio::devices(false) }) }
 #[tauri::command(async)]
-fn mic_check(a: State<App>) -> Value { a.eng.mic_check() }
+fn mic_quiet(a: State<App>) { a.eng.mic_quiet() }
+#[tauri::command(async)]
+fn mic_check(a: State<App>, first: bool) -> Value { a.eng.mic_check(first) }
+#[tauri::command(async)]
+fn mic_tune(a: State<App>) -> Option<voxio_core::tune::Choice> { a.eng.mic_tune() }
+#[tauri::command(async)]
+fn mic_play(a: State<App>, now: bool) -> bool { a.eng.mic_play(now) }
 #[tauri::command(async)]
 fn mic_fix(a: State<App>, id: String, state: String, peak: f32) -> bool { a.eng.mic_fix(id, state, peak) }
 #[tauri::command(async)]
@@ -366,7 +372,7 @@ fn main() {
             let h = w.app_handle();
             if h.state::<App>().hide.load(Relaxed) && tray::there(h) { let _ = w.hide(); } else { leave(h); }
         })
-        .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, mic_check, mic_fix, mic_undo, mic_windows, set_audio, protect, connect, disconnect, net, mutes, monitor, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
+        .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, set_audio, protect, connect, disconnect, net, mutes, monitor, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
             bot_start, bot_stop, bot, pick, set_keys, open_link, win,
             voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, support, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray])
         .run(tauri::generate_context!())

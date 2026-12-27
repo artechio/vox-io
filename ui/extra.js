@@ -39,8 +39,12 @@ function drawSupport() {
     ...(people.length ? [el('.fans', { role: 'list', tabIndex: 0, ariaLabel: tr('حامیان'), onwheel: e => { if (e.deltaY && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) { e.preventDefault(); e.currentTarget.scrollLeft += (lang === 'fa' ? -1 : 1) * e.deltaY; } } }, people.map(p => el('span', { role: 'listitem' }, el('b', { dir: 'auto' }, p.name), p.amount ? el('small', {}, tr('{0} تومان', money(p.amount))) : '')))] : []));
   if (row) $('#support .fans')?.scrollTo(row, 0);
 }
-/** What was known last stays when the answer does not come. */
-async function lookForSupport() { const s = await call('support').catch(() => null); if (s && JSON.stringify(s) !== JSON.stringify(prefs.support)) { prefs.support = s; save(); drawSupport(); } }
+/** What was known last stays when the answer does not come. The settings come back with their keys in another order, so the order does not count.
+    When the box would change its size under your eyes, it waits until the start page comes up again. */
+async function lookForSupport() {
+  const s = await call('support').catch(() => null), sum = v => { const g = v?.goal; return JSON.stringify([g && [g.title, g.title_fa, g.raised, g.target], (v?.people || []).map(p => [p.name, p.amount])]); }, size = v => !!v?.goal + '' + !!v?.people?.length;
+  if (!s || sum(s) === sum(prefs.support)) return; const same = size(s) === size(prefs.support); prefs.support = s; save(); if (same || body.dataset.view !== 'hello' || $('dialog[open]')) drawSupport();
+}
 function visitSponsor() { call('open_link', { url: 'https://artechio.com' }); }
 
 /* ---------- my voice, disguised, and my entrance ---------- */
@@ -158,9 +162,9 @@ async function openSettings() {
   const btn = (t, f, c = '.text') => el('button' + c, { type: 'button', onclick: f }, t), again = () => { d.close(); openSettings(); };
   const test = btn(tr('صدای خودم رو بشنوم'), () => { testing = !testing; call('monitor', { on: testing }); test.textContent = testing ? tr('بسه') : tr('صدای خودم رو بشنوم'); });
   const TABS = {
-    sound: ['صدا و میکروفون', () => [[group(tr('میکروفون'), el('canvas', { id: 'gwave', ariaHidden: 'true' }), field(tr('دستگاه'), list('input', dev.input)), field(tr('بلندی'), gain('mic_gain', 2)), el('.f', {}, el('span', {}, tr('کی باز بشه')), modeSeg()), gateRow(), el('div', {}, test)), checkGroup(again)],
+    sound: ['صدا و میکروفون', () => [[checkGroup(() => { const y = page.scrollTop; show(cfgTab); page.scrollTop = y; }, () => { testing = false; test.textContent = tr('صدای خودم رو بشنوم'); }), group(tr('میکروفون'), el('canvas', { id: 'gwave', ariaHidden: 'true' }), field(tr('دستگاه'), list('input', dev.input)), field(tr('بلندی'), gain('mic_gain', 2)), el('.f', {}, el('span', {}, tr('کی باز بشه')), modeSeg()), gateRow(), el('div', {}, test))],
       [group(tr('خروجی صدا'), field(tr('دستگاه'), list('output', dev.output)), field(tr('بلندی بقیه'), gain('out_gain', 2, drawVol)), field(tr('حذف نویز بقیه'), sw('clean_in')), field(tr('حذف اکوی بقیه'), sw('undo_in')), field(tr('موزیک بات‌ها'), sw('hear_music')), field(tr('ساندبورد بقیه'), sw('hear_fx')), field(tr('موزیک موقع حرف کم شه'), sw('duck'))),
-        group(tr('تمیز کردن صدا'), el('.f', {}, el('span', {}, tr('حذف نویز')), seg(a.noise, [['off', tr('خاموش')], ['normal', tr('معمولی')], ['strong', tr('قوی')]], v => setAudio({ noise: v }))), field(tr('حذف اکو'), sw('echo')), field(tr('یکسان کردن بلندی'), sw('agc')), field(tr('صدای استودیویی'), Object.assign(sw('studio'), { id: 'studioSw' })), el('p.hint', {}, tr('صدات رو شفاف و یکدست می‌کنه. با «صدای خودم رو بشنوم» امتحانش کن.')))]]],
+        group(tr('تمیز کردن صدا'), el('.f', {}, el('span', {}, tr('حذف نویز')), seg(a.noise, [['off', tr('خاموش')], ['normal', tr('معمولی')], ['strong', tr('قوی')]], v => setAudio({ noise: v }))), field(tr('حذف اکو'), sw('echo')), field(tr('یکسان کردن بلندی'), sw('agc')), field(tr('صدای استودیویی'), sw('studio')), el('p.hint', {}, tr('صدات رو شفاف و یکدست می‌کنه. با «صدای خودم رو بشنوم» امتحانش کن.')))]]],
     voice: ['صدای من', () => [[cmdGroup(vs, sw)], [morphGroup(test), enterGroup(), voiceGroup(vs, sw)]]],
     notify: ['اعلان‌ها', () => [[noteList()], [noteMode(), group(tr('اعلان ویندوز'), field(tr('نشون بده'), own(prefs.notify, 'win')), el('p.hint', {}, tr('وقتی توی یه برنامه‌ی دیگه‌ای، گوشه‌ی صفحه میاد. متن پیام هم توشه.')), el('div', {}, btn(tr('امتحانش کن'), () => winNote('Vox I/O', tr('اعلان‌ها این شکلی میان.'), null))))]]],
     look: ['ظاهر و زبان', () => [[themeGroup()], [group(tr('زبان'), seg(lang, [['en', 'English'], ['fa', 'فارسی']], v => { setLang(v); again(); })), group(tr('جای سرورها'), seg(prefs.rail, [['left', tr('چپ')], ['right', tr('راست')]], v => { prefs.rail = root.dataset.rail = v; save(); drawTiles(false); })), shutGroup()]]],
@@ -174,7 +178,7 @@ async function openSettings() {
   nav.append(...Object.entries(TABS).map(([k, [t]]) => { const b = btn(tr(t), () => show(k), ''); b.dataset.tab = k; b.setAttribute('role', 'tab'); return b; }));
   d.replaceChildren(el('.phead', {}, el('h2', {}, tr('تنظیمات')), btn(tr('راهنما'), () => { d.close(); guide(); }), btn(tr('گزارش باگ'), report), btn(tr('بستن'), () => d.close(), '.go')), nav, page, el('.foot', {}, aboutRow(), sponsor()));
   show(TABS[cfgTab] ? cfgTab : 'sound');
-  d.onclose = () => { overShown = false; overlay(); call('monitor', { on: false }); call('voice_job', { kind: 'stop', action: '' }); onVoice = null; pushKeys(); }; d.tabIndex = -1; d.showModal(); d.focus(); wake(300);
+  d.onclose = () => { checkOn++; overShown = false; overlay(); call('monitor', { on: false }); call('voice_job', { kind: 'stop', action: '' }); onVoice = null; pushKeys(); }; d.tabIndex = -1; d.showModal(); d.focus(); wake(300);
 }
 function themeGroup() {
   const g = el('.themes', { role: 'group' }, Object.entries(THEMES).map(([k, [name, , [bg, hot, ink]]]) => { const b = el('button.theme', { type: 'button', ariaPressed: String(prefs.theme === k), onclick: () => { setTheme(k); for (const x of g.children) x.ariaPressed = String(x === b); } }, el('i', { ariaHidden: 'true' }, el('u'), el('u'), el('u'), el('u'), el('u'), el('u')), el('span', {}, k === 'light' ? tr(name) : name)); for (const [n, v] of [['--a', bg], ['--b', hot], ['--c', ink]]) b.style.setProperty(n, v); return b; }));

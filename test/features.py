@@ -171,7 +171,7 @@ async def voice(b):
 async def support(b):
     g = await page(b); assert 'Artech I/O Studio' in await g.inner_text('#support') and await g.locator('.lamps').count() == 0; await g.locator('#support .go').click()
     assert await g.evaluate("()=>calls.filter(c=>c[0]==='open_link').pop()[1].url") == 'https://reymit.ir/artechio'; await g.locator('.who-pays').click(); assert await g.evaluate("()=>calls.filter(c=>c[0]==='open_link').pop()[1].url") == 'https://artechio.com'
-    await g.evaluate("()=>{window.fans={goal:{title:'Server',title_fa:'سرور',raised:10,target:4000000},people:[{name:'<b>A</b>',amount:1250000},{name:'B',amount:0}]};return lookForSupport()}")
+    await g.evaluate("()=>{window.fans={goal:{title:'Server',title_fa:'سرور',raised:10,target:4000000},people:[{name:'<b>A</b>',amount:1250000},{name:'B',amount:0}]};return lookForSupport().then(drawSupport)}")
     t = await g.inner_text('#support'); assert '10 of 4,000,000 toman' in t and '<b>A</b>' in t and '1,250,000 toman' in t and await g.locator('.lamps .y').count() == 1, t
     await g.evaluate("()=>{fans.goal.raised=9e6;return lookForSupport()}"); assert await g.locator('.lamps .y').count() == 40 and '225%' in await g.inner_text('#support'); await g.evaluate("()=>setLang('fa')"); assert '۱٬۲۵۰٬۰۰۰ تومان' in await g.inner_text('#support')
     # a long column beside it does not push the form out of sight, and the name does not touch the button
@@ -212,7 +212,7 @@ async def dock(b):
         for w in (720, 861, 960, 1120, 1400):
             await g.set_viewport_size({'width': w, 'height': 600}); await g.wait_for_timeout(600)
             bad = await g.evaluate("""()=>{const b=$('#micText'),B=b.getBoundingClientRect(),D=$('#dock').getBoundingClientRect(),out=[];
-             for(const [t,s] of [['اجازه‌ی حرف زدن نداری',''],['مایکت زیادی بلنده','چکش کن'],['میکروفون بسته','فرمان‌ها رو می‌شنوه'],['کلید نگه داشته شده','']]){b.replaceChildren(el('span.led',{},tr(t)),s?el('small',{dir:'auto'},tr(s)):'');
+             for(const [t,s] of [['اجازه‌ی حرف زدن نداری',''],['مایکت زیادی بلنده','درستش کن'],['میکروفون بسته','فرمان‌ها رو می‌شنوه'],['کلید نگه داشته شده','']]){b.replaceChildren(el('span.led',{},tr(t)),s?el('small',{dir:'auto'},tr(s)):'');
               const p=getComputedStyle(b,'::before'),c=getComputedStyle(b),pad=parseFloat(c.paddingLeft),mw=artech()&&p.content!=='none'?parseFloat(p.width):0,m0=c.direction==='rtl'?B.left+pad:B.right-pad-mw;
               for(const e of b.children){if(!e.getClientRects().length)continue;const r=document.createRange();r.selectNodeContents(e);const T=r.getBoundingClientRect();if(T.left<B.left||T.right>B.right||T.top<B.top||T.bottom>B.bottom||e.scrollHeight>e.clientHeight+2&&e.matches('small')||mw>1&&T.left<m0+mw-1&&T.right>m0+1)out.push(e.textContent)}}
              for(const e of $('#dock').querySelectorAll('button,input,output')){const r=e.getBoundingClientRect();if(r.width&&(r.left<D.left||r.right>D.right||e.matches('input')&&r.width<50))out.push(e.id||e.tagName)}return out}"""); assert not bad, (theme, lang, w, bad)
@@ -304,22 +304,28 @@ async def studio(b):
     # the studio voice is off until switched on
     g = await page(b); await join(g); await g.click('#cfgBtn'); sw = g.locator('#cfg .f', has_text='Studio voice').locator('input'); assert not await sw.is_checked(); await sw.click(); assert await g.evaluate("()=>prefs.audio.studio===true&&last('set_audio').cfg.studio===true"); await g.screenshot(path='/tmp/shots/studio.png'); return g
 async def check(b):
-    # the microphone check: what is wrong, one click to put it right, and the way back
-    g = await page(b); await join(g); await g.click('#cfgBtn'); c = g.locator('#check'); go = c.locator('.acts button').first
-    async def see(mic): await g.evaluate("m=>{window.demoMic=m}", mic); await go.click(); assert await until(g, "()=>!$('#check .acts button').disabled"); return await c.locator('.check').inner_text()
-    laptop = {'id': 'lap', 'state': 'loud', 'peak': 3, 'can': True, 'inside': True, 'effects': True, 'better': {'id': 'h', 'name': 'Headset Microphone (Realtek)'}}
-    t = await see(laptop); assert all(w in t for w in ('too loud', 'Headset Microphone (Realtek) is connected', 'Studio voice is off', 'Audio enhancements')), t; await g.screenshot(path='/tmp/shots/check.png')
-    await c.get_by_text('Turn it down').click(); assert await g.evaluate("()=>{const a=calls.filter(c=>c[0]==='mic_fix').pop()[1];return a.id==='lap'&&a.state==='loud'&&a.peak===3}") and await until(g, "()=>$('#check').innerText.includes('Turned down')")
-    assert 'level is good' in await see({'state': 'ok', 'peak': -12}); await g.evaluate("()=>{$('#cfg').close();openSettings()}"); await c.get_by_text('Undo').click(); assert await c.get_by_text("Undo").is_hidden()  # the way back outlives another check and closing
-    assert await until(g, "()=>$('#check').innerText.includes('Back to what it was')") and await g.evaluate("()=>calls.some(c=>c[0]==='mic_undo')")
-    await see(laptop)
-    await c.get_by_text('Turn it on').click(); assert await until(g, "()=>prefs.audio.studio===true&&$('#studioSw').checked&&$('#check').innerText.includes('Studio voice is on')")
-    await c.get_by_text('Change', exact=True).click(); assert await until(g, "()=>prefs.audio.input==='h'")
-    assert 'itself cuts' in await see({'state': 'loud', 'peak': 0, 'can': False}); await see({'state': 'none', 'peak': -40}); await c.get_by_text('Windows settings').click(); assert await g.evaluate("()=>calls.some(c=>c[0]==='mic_windows')")
-    t = await see({'state': 'muted', 'peak': -100, 'can': True}); assert 'muted in Windows' in t and 'Studio' not in t; await g.evaluate("()=>{window.noFix=true}"); await c.get_by_text('Unmute it').click(); assert await until(g, "()=>$('#check').innerText.includes('did not work')")
-    assert (await see({'state': 'ok', 'peak': -12})).strip() == 'Your level is good'; await g.evaluate("()=>$('#cfg').close()")
-    # from the strip, when the microphone is too loud
-    n = await g.evaluate("()=>{fire('mic',{db:-5,tx:true,inOk:true,outOk:true,who:3,hot:true});return calls.filter(c=>c[0]==='mic_check').length}"); await g.locator('#micText button').click(); assert await until(g, f"()=>$('#cfg').open&&calls.filter(c=>c[0]==='mic_check').length==={n}+1"); return g
+    # one click: silence, talking, the level in Windows put right and heard again, then the settings; with the way back and both sounds to compare
+    g = await page(b); await join(g); await g.click('#cfgBtn'); c = g.locator('#check'); go = c.locator('.acts button').first; n = lambda k: g.evaluate("k=>calls.filter(c=>c[0]===k).length", k); has = lambda *w: until(g, "()=>[%s].every(w=>$('#check').innerText.includes(w))" % ','.join(repr(x) for x in w))
+    async def run(mics, tune=None): await g.evaluate("([m,t])=>{demoMics=m;demoTune=t}", [mics, tune]); await go.click(); assert await until(g, "()=>!$('#check .acts button').disabled&&!$('#check .res b')")
+    await g.evaluate("()=>{setAudio({noise:'normal',mode:'open',threshold:-30,echo:false})}")
+    loud = {'id': 'lap', 'state': 'loud', 'peak': 3, 'can': True}; ok = {'id': 'lap', 'state': 'ok', 'peak': -9, 'inside': True, 'effects': True, 'better': {'id': 'h', 'name': 'Headset Microphone (Realtek)'}}
+    await run([loud, ok], {'noise': 'strong', 'mode': 'voice', 'threshold': -61, 'was': .22, 'lost': .01}); assert await n('mic_check') == 2 and await n('mic_quiet') == 2 and await n('mic_fix') == 1
+    assert await has('turned down in Windows', '22% of what you said', 'Noise removal: strong', 'Opens: when I talk', 'Echo removal is on', 'Studio voice is on', 'Headset Microphone (Realtek) is connected', 'Audio enhancements'), await c.inner_text(); await g.screenshot(path='/tmp/shots/check.png')
+    assert await g.evaluate("()=>{const a=last('set_audio').cfg,f=calls.filter(c=>c[0]==='mic_check').map(c=>c[1].first);return a.noise==='strong'&&a.mode==='voice'&&a.threshold===-61&&a.echo&&a.studio&&f[0]&&!f[1]&&$('#cfg [type=range][max=\"-5\"]').value==='-61'}")
+    await c.get_by_text('Before', exact=True).click(); await c.get_by_text('After', exact=True).click(); assert await g.evaluate("()=>calls.filter(c=>c[0]==='mic_play').map(c=>c[1].now).join()==='false,true'")
+    await g.evaluate("()=>{$('#cfg').close();openSettings()}"); await c.get_by_text('Undo').click(); assert await has('Back to what it was') and await n('mic_undo') == 1 and await c.get_by_text('Undo').is_hidden()
+    assert await g.evaluate("()=>{const a=prefs.audio;return a.noise==='normal'&&a.mode==='open'&&a.threshold===-30&&!a.echo&&!a.studio}")
+    # nobody talked, or Windows refuses: nothing is changed
+    k = await n('set_audio'); await run([{'state': 'none', 'peak': -40}]); assert await has('Did not hear you talk') and await n('set_audio') == k
+    await g.evaluate("()=>{noFix=true}"); await run([{'id': 'lap', 'state': 'muted', 'can': True}]); assert await has('did not allow') and await n('set_audio') == k
+    # gone elsewhere meanwhile: no change behind the back of the user
+    await g.evaluate("()=>{demoMics=[{id:'lap',state:'ok'}]}"); await go.click(); await g.evaluate("()=>$('#cfg').close()"); await g.wait_for_timeout(300); assert await n('set_audio') == k
+    await g.evaluate("()=>{noFix=false;openSettings()}"); await g.wait_for_timeout(100); await run([{'id': 'lap', 'state': 'ok'}], 0); assert await has('talked during the silence') and await n('set_audio') == k
+    # a second run does not forget how it was before the first
+    for q in (1, 2): await run([{'id': 'lap', 'state': 'ok'}], {'noise': 'strong', 'mode': 'voice', 'threshold': -61, 'was': 0, 'lost': 0})
+    await c.get_by_text('Undo').click(); assert await until(g, "()=>{const a=prefs.audio;return a.noise==='normal'&&a.mode==='open'&&a.threshold===-30&&!a.echo&&!a.studio}"); await g.evaluate("()=>$('#cfg').close()")
+    # from the strip it starts by itself
+    x = await n('mic_quiet'); await g.evaluate("()=>{noFix=false;demoTune=null;fire('mic',{db:-5,tx:true,inOk:true,outOk:true,who:3,hot:true})}"); await g.locator('#micText button').click(); assert await until(g, f"()=>$('#cfg').open&&calls.filter(c=>c[0]==='mic_quiet').length==={x}+1"); assert await until(g, "()=>!$('#check .acts button').disabled"); return g
 async def bright(b):
     # a dull voice: switched for one person, kept for the next visit, never offered for a bot or yourself
     g = await page(b); await join(g); sw = g.locator('#pop label', has_text='Clear up their voice').locator('input'); await ctx(g, '.who[data-id="2"]'); assert not await sw.is_checked(); await sw.click()
@@ -327,6 +333,16 @@ async def bright(b):
     n = await g.evaluate("()=>{const s=structuredClone(demoState),q=()=>calls.filter(c=>c[0]==='net'&&c[1].cmd.op==='bright').length,a=q();fire('state',structuredClone(s));const b=q();s.clients.find(c=>c.id===2).id=66;fire('state',s);return [b-a,q()-b,net_().id]}"); assert n[:2] == [0, 1], n
     await ctx(g, '.who[data-id="66"]'); assert await sw.is_checked(); await sw.click(); assert await g.evaluate("()=>!Object.keys(prefs.bright).length&&net_().on===false"); await g.evaluate("()=>$('#pop').hidePopover()")
     await ctx(g, '.who.me'); assert await sw.count() == 0; return g
+async def start(b):
+    # the start page stands still from the first moment it is seen; a new list of supporters of the same shape is drawn in place, another shape waits
+    c = await b.new_context(viewport={'width': 1120, 'height': 720}); g = await c.new_page(); g.errs = []; g.on('pageerror', lambda e: g.errs.append(str(e)))
+    async def slow(r): await asyncio.sleep(.1); await r.continue_()
+    await g.route('**/*.woff2', slow); await g.add_init_script("window.sh=[];new PerformanceObserver(l=>{for(const e of l.getEntries())sh.push(e.value)}).observe({type:'layout-shift',buffered:true});window.fans={goal:{title:'Server',title_fa:'',raised:3,target:10},people:[{name:'Ali',amount:5}]};window.demoPrefs={guided:true,toured:true,led:true,lang:'fa',theme:'artech',servers:[{address:'a',nickname:'S',title:'Demo',icon:'data:,x'},{address:'a',nickname:'T'}]}")
+    await g.add_init_script(path=str(R/'test/mock.js')); await g.goto(f'file://{R}/ui/index.html'); await g.wait_for_timeout(700)
+    assert await g.evaluate("()=>document.body.classList.contains('on')&&sh.reduce((a,b)=>a+b,0)<.001&&!$('#support .goal')&&prefs.support.goal.raised===3"), await g.evaluate("()=>sh")
+    await g.evaluate("()=>{drawSupport();const g=prefs.support.goal;prefs.support={people:prefs.support.people,goal:{target:g.target,raised:g.raised,title_fa:'',title:g.title}};window.box=$('#support').firstChild;return lookForSupport()}"); assert await g.evaluate("()=>box===$('#support').firstChild"), 'drawn again for nothing'
+    # an icon that was taken away goes from every entry of that server
+    await g.evaluate("()=>{prefs.servers[1].icon='data:,y';fire('icon',{address:'a',data:null})}"); assert await g.evaluate("()=>prefs.servers.every(s=>!s.icon)&&!$('img.badge')"); return g
 async def news(b):
     # the list of what is new: the same in the app and in CHANGELOG.md, offered once after an update and never on a new install
     g = await page(b); up = '#update'; assert await g.locator(up).is_hidden(); await g.evaluate("()=>{prefs.news='0.12.0';drawUpdate()}"); assert await g.inner_text(up) == 'New in 0.13.0'; await g.click(up)
@@ -348,5 +364,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, news, default) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, news, default) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
 if __name__ == "__main__": asyncio.run(main())

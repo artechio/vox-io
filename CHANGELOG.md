@@ -1,5 +1,9 @@
 # What is new
 
+## 0.17.0
+- One click sets up your sound
+- Server icon, fresh with every visit
+
 ## 0.16.0
 - Microphone check that also fixes what is wrong
 

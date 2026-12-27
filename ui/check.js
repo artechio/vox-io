@@ -1,41 +1,69 @@
-// The microphone check: talk for a few seconds, then see what is wrong and put it right with one click. The looking and the changing is in core/src/mic.rs.
-let checkOn = 0, micUndo = false; // something in Windows was changed and can be put back
+// One click for the best sound: silence, then talking, then everything is set by what was heard. The listening is in core/src/mic.rs, the choosing in core/src/tune.rs.
+let checkOn = 0, micUndo = false, checkWas = null, tuned = null; // micUndo: something in Windows was changed. checkWas: the settings before the first run. tuned: what was found last
 /** Another device was picked: what was found belongs to the old one. */
-const dropCheck = () => { checkOn++; $('#check')?.clear(); };
-function checkGroup(again) {
+const dropCheck = () => { checkOn++; tuned = null; $('#check')?.clear(); };
+const TUNED = { studio: true, agc: true, echo: true };
+function checkGroup(redraw, hush) {
   const out = el('.check', { role: 'status' }), row = (kind, text, ...acts) => el('.res' + kind, {}, el('span', { dir: 'auto' }, text), ...acts);
   const btn = (t, f, c = '.text') => el('button' + c, { type: 'button', onclick: f }, t), win = () => btn(tr('تنظیمات ویندوز'), () => call('mic_windows'));
-  const start = btn(tr('چکش کن'), run);
-  const back = btn(tr('برگردون'), async () => { checkOn++; back.disabled = true; let ok = false; try { ok = await call('mic_undo'); } catch {} back.disabled = false; if (ok) { micUndo = false; back.hidden = true; } out.replaceChildren(ok ? row('.good', tr('مثل قبل شد')) : row('.bad', tr('نشد؛ از تنظیمات ویندوز درستش کن'), win())); }); back.hidden = !micUndo;
-  // The answer to a click takes the place of what was wrong.
-  const fix = (t, done, f) => { const b = btn(t, async () => { b.disabled = true; let ok = false; try { ok = await f(); } catch {} if (!b.isConnected) return; b.closest('.res').replaceWith(ok ? done() : row('.bad', tr('نشد؛ از تنظیمات ویندوز درستش کن'), win())); }); return b; };
-  const inWindows = (r, t, said) => fix(t, () => row('.good', said), async () => { const ok = await call('mic_fix', { id: r.id, state: r.state, peak: r.peak }); if (ok) { micUndo = true; back.hidden = false; } return ok; });
-  function show(r) {
-    const a = prefs.audio, list = [];
-    if (r.state === 'muted') list.push(row('.bad', tr('میکروفونت توی ویندوز بسته‌ست'), inWindows(r, tr('بازش کن'), tr('باز شد؛ یه بار دیگه چکش کن'))));
-    if (r.state === 'moved') return out.replaceChildren(row('', tr('میکروفون عوض شد؛ یه بار دیگه چکش کن')));
-    if (r.state === 'none') list.push(row('.bad', tr('حرف زدنت رو نشنیدم؛ دوباره حرف بزن یا دستگاه رو عوض کن'), win()));
-    if (r.state === 'down') list.push(row('.bad', tr('بلندی میکروفونت توی ویندوز خیلی پایینه'), inWindows(r, tr('زیادش کن'), tr('زیاد شد؛ یه بار دیگه چکش کن'))));
-    if (r.state === 'loud') list.push(r.can ? row('.bad', tr('صدات زیادی بلنده و بریده می‌شه'), inWindows(r, tr('کمش کن'), tr('کم شد؛ یه بار دیگه چکش کن'))) : row('.bad', tr('صدات توی خود میکروفون بریده می‌شه؛ دورتر حرف بزن یا پیچ روی میکروفون رو کم کن')));
-    if (r.state === 'quiet') list.push(r.can ? row('.bad', tr('صدات خیلی آرومه'), inWindows(r, tr('زیادش کن'), tr('زیاد شد؛ یه بار دیگه چکش کن'))) : row('.bad', tr('صدات خیلی آرومه؛ نزدیک‌تر حرف بزن')));
-    if (r.state === 'ok') list.push(row('.good', tr('بلندی صدات خوبه')));
-    if (r.better) list.push(row('.bad', tr('داری با میکروفون لپ‌تاپ حرف می‌زنی؛ {0} هم وصله', r.better.name), btn(tr('عوضش کن'), () => { setAudio({ input: r.better.id }); again(); })));
+  const start = btn(tr('تنظیمش کن'), run, '.go');
+  const back = btn(tr('برگردون'), async () => {
+    checkOn++; back.disabled = true; let ok = true; if (micUndo) { try { ok = await call('mic_undo'); } catch { ok = false; } } back.disabled = false; if (ok) micUndo = false;
+    const old = checkWas; tuned = checkWas = null; if (old) { setAudio(old); drawDock(); } if (out.isConnected) redraw(); $('#check')?.say(ok ? row('.good', tr('مثل قبل شد')) : row('.bad', tr('ویندوز نذاشت؛ از تنظیمات خودش درستش کن'), win()));
+  });
+  const play = (t, now) => { const b = btn(t, async () => { b.disabled = true; try { if (!await call('mic_play', { now })) toast(tr('چیزی برای پخش نیست')); } catch {} b.disabled = false; }); return b; };
+  const DONE = { muted: 'میکروفون توی ویندوز باز شد', down: 'میکروفون توی ویندوز بلندتر شد', quiet: 'میکروفون توی ویندوز بلندتر شد', loud: 'میکروفون توی ویندوز آروم‌تر شد' };
+  const NAMES = { noise: { strong: 'حذف نویز: قوی', normal: 'حذف نویز: معمولی' }, mode: { voice: 'کی باز بشه: وقتی حرف می‌زنم', open: 'کی باز بشه: همیشه' }, studio: 'صدای استودیویی روشن شد', agc: 'یکسان کردن بلندی روشن شد', echo: 'حذف اکو روشن شد' };
+  function show({ r, choice, old = {}, done = [], failed }) {
+    const list = [], good = t => list.push(row('.good', t)), bad = (t, ...x) => list.push(row('.bad', t, ...x));
+    for (const s of new Set(done.map(s => DONE[s]))) good(tr(s));
+    if (failed) bad(tr('ویندوز نذاشت؛ از تنظیمات خودش درستش کن'), win());
+    if (r.state === 'moved') bad(tr('میکروفون عوض شد؛ یه بار دیگه بزن'));
+    if (r.state === 'none') bad(tr('حرف زدنت رو نشنیدم؛ دوباره حرف بزن یا دستگاه رو عوض کن'), win());
+    if (r.state === 'talked') bad(tr('وسط سکوت یکی حرف زد؛ یه بار دیگه بزن'));
+    if (r.state === 'loud' && !failed) bad(tr('صدات توی خود میکروفون بریده می‌شه؛ دورتر حرف بزن یا پیچ روی میکروفون رو کم کن'));
+    if (r.state === 'quiet' && !failed) bad(tr('صدات خیلی آرومه؛ نزدیک‌تر حرف بزن'));
+    if (choice) {
+      if (choice.was > .03 && choice.lost < choice.was / 2) good(tr('{0} حرفت خورده می‌شد؛ درست شد', pct(Math.round(choice.was * 100))));
+      else if ('threshold' in old) good(tr('حساسیت با صدای خودت تنظیم شد'));
+      const set = Object.entries(NAMES).filter(([k]) => k in old).map(([k, n]) => tr(typeof n === 'string' ? n : n[choice[k]])); if (set.length) good(set.join(' · '));
+      if (!list.length) good(tr('همه‌چیز از قبل خوب بود'));
+      list.push(row('', tr('صدات رو بشنو'), play(tr('قبل'), false), play(tr('بعد'), true)));
+    }
+    if (r.better) bad(tr('داری با میکروفون لپ‌تاپ حرف می‌زنی؛ {0} هم وصله', r.better.name), btn(tr('عوضش کن'), () => { setAudio({ input: r.better.id }); redraw(); $('#check').run(); }));
     else if (r.inside) list.push(row('', tr('میکروفون لپ‌تاپ دوره؛ هدفون میکروفون‌دار خیلی بهتره')));
     if (r.phone) list.push(row('', tr('میکروفون بلوتوث صدات رو مثل تلفن می‌کنه؛ سیمی بهتره')));
-    if (!['none', 'muted', 'down'].includes(r.state)) {
-      if (!a.studio) list.push(row('', tr('صدای استودیویی خاموشه'), fix(tr('روشنش کن'), () => row('.good', tr('صدای استودیویی روشن شد')), async () => { setAudio({ studio: true }); const s = $('#studioSw'); if (s) s.checked = true; return true; })));
-      if (r.effects) list.push(row('', tr('اگه صدات خفه‌ست: ویندوز، میکروفونت، Audio enhancements رو بذار روی Off'), win()));
-    }
-    out.replaceChildren(...list); g.scrollIntoView({ block: 'nearest' });
+    if (choice && r.effects) list.push(row('', tr('اگه صدات خفه‌ست: ویندوز، میکروفونت، Audio enhancements رو بذار روی Off'), win()));
+    out.replaceChildren(...list); g.hold();
   }
   async function run() {
-    const me = ++checkOn; start.disabled = true; let n = 6; const t = el('b'), tick = () => { t.textContent = fa(n); }; tick();
-    out.replaceChildren(el('.res', {}, el('span', {}, tr('عادی حرف بزن…')), t));
-    const clock = setInterval(() => { n = Math.max(1, n - 1); tick(); }, 1000); let r;
-    try { r = await call('mic_check'); } catch { r = { state: 'none' }; }
-    clearInterval(clock); start.disabled = false; if (me === checkOn && out.isConnected) { start.textContent = tr('دوباره'); show(r); }
+    const me = ++checkOn, here = () => me === checkOn && out.isConnected; hush(); start.disabled = true; back.hidden = true; tuned = null; const a = prefs.audio, done = []; let r = { state: 'none' }, failed = false, clock;
+    // Counts down while the promise runs; false when the user went elsewhere meanwhile: then nothing is changed any more.
+    const step = async (text, n, f) => { const t = el('b'), tick = () => { t.textContent = n > 0 ? fa(n) : ''; }; tick(); out.replaceChildren(el('.res', {}, el('span', {}, text), t)); g.hold(); clearInterval(clock); if (n) clock = setInterval(() => { n = Math.max(1, n - 1); tick(); }, 1000); try { return await f(); } finally { clearInterval(clock); } };
+    try {
+      for (let i = 0; i < 3; i++) {
+        await step(i ? tr('بلندیش درست شد. یه بار دیگه ساکت باش…') : tr('ساکت باش…'), 3, () => call('mic_quiet')); if (!here()) return;
+        r = await step(tr('حالا عادی حرف بزن…'), 7, () => call('mic_check', { first: !i && !checkWas && !micUndo })); if (!here()) return;
+        if (!r.can || !DONE[r.state] || i === 2) break;
+        if (!await call('mic_fix', { id: r.id, state: r.state, peak: r.peak })) { failed = true; break; }
+        done.push(r.state); micUndo = true; if (!here()) return;
+      }
+      const found = { r, done, failed };
+      if (['loud', 'quiet', 'ok'].includes(r.state)) {
+        const c = found.choice = await step(tr('داره بهترینش رو پیدا می‌کنه…'), 0, () => call('mic_tune')); if (!here()) return;
+        if (!c) r.state = 'talked';
+        else {
+          const want = { ...TUNED, noise: c.noise, mode: c.mode, threshold: Math.round(c.threshold) }; found.old = Object.fromEntries(Object.entries(want).filter(([k, v]) => a[k] !== v).map(([k]) => [k, a[k]]));
+          if (Object.keys(found.old).length) { checkWas = { ...found.old, ...checkWas }; setAudio(want); drawDock(); }
+        }
+      }
+      tuned = found; redraw();
+    } catch { if (here()) out.replaceChildren(row('.bad', tr('نشد؛ یه بار دیگه بزن'))); }
+    finally { start.disabled = false; back.hidden = !micUndo && !checkWas; }
   }
-  const g = group(tr('چک میکروفون'), el('p.hint', {}, tr('شش ثانیه عادی حرف بزن. مشکلی باشه می‌گم و درستش می‌کنم.')), out, el('.acts', {}, start, back)); g.id = 'check'; g.run = run; g.clear = () => out.replaceChildren(); return g;
+  const g = group(tr('تنظیم خودکار'), el('p.hint', {}, tr('سه ثانیه ساکت باش، بعد هفت ثانیه عادی حرف بزن. بهترین تنظیم رو برای صدات پیدا می‌کنه. ضبطش جایی ذخیره نمی‌شه.')), out, el('.acts', {}, start, back));
+  g.id = 'check'; g.run = run; g.clear = () => out.replaceChildren(); g.say = x => out.replaceChildren(x); g.hold = () => g.isConnected && g.scrollIntoView({ block: 'nearest' });
+  back.hidden = !micUndo && !checkWas; if (tuned) { start.textContent = tr('دوباره تنظیمش کن'); show(tuned); } return g;
 }
 /** From the strip, when the microphone is too loud. */
-async function openCheck() { cfgTab = 'sound'; await openSettings(); const g = $('#check'); g.run(); g.scrollIntoView({ block: 'nearest' }); }
+async function openCheck() { cfgTab = 'sound'; await openSettings(); $('#check').run(); }

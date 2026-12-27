@@ -204,6 +204,26 @@ impl Echoes {
     }
 }
 
+/// The icon of the server: fetched with every connection and whenever it changes. One that was taken away, or whose file is gone, goes here too.
+#[derive(Default)]
+struct Sign { id: u16, icon: Option<u32>, msg: Option<tsclientlib::MessageHandle> }
+impl Sign {
+    fn look(&mut self, con: &mut tsclientlib::Connection, emit: &Emit, address: &str) {
+        let Ok(now) = con.get_state().map(|s| s.server.icon.0) else { return }; if self.icon == Some(now) { return; }
+        self.icon = Some(now); self.msg = None; self.id = self.id % 1000 + 1;
+        // Below 1000 are pictures that come with the official client, not files on the server.
+        if now < 1000 { emit("icon", json!({ "address": address, "data": null })); return; }
+        let r = c2s::OutInitDownloadMessage::new(&mut std::iter::once(c2s::OutInitDownloadPart { client_filetransfer_id: self.id, name: format!("/icon_{now}").into(), channel_id: ChannelId(0), channel_password: "".into(), seek_position: 0, protocol: 1 })).send_with_result(con);
+        match r { Ok(m) => self.msg = Some(m), Err(e) => tracing::warn!("server icon: {e}") }
+    }
+    /// Only a file that is not there takes the icon away; a transfer that failed says nothing about it.
+    fn failed(&self, code: tsclientlib::TsError, emit: &Emit, address: &str) {
+        use tsclientlib::TsError as E; if matches!(code, E::Ok | E::FileTransferComplete) { return; }
+        tracing::warn!("server icon: {code:?}"); if gone(code) { emit("icon", json!({ "address": address, "data": null })); }
+    }
+}
+fn gone(code: tsclientlib::TsError) -> bool { use tsclientlib::TsError as E; matches!(code, E::FileNotFound | E::FileInvalidName | E::FileInvalidPath | E::FileNoFilesAvailable) }
+
 pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut rx: mpsc::UnboundedReceiver<NetCmd>, me: Arc<std::sync::Mutex<Option<(u64, String)>>>, gen: u32) {
     // Whatever an old connection still has to say must not reach the screen of the next one.
     let emit: Emit = { let (e, s) = (emit, sh.clone()); Arc::new(move |n, v| if s.gen.load(Relaxed) == gen { e(n, v) }) };
@@ -229,6 +249,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
     let mut heard = Echoes::default();
     let (ftx, mut frx) = mpsc::unbounded_channel();
     let mut faces = Faces::new(ftx);
+    let mut sign = Sign::default();
     let mut pics = tokio::time::interval(Duration::from_millis(1000));
     pics.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -252,12 +273,8 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         *sh.sink.lock().unwrap() = Some(atx.clone());
                         if let Ok(s) = con.get_state() {
                             let welcome = s.server.welcome_message.clone();
-                            // Below 1000 are pictures that come with the official client, not files on the server.
-                            let icon = s.server.icon.0;
                             let sub = s.server.set_subscribed(true);
                             let _ = sub.send(&mut con);
-                            if icon >= 1000 { let _ = con.download_file(ChannelId(0), &format!("/icon_{icon}"), None, None); }
-                            else { emit("icon", json!({ "address": req.address, "data": null })); }
                             if !welcome.trim().is_empty() { emit("chat", json!({ "kind": "server", "system": true, "text": welcome })); }
                         }
                         emit("status", json!({ "state": "on" }));
@@ -265,12 +282,13 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         if told != mutes() && on_cmd(&mut con, NetCmd::Mutes, &sh, &emit).is_ok() { told = mutes(); }
                         if tag(&sh) != "vox-io" { let _ = on_cmd(&mut con, NetCmd::Game, &sh, &emit); }
                     }
+                    sign.look(&mut con, &emit, &req.address);
                     for e in evs { on_event(&con, e, &sh, &emit, &mut bye); }
                 }
                 // Faces and the server's icon are the only files ever asked for.
                 Some(Ok(StreamItem::FileUpload(h, f))) => faces.upload(h, f),
-                Some(Ok(StreamItem::FiletransferFailed(h, e))) => faces.failed(h, &e, &emit),
-                Some(Ok(StreamItem::FileDownload(h, f))) => if let Some(f) = faces.download(h, f, &emit) {
+                Some(Ok(StreamItem::FiletransferFailed(h, e))) => { if h.0 == sign.id { match &e { tsclientlib::Error::CommandError(e) => sign.failed(e.error, &emit, &req.address), e => tracing::warn!("server icon: {e}") } } faces.failed(h, &e, &emit) }
+                Some(Ok(StreamItem::FileDownload(h, f))) => if let Some(f) = faces.download(h, f, &emit).filter(|_| h.0 == sign.id) {
                     let (emit, address) = (emit.clone(), req.address.clone());
                     tokio::spawn(async move {
                         let mut b = vec![];
@@ -278,10 +296,10 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         if let (Ok(Ok(_)), true, Some(p)) = (r, b.len() as u64 == f.size, picture(&b)) { emit("icon", json!({ "address": address, "data": p })); }
                     });
                 }
-                Some(Ok(StreamItem::MessageResult(h, Err(e)))) => if !faces.answer(h, &format!("{:?}", e.error), &emit) { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })) },
+                Some(Ok(StreamItem::MessageResult(h, Err(e)))) => if sign.msg == Some(h) { sign.failed(e.error, &emit, &req.address) } else if !faces.answer(h, &format!("{:?}", e.error), &emit) { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })) },
                 Some(Ok(StreamItem::IdentityLevelIncreasing(l))) => emit("status", json!({ "state": "identity", "level": l })),
                 Some(Ok(StreamItem::DisconnectedTemporarily(_))) => {
-                    up = false; faces.lost();
+                    up = false; faces.lost(); sign.icon = None;
                     *sh.sink.lock().unwrap() = None;
                     // Everybody may come back under another number.
                     { let mut m = sh.mix.lock().unwrap(); m.handler.reset(); m.volumes.clear(); m.levels.clear(); m.clean.clear(); }

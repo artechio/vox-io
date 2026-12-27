@@ -181,6 +181,8 @@ pub struct Shared {
     pub raw_peak: AtomicU32,
     /// The same for the microphone check.
     pub top: AtomicU32,
+    /// What the microphone gives, untouched, while the settings are being found. It is kept in memory only.
+    pub take: Mutex<crate::tune::Take>, pub taking: AtomicBool,
     /// Frames of 10 ms that sounded like speech.
     pub talk: AtomicU32,
     pub clip: AtomicU32,
@@ -205,7 +207,7 @@ impl Shared {
     pub fn new(cfg: AudioCfg) -> Arc<Self> {
         Arc::new(Self {
             cfg: Mutex::new(cfg), cfg_ver: AtomicU32::new(1), gen: AtomicU32::new(0), muted: false.into(), deaf: false.into(), ptt: false.into(), latch: false.into(), voice: Default::default(), voice_ver: AtomicU32::new(1), job: Default::default(), replay: AtomicU32::new(0), who: AtomicU32::new(3), emit: Default::default(),
-            monitor: false.into(), tx: false.into(), out_ok: false.into(), in_ok: false.into(), mic_db: AtomicU32::new((-100f32).to_bits()), raw_peak: AtomicU32::new(0), top: AtomicU32::new(0), talk: AtomicU32::new(0), clip: AtomicU32::new(0), lost: AtomicU32::new(0), route: AtomicU32::new(0), echo_db: AtomicU32::new(0), echo_on: false.into(), echo_told: false.into(), full: AtomicU32::new(0),
+            monitor: false.into(), tx: false.into(), out_ok: false.into(), in_ok: false.into(), mic_db: AtomicU32::new((-100f32).to_bits()), raw_peak: AtomicU32::new(0), top: AtomicU32::new(0), talk: AtomicU32::new(0), take: Default::default(), taking: false.into(), clip: AtomicU32::new(0), lost: AtomicU32::new(0), route: AtomicU32::new(0), echo_db: AtomicU32::new(0), echo_on: false.into(), echo_told: false.into(), full: AtomicU32::new(0),
             mix: Default::default(), far: Default::default(), game: Default::default(), face: Default::default(), sink: Mutex::new(None),
         })
     }
@@ -285,6 +287,11 @@ pub fn opus(ch: Channels, app: Application, bps: i32) -> Encoder {
     e
 }
 
+/// Whether a voice gets out just now. Once open, quieter speech keeps it open, so the end of a sentence is not lost.
+pub fn heard(hold: &mut u32, threshold: f32, db: f32, vad: f32) -> bool {
+    if (db > threshold && vad > 0.45) || (*hold > 0 && db > threshold - 12.0 && vad > 0.3) { *hold = 45; } else { *hold = hold.saturating_sub(1); }
+    *hold > 0
+}
 /// Runs until the capture channel closes.
 pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
     let mut cfg = sh.cfg.lock().unwrap().clone();
@@ -336,6 +343,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
         let mut n = 0;
         while fifo.len() - n >= FRAME {
             let mut f = [0f32; FRAME];
+            if sh.taking.load(Relaxed) { let mut t = sh.take.lock().unwrap(); if t.x.len() < t.max { t.x.extend(&fifo[n..n + FRAME]); } }
             for (d, s) in f.iter_mut().zip(&fifo[n..n + FRAME]) { *d = s * cfg.mic_gain; }
             under.run(&mut f);
             n += FRAME;
@@ -378,8 +386,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
             let mut open = job == Job::None && !muted && match cfg.mode.as_str() {
                 "ptt" => sh.ptt.load(Relaxed) || sh.latch.load(Relaxed),
                 "open" => true,
-                // Once open, quieter speech keeps it open, so the end of a sentence is not lost.
-                _ => { if (db > cfg.threshold && vad > 0.45) || (hold > 0 && db > cfg.threshold - 12.0 && vad > 0.3) { hold = 45; } else { hold = hold.saturating_sub(1); } hold > 0 }
+                _ => heard(&mut hold, cfg.threshold, db, vad),
             };
             let auto = !matches!(cfg.mode.as_str(), "ptt" | "open");
             if muted || job != Job::None { pre.clear(); pre_lv.clear(); }

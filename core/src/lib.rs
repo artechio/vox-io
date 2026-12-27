@@ -21,6 +21,7 @@ pub mod clear;
 pub mod studio;
 pub mod machine;
 pub mod mic;
+pub mod tune;
 pub mod web;
 pub mod voicecmd;
 pub mod voiceid;
@@ -45,7 +46,9 @@ pub struct Engine {
     clips: Mutex<HashMap<String, Arc<Vec<f32>>>>,
     tries: std::sync::atomic::AtomicU32,
     /// The microphone as it was in Windows before it was put right.
-    before: Mutex<Option<mic::Before>>,
+    before: Mutex<Vec<mic::Before>>,
+    /// How the voice sounded before the settings were found, and with which ones.
+    first: Mutex<(tune::Take, AudioCfg)>,
 }
 
 fn on_thread<F: std::future::Future<Output = ()>>(name: &str, f: impl FnOnce() -> F + Send + 'static) {
@@ -84,7 +87,7 @@ impl Engine {
                 }
             });
         }
-        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Mutex::new(None), last: Default::default(), here: Default::default(), clips: Default::default(), tries: Default::default(), before: Default::default() })
+        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Mutex::new(None), last: Default::default(), here: Default::default(), clips: Default::default(), tries: Default::default(), before: Default::default(), first: Default::default() })
     }
 
     pub fn set_cfg(&self, c: AudioCfg) {
@@ -146,14 +149,27 @@ impl Engine {
         let x = { let v = self.sh.voice.lock().unwrap(); v.clips.get(action).map(|s| voicecmd::unpack(s)).unwrap_or_default() };
         let mut y = vec![]; dsp::Resampler::new(16000, 48000, 1).push(&x, &mut y);
         let top = y.iter().fold(0f32, |a, v| a.max(v.abs())); if top < 1e-4 { return false; }
-        let d: Vec<f32> = y.iter().flat_map(|v| [v * 0.5 / top; 2]).collect(); let n = d.len();
+        self.replay(&y, 0.5 / top); true
+    }
+    /// 48 kHz mono, for your ears only.
+    fn replay(&self, y: &[f32], g: f32) {
+        let d: Vec<f32> = y.iter().flat_map(|v| [v * g; 2]).collect(); let n = d.len();
         self.sh.replay.store(y.len() as u32 / 480 + 100, Relaxed); // it must not hear itself and act on it
-        let mut m = self.sh.mix.lock().unwrap(); m.fx.retain(|f| f.id != "~v"); m.fx.push(Fx { id: "~v".into(), data: Arc::new(d), local: 0, mic: n, vol: 1.0 }); true
+        let mut m = self.sh.mix.lock().unwrap(); m.fx.retain(|f| f.id != "~v"); m.fx.push(Fx { id: "~v".into(), data: Arc::new(d), local: 0, mic: n, vol: 1.0 });
     }
     pub fn try_no(&self) -> u32 { self.tries.fetch_add(1, Relaxed) + 1 }
-    pub fn mic_check(&self) -> serde_json::Value { mic::check(&self.sh, 6) }
-    pub fn mic_fix(&self, id: String, state: String, peak: f32) -> bool { let Some(b) = mic::fix(id, state, peak) else { return false }; let mut o = self.before.lock().unwrap(); *o = Some(b.after(o.take())); true }
-    pub fn mic_undo(&self) -> bool { let mut o = self.before.lock().unwrap(); let ok = o.as_ref().is_some_and(mic::undo); if ok { *o = None; } ok }
+    pub fn mic_quiet(&self) { mic::quiet(&self.sh, 3) }
+    /// `first`: how it sounds now is kept, to be compared later.
+    pub fn mic_check(&self, first: bool) -> serde_json::Value { let c = self.sh.cfg.lock().unwrap().clone(); let r = mic::check(&self.sh, 7); if first { *self.first.lock().unwrap() = (self.sh.take.lock().unwrap().clone(), c); } r }
+    /// The best settings for what was just recorded.
+    pub fn mic_tune(&self) -> Option<tune::Choice> { let (t, c) = (self.sh.take.lock().unwrap().clone(), self.sh.cfg.lock().unwrap().clone()); let r = tune::choose(&t, &c); tracing::warn!("mic tune: {r:?}, before noise {}, mode {}, threshold {}", c.noise, c.mode, c.threshold); r }
+    /// What was recorded as the others would hear it, before and with the settings of now.
+    pub fn mic_play(&self, now: bool) -> bool {
+        let (t, c) = if now { (self.sh.take.lock().unwrap().clone(), self.sh.cfg.lock().unwrap().clone()) } else { self.first.lock().unwrap().clone() };
+        let y = tune::render(&t, &c); if y.iter().all(|v| v.abs() < 1e-4) { return false; } self.replay(&y, 1.0); true
+    }
+    pub fn mic_fix(&self, id: String, state: String, peak: f32) -> bool { let Some(b) = mic::fix(id, state, peak) else { return false }; b.keep(&mut self.before.lock().unwrap()); true }
+    pub fn mic_undo(&self) -> bool { let mut o = self.before.lock().unwrap(); let any = !o.is_empty(); o.retain(|b| !mic::undo(b)); any && o.is_empty() }
     /// A clip that is not on the board yet, for your ears only; the same one again stops it.
     /// `no` is from `try_no`, taken before the clip was fetched: a slow one must not cut off what was pressed later.
     pub fn try_clip(&self, no: u32, id: &str, path: &std::path::Path) -> Result<bool, String> {
