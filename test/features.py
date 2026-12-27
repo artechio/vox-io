@@ -367,8 +367,8 @@ async def whisper(b):
     # they reconnect under another number; nobody is left when they are gone
     await g.evaluate("()=>{const s=structuredClone(demoState);s.clients.find(c=>c.id===2).id=66;fire('state',s)}"); await until(g, "()=>last('whisper_to').ids.join()==='66'")
     await g.evaluate("()=>{const s=structuredClone(demoState);s.clients=s.clients.filter(c=>c.id!==2);fire('state',s)}"); await until(g, "()=>last('whisper_to').ids.length===0"); await g.evaluate("()=>fire('state',demoState)"); await g.wait_for_timeout(400)
-    await g.evaluate("()=>{$('#toasts').replaceChildren();fire('whispers',[2]);window.saw=[$('#toasts').textContent,document.querySelector('.tile[data-id="2"]').textContent]}"); w = await g.evaluate('()=>saw'); assert 'is whispering' in w[0] and 'Whispering to you' in w[1], w; await g.evaluate("()=>{fire('whispers',[]);fire('whispers',[2]);fire('whispers',[]);window.saw=$('#toasts').children.length}")
-    assert await g.evaluate('()=>saw') <= 1 and 'Whispering to you' not in await g.inner_html('.tile[data-id="2"]')
+    await g.evaluate("()=>{$('#toasts').replaceChildren();fire('whispers',[2]);window.saw=[$('#toasts').textContent,[...document.querySelectorAll('.tile[data-id=\"2\"]')].at(-1).textContent]}"); w = await g.evaluate('()=>saw'); assert 'is whispering' in w[0] and 'Whispering to you' in w[1], w; await g.evaluate("()=>{fire('whispers',[]);fire('whispers',[2]);fire('whispers',[]);window.saw=$('#toasts').children.length}")
+    assert await g.evaluate('()=>saw') <= 1 and 'Whispering to you' not in await g.locator('.tile[data-id="2"]').last.inner_html()
     # the last words once more
     await g.evaluate("()=>{$('#toasts').replaceChildren();fire('hotkey','again')}"); await until(g, "()=>calls.some(c=>c[0]==='again')"); assert await g.locator('.toast').count() == 0
     await g.evaluate("()=>{demoAgain=false;fire('hotkey','again')}"); await until(g, "()=>$('#toasts').textContent.includes('Nobody has said')"); return g
