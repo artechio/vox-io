@@ -1,10 +1,8 @@
 name: Build
-# Only builds the Windows installer. Tests run on a developer's machine, never here.
-# Start it from the Actions tab, with `gh workflow run build.yml`, or by pushing a v* tag.
+# Builds the Windows installer and lays it into a draft release; the owner publishes it with one click.
+# Tests run on a developer's machine, never here. Start it from the Actions tab or with `gh workflow run build.yml`.
 on:
   workflow_dispatch:
-  push:
-    tags: ['v*']
 permissions:
   contents: read
 concurrency:
@@ -25,3 +23,20 @@ jobs:
           path: dist/VoxIO-Setup.exe
           if-no-files-found: error
           retention-days: 7
+  # Apart from the build, so nothing that is installed there can write to the repository.
+  draft:
+    needs: windows
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: VoxIO-Setup
+          path: dist
+      - run: tools/release.sh dist "$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -11,7 +11,7 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - Servers stand at the right edge like in Discord, in both languages, and stay until the user removes them. A setting puts them at the left (`data-rail`).
 - People: a click writes to them (on yourself: microphone on or off, on the bot: music), the right button opens the menu. Dragging a name moves the person.
 - Build only when he wants an installer.
-- GitHub builds the installer and copies the supporters (`support.yml`) and labels new issues by subject and version (`tag.yml`, `tools/tag.py`; his wish), nothing else. Do not add tests to Actions; run them locally.
+- GitHub builds the installer, lays it into a draft release (`tools/release.sh`; his wish) and copies the supporters (`support.yml`) and labels new issues by subject and version (`tag.yml`, `tools/tag.py`; his wish), nothing else. Do not add tests to Actions; run them locally.
 - The app is called **Vox I/O** (files: `VoxIO`). It was Hamseda up to 0.7; do not use that name, except where settings and the old install are migrated. "TeamSpeak" must not be in the product name or logo.
 - The in-app downloads of the chat block .exe files, so hand over an installer as a zip.
 
@@ -89,7 +89,7 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - Server icons: the server's own icon is fetched after connecting (`icon` event, stored small in the settings); without one `badge` in `app.js` makes a 5×5 lamp sign from the address, the same for everybody.
 - Updates: `core/src/update.rs` reads GitHub releases. A release must have the asset `VoxIO-Setup.exe` (exact name) and a tag like `v0.9.0`; the checksum comes from GitHub. The installer gets `/S /UPDATE`, waits for the app to close and opens it again. Pre-releases count.
 - By hand: `aboutRow` in the settings. Virus scanners: 0.13.0 was called `Wacatac.B!ml` by Microsoft and one more by Trapmine on VirusTotal (2 of 70, both machine guesses, the file is the one GitHub built). The installer is not signed. What helps: report it to Microsoft as a mistake, sign it (SignPath is free for open source); since then the installer says who made it.
-- A cloud session may not create releases; he publishes them himself.
+- Releases: a build from `main` leaves a draft with both files, the tag and the lines of `CHANGELOG.md`; he presses Publish, and only then the app and the page hear of it. A cloud session creates and publishes none itself. A version that is out is never touched, so raise the version first.
 - Text: the Persian string is the key, English is in `ui/en.js`. A new string needs an entry there.
 - `ui/artech.css` sits on top of `ui/app.css`.
 - Sponsor: Artech I/O Studio, artechio.com. The app must say so (box on the start page, settings, installer, README).
