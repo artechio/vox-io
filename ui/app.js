@@ -363,7 +363,7 @@ function person(id, at) {
     p.replaceChildren(el('h2', { dir: 'auto' }, c.name), c.real && c.real !== c.name ? el('p', { dir: 'auto' }, tr('اسم خودش: {0}', iso(c.real))) : '', c.game ? el('p', { dir: 'auto' }, tr('توی {0}', c.game)) : '', c.groups.length ? el('p', { dir: 'auto' }, c.groups.join(tr('، '))) : '',
       troubles.has(id) ? el('p.weak', {}, tr(TROUBLE[troubles.get(id)[0]]) + tr('؛ حدود {0} صداش نمی‌رسه', pct(troubles.get(id)[1]))) : '', c.begs != null && !c.granted ? el('button.text', { onclick: () => { close(); net({ op: 'grant', id, on: true }); } }, tr('اجازه‌ی حرف زدن بده')) : '',
       el('label.row', {}, tr('صدا'), el('input', { type: 'range', min: 0, max: 200, step: 5, value: v, oninput: e => { const x = e.target.value / 100; out.textContent = pct(e.target.value); if (c.uid) prefs.volumes[c.uid] = x; net({ op: 'volume', id, volume: x }); save(); }, onchange: () => drawTiles() }), out),
-      isBot(c) ? '' : self('حذف نویزش', 'clean'), isBot(c) ? '' : self('حذف اکوش', 'undo', 'وقتی صدای خودت ازش برمی‌گرده'),
+      isBot(c) || c.bot ? '' : self('حذف نویزش', 'clean'), isBot(c) || c.bot ? '' : self('حذف اکوش', 'undo', 'وقتی صدای خودت ازش برمی‌گرده'),
       isBot(c) || c.bot ? '' : el('label.row', { title: tr('وقتی صداش بم و گنگه') }, tr('شفاف کردن صداش'), el('input.sw', { type: 'checkbox', checked: !!prefs.bright[c.uid], onchange: e => { const on = e.target.checked; if (c.uid) { if (on) prefs.bright[c.uid] = true; else delete prefs.bright[c.uid]; } net({ op: 'bright', id, on }); save(); } })),
       ...(!isBot(c) && !c.bot && c.uid ? whisperRow(c) : []),
       echoing.has(id) ? el('p', {}, tr('الان ازش اکو میاد')) : '',

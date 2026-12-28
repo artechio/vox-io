@@ -119,6 +119,8 @@ pub struct Clean {
     pub music: HashSet<ClientId>,
     /// Whoever was heard as a bot; kept between two songs.
     pub bots: HashSet<ClientId>,
+    /// The bots of this app, which say so themselves.
+    pub ours: HashSet<ClientId>,
     /// When music last came from somebody. What is still waiting to be played keeps its mark for a moment.
     heard: HashMap<ClientId, Instant>,
     /// People in a channel set to music quality: other clients send plain speech as music there.
@@ -131,7 +133,9 @@ pub struct Clean {
     bright: HashMap<ClientId, Clear>,
 }
 impl Clean {
-    pub fn wants(&self, id: &ClientId) -> bool { !self.music.contains(id) && self.pick.get(id).copied().unwrap_or(self.on && (!self.vox.contains(id) || self.raw.contains(id))) }
+    /// Music from a bot stays as it was sent, whatever is switched on: no noise or echo removal, nothing cleared up.
+    fn robot(&self, id: &ClientId) -> bool { self.ours.contains(id) || self.bots.contains(id) }
+    pub fn wants(&self, id: &ClientId) -> bool { !self.robot(id) && !self.music.contains(id) && self.pick.get(id).copied().unwrap_or(self.on && (!self.vox.contains(id) || self.raw.contains(id))) }
     /// Vox I/O marks its voice as music while a soundboard plays into it. Anybody else who sends music is a bot.
     fn hushed(&self, id: &ClientId) -> bool { self.music.contains(id) && if self.vox.contains(id) { self.no_fx || self.board_off.contains(id) } else { self.no_music } }
     /// A music bot, and not a soundboard.
@@ -145,13 +149,13 @@ impl Clean {
     }
     /// Speech in a channel of music quality may have come in before that was known.
     pub fn sure(&mut self) { let (p, v) = (&self.plain, &self.vox); self.bots.retain(|i| !p.contains(i) && !v.contains(i)); }
-    pub fn forget(&mut self, id: &ClientId) { self.bots.remove(id); self.heard.remove(id); self.plain.remove(id); self.board_off.remove(id); self.pick.remove(id); self.vox.remove(id); self.raw.remove(id); self.undo_pick.remove(id); self.music.remove(id); self.den.remove(id); self.back.remove(id); self.bright.remove(id); }
+    pub fn forget(&mut self, id: &ClientId) { self.bots.remove(id); self.ours.remove(id); self.heard.remove(id); self.plain.remove(id); self.board_off.remove(id); self.pick.remove(id); self.vox.remove(id); self.raw.remove(id); self.undo_pick.remove(id); self.music.remove(id); self.den.remove(id); self.back.remove(id); self.bright.remove(id); }
     pub fn brighten(&mut self, id: ClientId, on: bool) { if on { self.bright.entry(id).or_default(); } else { self.bright.remove(&id); } }
     pub fn undo_echo(&mut self, id: ClientId, on: Option<bool>) { match on { Some(v) => { self.undo_pick.insert(id, v); } None => { self.undo_pick.remove(&id); } } self.back.remove(&id); }
     /// Is anybody's echo looked for at all?
     fn listens(&self) -> bool { self.undo || self.undo_pick.values().any(|v| *v) }
-    /// Bots play what nobody here said, but the word of the user counts.
-    fn undoes(&self, id: &ClientId) -> bool { self.undo_pick.get(id).copied().unwrap_or(self.undo && !self.music.contains(id)) }
+    /// Bots play what nobody here said. For a soundboard the word of the user counts.
+    fn undoes(&self, id: &ClientId) -> bool { !self.robot(id) && self.undo_pick.get(id).copied().unwrap_or(self.undo && !self.music.contains(id)) }
     /// People from whom an echo comes, and whether it was heard just now.
     pub fn echoes(&self) -> Vec<(ClientId, bool)> { let mut v: Vec<_> = self.back.iter().filter(|(_, b)| b.1 < 6000 && b.0.found()).map(|(k, b)| (*k, b.0.fresh(&self.own))).collect(); v.sort_by_key(|k| k.0.0); v }
     pub fn clear(&mut self) { *self = Self { on: self.on, no_music: self.no_music, no_fx: self.no_fx, undo: self.undo, duck: self.duck, ..Default::default() }; }
@@ -527,7 +531,7 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
                 for (a, c) in all.iter_mut().zip(x.chunks_exact(2)) { *a += (c[0] + c[1]) * 0.5; }
             }
             clean.run(id, x);
-            if !clean.music.contains(id) { if let Some(c) = clean.bright.get_mut(id) { c.run(x); } }
+            if !clean.robot(id) && !clean.music.contains(id) { if let Some(c) = clean.bright.get_mut(id) { c.run(x); } }
             let l = (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt();
             let e = levels.entry(*id).or_insert(0.0);
             *e = e.max(l);
@@ -825,6 +829,18 @@ mod tests {
         k.pick = [(a, false), (b, true)].into(); assert_eq!([a, b, c].map(|i| k.wants(&i)), [false, true, true]);
         k.undo_echo(a, Some(false)); k.packet(c, true, false); assert_eq!([a, b, c].map(|i| k.undoes(&i)), [false, true, false]);
         k.undo = false; k.undo_echo(a, None); assert!(!k.listens()); k.undo_echo(c, Some(true)); assert!(k.listens() && k.undoes(&c) && !k.undoes(&a));
+    }
+    #[test]
+    fn the_music_of_a_bot_stays_as_it_was_sent() {
+        // One of ours, known from what it says about itself, and somebody else's, known from what it sends. Everything is switched on for both.
+        let (ours, other) = (ClientId(1), ClientId(2)); let mut k = Clean { on: true, undo: true, ours: [ours].into(), ..Default::default() }; k.packet(other, true, false);
+        for id in [ours, other] {
+            k.pick.insert(id, true); k.undo_echo(id, Some(true)); assert!(!k.wants(&id) && !k.undoes(&id));
+            let sent: Vec<f32> = (0..FRAME * 2).map(|i| (i as f32 * 0.1).sin() * 0.3).collect(); let mut x = sent.clone(); k.run(&id, &mut x); assert_eq!(x, sent);
+        }
+        // Between two songs nothing changes either.
+        k.music.clear(); k.heard.clear(); assert!([ours, other].iter().all(|i| !k.wants(i) && !k.undoes(i)));
+        k.forget(&ours); assert!(k.ours.is_empty());
     }
     #[test]
     fn music_makes_room_for_a_voice() {
