@@ -30,7 +30,7 @@ async def main():
             g = await call(); await g.screenshot(path=O/'app.png')
             if O == R/'brand/readme':  # the page behind an invite link shows the same window
                 from PIL import Image; Image.open(O/'app.png').convert('RGB').resize((1920, 1234), Image.LANCZOS).save(R/'docs/app.webp', quality=84, method=6)
-            await g.click('#panels [data-panel=fx]'); await g.locator('#kinds button', has_text='Memes').click(); await g.evaluate("()=>{window.fxOn=['s:vine-boom'];pollFx()}"); await g.wait_for_timeout(700); await g.screenshot(path=O/'soundboard.png', clip=PANEL); await g.evaluate("()=>{window.fxOn=[]}")
+            await g.evaluate("()=>{for(const [id,[name,kind]] of Object.entries(LINKS))prefs.pads.push({id,name,kind,path:'x',volume:.8})}"); await g.click('#panels [data-panel=fx]'); await g.locator('#kinds button', has_text='Memes').click(); await g.evaluate("()=>{window.fxOn=['s:vine-boom'];pollFx()}"); await g.wait_for_timeout(700); await g.screenshot(path=O/'soundboard.png', clip=PANEL); await g.evaluate("()=>{window.fxOn=[]}")
             await g.click('#panels [data-panel=music]'); await g.evaluate("()=>fire('music',{state:'on',queue:['Night drive','Rainy arcade','Last train home'],cur:0,playing:true,repeat:false,volume:.5,pos:74,dur:215,channel:'3'})"); await g.wait_for_timeout(700); await g.screenshot(path=O/'music.png', clip=PANEL)
         await asyncio.gather(themes(), parts()); print('errors', errs); await b.close()
 asyncio.run(main())

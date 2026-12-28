@@ -33,7 +33,7 @@ It cleans up voices, yours and theirs, and brings a soundboard, a music bot and 
 
 ### Made for playing together
 - **Game overlay:** a small window on top of the game that shows who is talking. You choose its place, size and opacity. Clicks go through it, and nothing is injected into the game. It needs windowed or borderless mode; exclusive fullscreen covers it.
-- **Soundboard** with 72 well-known sounds from myinstants.com, 42 built-in ones and your own files. You can search the site for more without leaving the app. Everything plays at the same loudness, so nothing screams.
+- **Soundboard** with 42 built-in sounds, your own files, and whatever you find on myinstants.com: search it inside the app and put each sound into the group you like. Everything plays at the same loudness, so nothing screams.
 - **Music bot** plays files, web streams or the sound of a running program. For listeners on Vox I/O it gets quieter while somebody talks. Your channel can use `!skip`, and `!play` with songs from a folder you choose. YouTube, Spotify and SoundCloud links do not work: play them in their own program and let the bot pass on its sound.
 - **Invite links.** One click copies a link to your channel. Your friend opens it and is asked to join; without the app, the page offers the download.
 - **While you were away:** back after five minutes, you see who came, who left and who called you.
@@ -86,7 +86,7 @@ If something does not work, **Settings → Report a bug** prepares a GitHub issu
 There is no telemetry. Besides your server, the app talks to:
 
 - **GitHub**, for updates and the list of supporters
-- **myinstants.com**, when you open a group of the soundboard, use a sound that is not on your computer yet, or search
+- **myinstants.com**, when you search for sounds, or use one that is not on your computer any more
 - **your saved servers**, once a minute while the start page is open, to show who is online. You can switch this off
 - **web streams**, when you play one, or when others do and you have allowed links in the bot’s chat commands
 - **artechio.github.io**, only in the browser of whoever opens an invite link. The address of your server stands behind the `#` of the link, and browsers do not send that part. The page asks GitHub for the newest version, the number of downloads and the list of supporters

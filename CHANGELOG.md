@@ -1,5 +1,8 @@
 # What is new
 
+## 0.20.1
+- Soundboard: you choose the group a sound goes into
+
 ## 0.20.0
 - Invite links that bring a friend straight into your channel
 - While you were away: who came, who left and who called you

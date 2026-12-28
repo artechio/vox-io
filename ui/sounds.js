@@ -1,8 +1,7 @@
 'use strict';
-/* Sounds that stand in the groups of the soundboard from the start: links to myinstants.com, chosen by hand, short and well known.
-   Nothing of them comes with the app: a clip is fetched from the site when its group is opened or it is pressed, and then stays.
-   Are they still there? `cargo run --release -p voxio-core --example links_eval -- <folder>`. The first six also stand beside the call. */
-const SITE = [
+/* The links to myinstants.com that 0.19 and 0.20 put into the groups of the soundboard, as they were then: id, name and group.
+   They are taken out again once (`padSet` in app.js), and this list tells which of them the user has changed. Nothing new belongs here. */
+const LINKS = Object.fromEntries([
   ['vine-boom', 'Vine boom', 'meme'],
   ['movie_1', 'Bruh', 'meme'],
   ['airhorn_1', 'Airhorn', 'alarm'],
@@ -82,4 +81,4 @@ const SITE = [
   ['hadouken-sound-effect-256-kbps', 'Hadoken', 'game'],
   ['8d82b5_pacman_dies_sound_effect', 'Pac-Man dies', 'game'],
   ['among-us-role-reveal-sound', 'Among Us reveal', 'game'],
-].map(([f, name, kind]) => ({ id: 's:' + f, name, kind, path: '', src: `https://www.myinstants.com/media/sounds/${f}.mp3`, volume: .8 }));
+].map(([f, name, kind]) => ['s:' + f, [name, kind]]));
