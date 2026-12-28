@@ -37,7 +37,7 @@ function drawPeople() {
   const top = box.querySelector('.folk')?.scrollTop || 0, focus = document.activeElement?.closest?.('.pal')?.dataset.uid, second = document.activeElement?.classList.contains('more');
   box.replaceChildren(el('.phead', {}, el('h2', {}, tr('مخاطبین')), el('button.text', { type: 'button', onclick: shareHere }, tr('لینک دعوت')), el('button.text', { type: 'button', onclick: showStats }, tr('آمار'))), list.length ? el('.folk', {}, list.map(x => {
     const menu = e => { e.preventDefault(); e.stopPropagation(); const { clientX: a, clientY: b } = e; peopleMenu(x.uid, a || b ? { getBoundingClientRect: () => ({ right: a + 130, top: b - 28 }) } : e.currentTarget); };
-    const row = el('.pal' + (x.c ? '.in' : ''), { oncontextmenu: menu }, el('button', { type: 'button', title: x.c ? tr('پیام خصوصی') : '', onclick: e => { if (x.c) { panel('chat', true); openChat(x.c.id); } else menu(e); } },
+    const row = el('.pal' + (x.c ? '.in' : ''), { oncontextmenu: menu }, el('button', { type: 'button', title: x.c ? tr('پیام خصوصی') : '', onclick: e => { if (x.c) { panel('chat', true); openPerson(x.uid, x.c.id); } else menu(e); } },
       av({ name: x.name, uid: x.uid, face: x.c?.face, bot: x.c?.bot }), el('span', {}, el('b', { dir: 'auto' }, x.name), el('small', { dir: 'auto' }, [x.real, x.c ? roomName(x.c.channel) : tr('توی این سرور نیست')].filter(Boolean).join(tr('، '))))),
       el('button.more', { type: 'button', ariaLabel: tr('گزینه‌های {0}', x.name), title: tr('گزینه‌های {0}', x.name), onclick: menu }, '⋯')); row.dataset.uid = x.uid; return row;
   })) : el('p.empty', {}, tr('هنوز کسی رو ذخیره نکردی. روی اسم یکی راست‌کلیک کن.')));

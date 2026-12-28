@@ -18,10 +18,11 @@ struct Key { action: String, vk: i32, #[serde(default)] ctrl: bool, #[serde(defa
 struct App { eng: Arc<Engine>, lines: Lines, dir: PathBuf, keys: Arc<Mutex<Vec<Key>>>, show_game: Arc<AtomicBool>, ids: Mutex<Ids>, over: Arc<overlay::Overlay>, /** The close button hides the window. */ hide: AtomicBool, mini: mini::Mini, /** The invite link we were opened with, until the page takes it. */ invite: Mutex<String>, /** Settings are saved one after the other, in the order they came. */ turn: tauri::async_runtime::Mutex<()> }
 
 /// Write beside, then swap, so a crash never leaves half a file. On the disk before the swap, or a power cut leaves an empty one.
-/// The copy is written after it with the same words, so a password that was forgotten is not kept there.
+fn swap(t: &Path, to: &Path, b: &[u8]) -> std::io::Result<()> { fs::File::create(t).and_then(|mut f| { f.write_all(b)?; f.sync_all() }).and_then(|_| fs::rename(t, to)) }
+/// With a copy. It is written after the file with the same words, so a password that was forgotten is not kept there.
 fn save(p: PathBuf, s: &str) -> Result<(), String> {
     let t = p.with_extension("tmp");
-    let put = |to: &Path| fs::File::create(&t).and_then(|mut f| { f.write_all(s.as_bytes())?; f.sync_all() }).and_then(|_| fs::rename(&t, to));
+    let put = |to: &Path| swap(&t, to, s.as_bytes());
     put(&p).map_err(|e| e.to_string())?;
     // An old copy must not stay, it may hold what was just taken away.
     let b = p.with_extension("bak");
@@ -40,8 +41,19 @@ fn load<T>(p: &Path, read: impl Fn(&str) -> Option<T>) -> Option<T> {
 }
 fn load_prefs(dir: &Path) -> Option<Value> { load(&dir.join("prefs.json"), |s| serde_json::from_str::<Value>(s).ok().filter(Value::is_object)) }
 
+/// The page may have been loaded anew. It knows of no connection then, nor that the microphone is muted, so nothing of that goes on behind it. At the first start this changes nothing.
+fn afresh(eng: &Engine) {
+    eng.disconnect();
+    *eng.sh.sink.lock().unwrap() = None; // before the microphone opens again: the old line may still be saying goodbye
+    eng.set_mutes(false, false); eng.whisper_to(vec![]);
+    for x in [&eng.sh.latch, &eng.sh.monitor, &eng.sh.ptt, &eng.sh.whisper] { x.store(false, Relaxed); }
+    *eng.sh.job.lock().unwrap() = Job::None;
+    let mut c = eng.sh.cfg.lock().unwrap().clone(); if !c.morph.is_empty() { c.morph.clear(); eng.set_cfg(c); }
+}
+/// Not async on purpose, as `win_mini`: the page also takes the window for the big one.
 #[tauri::command]
-fn boot(a: State<App>) -> Value {
+fn boot(a: State<App>, window: tauri::WebviewWindow) -> Value {
+    afresh(&a.eng); a.over.forget(); if let Err(e) = a.mini.set(&window, false, false, None) { tracing::warn!("window: {e}"); }
     let prefs = load_prefs(&a.dir).unwrap_or(json!({}));
     json!({ "prefs": prefs, "version": env!("CARGO_PKG_VERSION"), "songs": a.eng.kept.songs(), "audio": *a.eng.sh.cfg.lock().unwrap() })
 }
@@ -53,16 +65,24 @@ fn chat_file(a: &App, address: &str) -> PathBuf { a.dir.join("chats").join(voxio
 fn chats_load(a: State<App>, address: String) -> String { fs::read(chat_file(&a, &address)).ok().and_then(|b| sys::unlock(&b)).and_then(|b| String::from_utf8(b).ok()).unwrap_or_default() }
 #[tauri::command(async)]
 fn chats_save(a: State<App>, address: String, text: String) -> Result<(), String> {
-    let p = chat_file(&a, &address); let b = sys::lock(text.as_bytes()).ok_or("not locked")?; let t = p.with_extension("tmp");
-    fs::create_dir_all(a.dir.join("chats")).and_then(|_| fs::write(&t, b)).and_then(|_| fs::rename(&t, &p)).map_err(|e| e.to_string())
+    let p = chat_file(&a, &address); let b = sys::lock(text.as_bytes()).ok_or("not locked")?;
+    fs::create_dir_all(a.dir.join("chats")).and_then(|_| swap(&p.with_extension("tmp"), &p, &b)).map_err(|e| e.to_string())
 }
 /// All of them, for good.
 #[tauri::command(async)]
-fn chats_forget(a: State<App>) -> Result<(), String> { let d = a.dir.join("chats"); if d.is_dir() { fs::remove_dir_all(d).map_err(|e| e.to_string()) } else { Ok(()) } }
+fn chats_forget(a: State<App>) -> Result<(), String> { clear_out(&a.dir.join("chats")).map_err(|e| { tracing::warn!("chats not deleted: {e}"); e.to_string() }) }
+/// Deletes what is in a folder. One file that another program holds does not save the others; the first failure is told.
+fn clear_out(d: &Path) -> std::io::Result<()> {
+    let l = match fs::read_dir(d) { Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()), l => l? };
+    let mut r = Ok(()); for f in l { r = r.and(f.and_then(|f| fs::remove_file(f.path()))); } r
+}
 #[tauri::command(async)]
 fn devices() -> Value { json!({ "input": audio::devices(true), "output": audio::devices(false) }) }
 #[tauri::command(async)]
 fn mic_quiet(a: State<App>) { a.eng.mic_quiet() }
+/// The last "mic" event, for a page that came too late to hear it.
+#[tauri::command]
+fn mic_state(a: State<App>) -> Option<Value> { a.eng.mic_state() }
 #[tauri::command(async)]
 fn mic_check(a: State<App>, first: bool) -> Value { a.eng.mic_check(first) }
 #[tauri::command(async)]
@@ -92,21 +112,31 @@ fn connect(a: State<App>, mut req: ConnectReq, id: Option<String>) -> Result<(),
     Ok(())
 }
 /// Keys are kept so that only this Windows account can read them.
-fn save_ids(a: &App, i: &Ids) -> Result<(), String> {
+fn save_ids(dir: &Path, i: &Ids) -> Result<(), String> {
     let s = serde_json::to_string(i).map_err(|e| e.to_string())?;
     let p = sys::protect(&s);
-    save(a.dir.join("identities.json"), if p.is_empty() { &s } else { &p })
+    save(dir.join("identities.json"), if p.is_empty() { &s } else { &p })
 }
 fn load_ids(dir: &PathBuf) -> Ids {
     load(&dir.join("identities.json"), |s| serde_json::from_str::<Ids>(&sys::unprotect(s)).ok().filter(|i| !i.list.is_empty()))
         .unwrap_or_else(|| Ids::load("", &fs::read_to_string(dir.join("identity.json")).unwrap_or_default()))
+}
+fn load_bot(dir: &Path) -> String { load(&dir.join("bot-identity.json"), |s| (!s.trim_matches(['\0', ' ', '\n']).is_empty()).then(|| s.to_string())).unwrap_or_default() }
+/// A server wanted a higher level of an identity and it took minutes: what is on the disk gets it too, or the next start does the work again.
+fn keep_raised(dir: &Path, ids: &mut Ids, better: impl Fn(&str) -> String) -> Result<(), String> {
+    // Text that cannot be read gives a new identity, another one each time: that is not a raised one.
+    let up = |s: &str| (!s.is_empty()).then(|| better(s)).filter(|d| d != s && *d == better(s));
+    let mut new = false;
+    for x in &mut ids.list { if let Some(d) = up(&x.data) { x.data = d; new = true; } }
+    let one = if new { save_ids(dir, ids) } else { Ok(()) };
+    one.and(up(&load_bot(dir)).map_or(Ok(()), |d| save(dir.join("bot-identity.json"), &d)))
 }
 /// act: "list" | "create" | "rename" | "default" | "remove"
 #[tauri::command(async)]
 fn identity(a: State<App>, act: String, id: String, name: String) -> Result<Value, String> {
     let mut i = a.ids.lock().unwrap();
     match act.as_str() { "create" => i.create(&name), "rename" => i.rename(&id, &name), "default" => i.set_default(&id), "remove" => i.remove(&id), _ => return Ok(i.view()) }
-    save_ids(&a, &i)?;
+    save_ids(&a.dir, &i)?;
     Ok(i.view())
 }
 #[tauri::command(async)]
@@ -116,7 +146,7 @@ fn identity_import(a: State<App>, app: tauri::AppHandle, window: Window) -> Resu
     if let Some(p) = f {
         let b = fs::read(&p).map_err(|e| e.to_string())?;
         i.import(&String::from_utf8_lossy(&b[..b.len().min(1 << 16)]), &p.file_stem().unwrap_or_default().to_string_lossy())?;
-        save_ids(&a, &i)?;
+        save_ids(&a.dir, &i)?;
     }
     Ok(i.view())
 }
@@ -163,10 +193,10 @@ fn sound_keep(a: State<App>, url: String) -> Result<String, String> { find::fetc
 fn sound_drop(a: State<App>, path: String) { find::drop(&path, &a.dir.join("sounds")); }
 #[tauri::command(async)]
 fn bot_start(a: State<App>, name: String, volume: f32, password: Option<String>) -> Result<(), String> {
-    let p = a.dir.join("bot-identity.json");
-    let old = load(&p, |s| (!s.trim_matches(['\0', ' ', '\n']).is_empty()).then(|| s.to_string())).unwrap_or_default();
+    let _turn = a.ids.lock().unwrap(); // a raised one is written only after this one
+    let old = load_bot(&a.dir);
     let id = a.eng.bot_start(name, old.clone(), volume, password.map(|p| sys::unprotect(&p)))?;
-    if id != old { save(p, &id)?; }
+    if id != old { save(a.dir.join("bot-identity.json"), &id)?; }
     Ok(())
 }
 #[tauri::command]
@@ -458,8 +488,10 @@ fn main() {
             let ids = load_ids(&dir);
             let app_ = App { eng, lines, dir, keys, show_game, ids: Mutex::new(ids), over, hide: AtomicBool::new(false), mini: Default::default(), invite: Mutex::new(std::env::var(NEXT).ok().or_else(|| invited(std::env::args())).unwrap_or_default()), turn: Default::default() };
             std::env::remove_var(NEXT);
-            { let i = app_.ids.lock().unwrap(); if let Err(e) = save_ids(&app_, &i) { tracing::warn!("identities not saved: {e}"); } }
+            { let i = app_.ids.lock().unwrap(); if let Err(e) = save_ids(&app_.dir, &i) { tracing::warn!("identities not saved: {e}"); } }
             app.manage(app_);
+            let h = app.handle().clone();
+            let _ = voxio_core::net::ON_RAISED.set(Box::new(move || { let a = h.state::<App>(); let mut i = a.ids.lock().unwrap(); if let Err(e) = keep_raised(&a.dir, &mut i, |s| voxio_core::net::identity(s).1) { tracing::warn!("identities not saved: {e}"); } }));
             if let Err(e) = tray::setup(app.handle()) { tracing::warn!("tray: {e}"); }
             Ok(())
         })
@@ -471,7 +503,7 @@ fn main() {
             let h = w.app_handle();
             if h.state::<App>().hide.load(Relaxed) && tray::there(h) { let _ = w.hide(); } else { leave(h); }
         })
-        .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, set_audio, protect, connect, disconnect, net, mutes, monitor, reveal, take_invite, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
+        .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_state, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, set_audio, protect, connect, disconnect, net, mutes, monitor, reveal, take_invite, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
             chats_load, chats_save, chats_forget, bot_start, bot_stop, bot_forget, bot, pick, pick_folder, save_picture, set_keys, again, whisper_to, who_is_on, open_link, win,
             voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, support, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray])
         .run(tauri::generate_context!())
@@ -521,6 +553,38 @@ mod tests {
         std::thread::sleep(Duration::from_millis(300)); eng.disconnect();
         std::thread::sleep(Duration::from_millis(700)); assert!(lines.open(), "still waits for the server");
         lines.wait(); assert!(!lines.open());
+    }
+    #[test]
+    fn a_page_loaded_anew_finds_nothing_going_on() {
+        let deaf = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let keep = std::env::temp_dir().join(format!("voxio-afresh-{}.json", std::process::id()));
+        let eng = Engine::new(super::AudioCfg { morph: "robot".into(), ..Default::default() }, Default::default(), voxio_core::keep::Keep::new(keep), Arc::new(|_, _| ()));
+        eng.connect(ConnectReq { address: deaf.local_addr().unwrap().to_string(), nickname: "x".into(), ..Default::default() });
+        eng.set_mutes(true, true); eng.sh.latch.store(true, Relaxed); eng.sh.monitor.store(true, Relaxed); *eng.sh.job.lock().unwrap() = super::Job::Enrol;
+        super::afresh(&eng);
+        for x in [&eng.sh.muted, &eng.sh.deaf, &eng.sh.latch, &eng.sh.monitor] { assert!(!x.load(Relaxed)); }
+        assert!(matches!(*eng.sh.job.lock().unwrap(), super::Job::None));
+        assert!(eng.sh.cfg.lock().unwrap().morph.is_empty());
+    }
+    #[test]
+    fn one_file_that_stays_does_not_save_the_others() {
+        let d = std::env::temp_dir().join(format!("voxio-chats-{}", std::process::id())); let _ = fs::remove_dir_all(&d);
+        assert!(super::clear_out(&d).is_ok(), "nothing was ever kept");
+        fs::create_dir_all(d.join("b.dat")).unwrap(); // a folder, which cannot be removed as a file
+        for f in ["a.dat", "c.dat", "d.tmp"] { super::swap(&d.join("x.tmp"), &d.join(f), b"x").unwrap(); }
+        assert!(super::clear_out(&d).is_err()); assert_eq!(fs::read_dir(&d).unwrap().count(), 1);
+        fs::remove_dir(d.join("b.dat")).unwrap(); assert!(super::clear_out(&d).is_ok()); let _ = fs::remove_dir(d);
+    }
+    #[test]
+    fn a_raised_identity_is_kept_on_the_disk() {
+        let d = std::env::temp_dir().join(format!("voxio-raised-{}", std::process::id())); let _ = fs::remove_dir_all(&d); fs::create_dir_all(&d).unwrap();
+        let new = || voxio_core::net::identity("").1; let (old, high, bot, bot_high) = (new(), new(), new(), new());
+        let mut i = Ids::load("", &old); i.create("other"); i.create("broken"); i.list[2].data = "?".into(); let other = i.list[1].data.clone();
+        let better = |s: &str| if s == old { high.clone() } else if s == bot { bot_high.clone() } else { voxio_core::net::identity(s).1 };
+        super::keep_raised(&d, &mut i, better).unwrap(); assert!(!d.join("bot-identity.json").exists(), "no bot is made up");
+        let saved = super::load_ids(&d); assert_eq!(saved.list.iter().map(|x| x.data.as_str()).collect::<Vec<_>>(), [high.as_str(), &other, "?"]);
+        save(d.join("bot-identity.json"), &bot).unwrap(); super::keep_raised(&d, &mut i, better).unwrap(); assert_eq!(super::load_bot(&d), bot_high);
+        let _ = fs::remove_dir_all(d);
     }
     #[test]
     fn only_our_links_come_in() {

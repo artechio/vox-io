@@ -135,16 +135,23 @@ function wipe() {
   tally(); watchStats(false); troubles.clear(); netNow = null; upLoss = 0; shots.clear(); roomPass.clear(); pending = wanted = dragged = botWay = null; for (const no of [...asked2.keys()]) onAdmin({ no, code: 'lost' }); $('#big').close(); if ($('#dlg').querySelector('.desk,.wideform,.read2')) $('#dlg').close();
   for (const e of cells.values()) e.remove(); cells.clear(); $('#lines').replaceChildren(); guides.m = null; hero = null; state = null; talk = {}; overLines = []; overlay(); drawMini(); $('#net').textContent = ''; $('#barTitle').textContent = 'Vox I/O';
   chatUid.clear(); drawn = null; for (const k of [...chats.keys()]) if (k === 'channel') chats.set(k, []); else if (k !== 'server') chats.delete(k);
-  fresh.clear(); peers.clear(); echoing = whispering = new Set(); toSig = ''; endVote(); moving = null; online.clear(); tab = 'channel'; $('#pop').hidePopover?.(); drawChat(); drawPeople(); drawSaved();
+  fresh.clear(); peers.clear(); echoing = whispering = new Set(); toSig = botQuiet = ''; endVote(); moving = null; online.clear(); tab = 'channel'; $('#pop').hidePopover?.(); drawChat(); drawPeople(); drawSaved();
 }
 function join(s) {
-  going = null; // an invite sets it again
+  going = refused = null; // an invite sets it again
   if (body.dataset.view === 'app') { if (state) note('server', tr('اتصال قطع شد'), 'plug'); wipe(); $('#rooms').replaceChildren(); for (const q of ['#roomName', '#roomTopic']) $(q).textContent = ''; $('#net').textContent = tr('داره وصل می‌شه…'); }
   current = s; drawDraft(); drawServers(); drawDock(); hello(tr('داره وصل می‌شه…'), true); call('connect', { req: { address: s.address, nickname: s.nickname, password: s.password || '', channel: '' }, id: s.identity || null }).catch(e => hello(String(e))); }
 function hello(t, ok) { $('#helloMsg').textContent = t || ''; $('#helloMsg').className = ok ? 'ok' : ''; $('#goBtn').disabled = !!ok; drawMini(); }
+/** A server that did not let us in is saved nowhere. What was typed about it, in whatever window, goes back into the form, and the password that was not at fault waits behind it. */
+let refused = null;
+function giveBack(code) {
+  const s = current, f = $('#connect'); if (!s || s.gone || prefs.servers.includes(s)) return; const wrong = code === 'ServerInvalidPassword';
+  refused = wrong ? { ...s, password: '' } : s; f.address.value = s.address; f.nickname.value = s.nickname; if (wrong) f.password.value = '';
+  const bad = wrong ? f.password : code === 'ClientNicknameInuse' ? f.nickname : null; if (bad) { bad.focus(); bad.select(); }
+}
 $('#connect').onsubmit = async e => {
   e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-  const s = { address: f.address.trim(), nickname: f.nickname.trim(), password: f.password ? (await call('protect', { text: f.password }) || f.password) : '' };
+  const r = refused && spotOf(refused.address) === spotOf(f.address) ? refused : null, s = { ...r?.identity && { identity: r.identity }, address: f.address.trim(), nickname: f.nickname.trim(), password: f.password ? (await call('protect', { text: f.password }) || f.password) : r?.password || '' };
   enterServer(s); // same place again: it keeps its icon
 };
 function onStatus(s) {
@@ -154,11 +161,11 @@ function onStatus(s) {
     if (current && !current.gone && !prefs.servers.includes(current)) { prefs.servers = [...prefs.servers.filter(x => spotOf(x.address) !== spotOf(current.address)), current]; if (current.password && !current.password.startsWith('dpapi:')) current.password = ''; }
     if (current?.password && !current.password.startsWith('dpapi:')) current.password = '';
     save(); $('#net').textContent = ''; drawServers(); ring('on', tr('وصل شدی'));
-  } else if (s.state === 'reconnecting') { toSig = ''; moving = wanted = dragged = null; $('#pop').hidePopover(); /* its numbers mean somebody else afterwards */ mark('cut'); ring('off', tr('اتصال قطع شد')); note('server', tr('اتصال قطع شد؛ دوباره وصل می‌شه'), 'plug'); $('#net').textContent = tr('اتصال قطع شد؛ داره دوباره وصل می‌شه…'); talk = {}; paint(); keepUids(); peers.clear(); }
-  else if (s.state === 'identity') { const t = tr('سرور سطح امنیت {0} می‌خواد؛ چند دقیقه طول می‌کشه…', fa(s.level)); hello(t, true); $('#net').textContent = t; }
+  } else if (s.state === 'reconnecting') { toSig = botQuiet = ''; moving = wanted = dragged = null; $('#pop').hidePopover(); /* its numbers mean somebody else afterwards */ mark('cut'); ring('off', tr('اتصال قطع شد')); note('server', tr('اتصال قطع شد؛ دوباره وصل می‌شه'), 'plug'); $('#net').textContent = tr('اتصال قطع شد؛ داره دوباره وصل می‌شه…'); talk = {}; paint(); keepUids(); peers.clear(); }
+  else if (s.state === 'identity') { const t = tr('سرور سطح امنیت {0} می‌خواد؛ چند دقیقه طول می‌کشه…', fa(s.level)); hello(t, true); $('#helloMsg').append(' ', el('button.text', { type: 'button', onclick: () => $('#leave').click() }, tr('بی‌خیال'))); $('#net').textContent = t; }
   else if (s.state === 'off') { if (state) { note('server', tr('اتصال قطع شد'), 'plug'); if (!leaving) ring('off', tr('اتصال قطع شد')); }
     body.dataset.view = 'hello'; wipe(); drawServers(); drawSupport(); setTimeout(lookAround, 3000);
-    hello(leaving || !s.code || s.code === 'None' ? '' : errText(s) + (s.by ? ` (${nameFor(s.byUid, s.by)})` : '')); leaving = false; turnedAway(s.code);
+    hello(leaving || !s.code || s.code === 'None' ? '' : errText(s) + (s.by ? ` (${nameFor(s.byUid, s.by)})` : '')); if (!leaving && s.code && s.code !== 'None') giveBack(s.code); leaving = false; turnedAway(s.code);
   }
   drawMini(); overlay();
 }
@@ -172,10 +179,10 @@ const isBot = c => music.state === 'on' && (c.real ?? c.name) === prefs.botName;
 let troubles = new Map(), netNow = null, upLoss = 0;
 /** Whose line is bad, see `core/src/blame.rs`. */
 const TROUBLE = { them: 'قطعی از نت خودشه', me: 'قطعی از نت توئه', server: 'قطعی از سروره' };
-let roomsLate = false, tabsLate = false, pressing = false;
-/** A button that is drawn anew between press and release loses its click, so channels and tabs wait until the click has gone through. */
-for (const q of ['#rooms', '#chatTabs']) $(q).addEventListener('pointerdown', e => { if (!e.button) pressing = true; });
-const letUp = () => setTimeout(() => { pressing = false; if (tabsLate) drawTabs(); if (roomsLate && dragged == null && state) drawRooms(); });
+let roomsLate = false, tabsLate = false, bellLate = false, pressing = false;
+/** A button that is drawn anew between press and release loses its click, so channels, tabs and the list under the bell wait until the click has gone through. */
+for (const q of ['#rooms', '#chatTabs', '#bell']) $(q).addEventListener('pointerdown', e => { if (!e.button) pressing = true; });
+const letUp = () => setTimeout(() => { pressing = false; if (tabsLate) drawTabs(); if (bellLate) { bellLate = false; if (bellOpen()) drawNotices(); } if (roomsLate && dragged == null && state) drawRooms(); });
 for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, letUp); addEventListener('click', () => { pressing = false; }, true);
 function onLine(l) {
   const sig = () => [...troubles].map(([id, [w]]) => id + w).join(), was = sig(); troubles = new Map(l.who.map(([id, w, p]) => [id, [w, p]])); upLoss = l.up; drawNet();
@@ -210,7 +217,7 @@ function drawRooms() {
   const here = mine()?.channel, top = $('#rooms').scrollTop, out = [], at = document.activeElement?.closest?.('#rooms > button')?.dataset;
   for (const c of state.channels) {
     const sp = c.depth === 0 && spacer(c.name), ppl = by[c.id] || [], pad = `${c.depth * 12}px`;
-    if (sp && !ppl.length) { const t = sp[2].trim(), rule = !t || /^[\W_]{1,3}$/.test(t); out.push(el('.spacer' + (rule ? '.l' : sp[1] === 'c' ? '.c' : ''), { dir: 'auto', oncontextmenu: e => roomMenu(c, e) }, rule ? '' : t)); continue; }
+    if (sp && !ppl.length) { const t = sp[2].trim(), rule = !t || /^[^\p{L}\p{N}\p{Emoji_Presentation}]{1,3}$/u.test(t); out.push(el('.spacer' + (rule ? '.l' : sp[1] === 'c' ? '.c' : ''), { dir: 'auto', oncontextmenu: e => roomMenu(c, e) }, rule ? '' : t)); continue; }
     const b = el('button.room' + (c.id === here ? '.here' : ppl.length ? '.full' : ''), { onclick: () => enter(c), oncontextmenu: e => roomMenu(c, e), title: c.topic || '' }, el('span', { dir: 'auto' }, sp ? sp[2] : c.name), c.locked && svg(I.lock), ppl.length > 0 && el('em', {}, fa(ppl.length)));
     b.style.marginInlineStart = pad; b.style.width = `calc(100% - ${pad})`; b.dataset.room = c.id; dropOn(b, c); out.push(b);
     for (const p of ppl) { const w = el('button.who' + (p.id === state.me ? '.me' : ''), { onclick: () => greet(p.id), oncontextmenu: e => whoMenu(p.id, e) }, av(p), el('span', {}, p.name), p.game && el('small', { dir: 'auto', title: p.game }, p.game), foreign(p) && el('span.ts', { title: tr('با برنامه‌ی تیم‌اسپیک اومده') }, 'TS'), troubles.has(p.id) && el('span.weak', { role: 'img', title: tr(TROUBLE[troubles.get(p.id)[0]]), ariaLabel: tr(TROUBLE[troubles.get(p.id)[0]]) }, svg(I.weak)), !isBot(p) && !(p.mic && p.ears) && el('span.shut', { role: 'img', title: shutText(p), ariaLabel: shutText(p) }, p.mic ? '' : svg([...I.mic, I.off]), p.ears ? '' : svg([...I.ear, I.off]))); w.dataset.id = p.id; w.draggable = true; w.ondragstart = e => { dragged = p.id; e.dataTransfer.setData('text/plain', p.name); e.dataTransfer.effectAllowed = 'move'; }; w.ondragend = () => { undrag(); }; dropOn(w, c); w.style.paddingInlineStart = `${c.depth * 12 + 16}px`; out.push(w); }
@@ -361,7 +368,8 @@ function whoMenu(id, e) { e.preventDefault(); e.stopPropagation(); const x = e.c
 let echoing = new Set(), echoTold = false;
 function onEchoTold(e) { if (!e.off || echoTold) return; echoTold = true; const t = tr('صدای بقیه از میکروفونت برمی‌گرده؛ «حذف اکو» رو توی تنظیمات روشن کن'); note('channel', t, 'mic'); toast(t); }
 /** The same person as when the menu was opened, now. Numbers are lent anew after a reconnect, and a question may stand there for long. */
-function stillHere(c) { const l = state?.clients || [], now = l.find(x => x.id === c.id && x.uid === c.uid) || c.uid && l.find(x => x.uid === c.uid); if (!now) toast(tr('این آدم از سرور رفته')); return now || null; }
+const nowOf = c => { const l = state?.clients || []; return l.find(x => x.id === c.id && x.uid === c.uid) || c.uid && l.find(x => x.uid === c.uid) || null; };
+function stillHere(c) { const now = nowOf(c); if (!now) toast(tr('این آدم از سرور رفته')); return now; }
 function person(id, at) {
   const c = peers.get(id); if (!c) return; const p = $('#pop'), close = () => p.hidePopover();
   if (id === state.me) p.replaceChildren(el('h2', { dir: 'auto' }, c.name),
@@ -379,13 +387,13 @@ function person(id, at) {
     const v = Math.round((prefs.volumes[c.uid] ?? 1) * 100), out = el('output', {}, pct(v));
     p.replaceChildren(el('h2', { dir: 'auto' }, c.name), c.real && c.real !== c.name ? el('p', { dir: 'auto' }, tr('اسم خودش: {0}', iso(c.real))) : '', c.game ? el('p', { dir: 'auto' }, tr('توی {0}', c.game)) : '', c.groups.length ? el('p', { dir: 'auto' }, c.groups.join(tr('، '))) : '',
       troubles.has(id) ? el('p.weak', {}, tr(TROUBLE[troubles.get(id)[0]]) + tr('؛ حدود {0} صداش نمی‌رسه', pct(troubles.get(id)[1]))) : '', c.begs != null && !c.granted ? el('button.text', { onclick: () => { close(); net({ op: 'grant', id, on: true }); } }, tr('اجازه‌ی حرف زدن بده')) : '',
-      el('label.row', {}, tr('صدا'), el('input', { type: 'range', min: 0, max: 200, step: 5, value: v, oninput: e => { const x = e.target.value / 100; out.textContent = pct(e.target.value); if (c.uid) prefs.volumes[c.uid] = x; net({ op: 'volume', id, volume: x }); save(); }, onchange: () => drawTiles() }), out),
+      el('label.row', {}, tr('صدا'), el('input', { type: 'range', min: 0, max: 200, step: 5, value: v, oninput: e => { const x = e.target.value / 100; out.textContent = pct(e.target.value); if (c.uid) prefs.volumes[c.uid] = x; if (!isBot(c) || !music.live) /* see quietBot */ net({ op: 'volume', id, volume: x }); save(); }, onchange: () => drawTiles() }), out),
       isBot(c) || c.bot ? '' : self('حذف نویزش', 'clean'), isBot(c) || c.bot ? '' : self('حذف اکوش', 'undo', 'وقتی صدای خودت ازش برمی‌گرده'),
       isBot(c) || c.bot ? '' : el('label.row', { title: tr('وقتی صداش بم و گنگه') }, tr('شفاف کردن صداش'), el('input.sw', { type: 'checkbox', checked: !!prefs.bright[c.uid], onchange: e => { const on = e.target.checked; if (c.uid) { if (on) prefs.bright[c.uid] = true; else delete prefs.bright[c.uid]; } net({ op: 'bright', id, on }); save(); } })),
       ...(!isBot(c) && !c.bot && c.uid ? whisperRow(c) : []),
       echoing.has(id) ? el('p', {}, tr('الان ازش اکو میاد')) : '',
       c.vox && !isBot(c) ? el('label.row', {}, tr('ساندبوردش'), el('input.sw', { type: 'checkbox', checked: prefs.boards[c.uid] !== false, onchange: e => { const on = e.target.checked; if (c.uid) { if (on) delete prefs.boards[c.uid]; else prefs.boards[c.uid] = false; } net({ op: 'board', id, on }); save(); } })) : '',
-      el('button.text', { onclick: () => { close(); openChat(id); } }, tr('پیام خصوصی')),
+      el('button.text', { onclick: () => { close(); openPerson(c.uid, id); } }, tr('پیام خصوصی')),
       bringRow(c, close), ...(isBot(c) ? [] : personRows(c.uid, c.real ?? c.name, close)),
       el('button.text', { onclick: async () => { close(); const t = await ask(tr('به {0} سیخونک بزن', c.name), { ok: tr('بزن'), placeholder: tr('بیا دیگه') }); const now = t != null && stillHere(c); if (now) net({ op: 'poke', id: now.id, text: t }); } }, tr('سیخونک')),
       game?.app && !isBot(c) ? el('button.text', { onclick: () => { close(); invite(c); } }, tr('دعوت به {0}', game.name)) : '',
@@ -412,8 +420,8 @@ function onChat(m) {
   tab === k ? drawChat() : drawTabs();
 }
 const plain = t => t.replace(SHOTS, (all, l, n) => shotOf(l) ? tr('عکس') : n).replace(/\[url=([^\]]*)\]([\s\S]*?)\[\/url\]/gi, (_, u, x) => x === u ? u : `${x} ${u}`).replace(/\[\/?(url|b|i|u|s|color|size|center|left|right|img|list|hr|\*)(=[^\]]*)?\]/gi, '');
-const rich = t => plain(t).split(/((?:https?:\/\/|steam:\/\/(?:run|joinlobby)\/)[^\s<>"']+)/).map((p, i) => i % 2 ? p.startsWith('steam:') ? el('button.play', { type: 'button', title: p, onclick: () => call('open_link', { url: p }) }, p.includes('joinlobby') ? tr('برو توی بازی') : tr('بازی رو باز کن')) : el('a', { href: '#', dir: 'ltr', onclick: e => { e.preventDefault(); openUrl(p); } }, LINK.test(p) ? inviteText(p) : p) : p);
-const chatName = k => k === 'channel' ? tr('کانال') : k === 'server' ? tr('سرور') : peers.get(k)?.name || nameFor(chatUid.get(k), past?.list.get('u:' + chatUid.get(k))?.name) || chats.get(k)?.findLast(m => m.from === k || m.name && !m.mine)?.name || tr('رفته');
+const rich = t => plain(t).split(/((?:https?:\/\/|steam:\/\/(?:run|joinlobby)\/)[^\s<>"']+)/).map((p, i) => i % 2 ? p.startsWith('steam:') ? el('button.play', { type: 'button', title: p, onclick: () => call('open_link', { url: p }) }, p.includes('joinlobby') ? tr('برو توی بازی') : tr('بازی رو باز کن')) : el('a', { href: '#', dir: 'ltr', title: LINK.test(p) ? p : '', 'data-url': p, onclick: e => { e.preventDefault(); openUrl(p); } }, LINK.test(p) ? inviteText(p) : p) : p);
+const chatName = k => k === 'channel' ? tr('کانال') : k === 'server' ? tr('سرور') : peers.get(k)?.name || nameFor(chatUid.get(k), past?.list.get('u:' + chatUid.get(k))?.name || prefs.people[chatUid.get(k)]?.was) || chats.get(k)?.findLast(m => m.from === k || m.name && !m.mine)?.name || tr('رفته');
 function drawTabs() {
   const own = [...chats.keys()].filter(k => typeof k === 'number');
   tabsLate = pressing; if (!pressing) $('#chatTabs').replaceChildren(...[...chats.keys()].map(k => { const b = el('button' + (fresh.has(k) ? '.new' : ''), { role: 'tab', ariaSelected: String(k === tab), dir: 'auto', onclick: () => { tab = k; drawChat(); $('#sayIn').focus(); } }, chatName(k));
@@ -439,7 +447,7 @@ function reunite(clients) {
 /** A click on a Windows notification, perhaps an old one: only to the same person on the same server. */
 function fromToast(c) {
   if (!c || !state || c.at !== current?.address) return; if (typeof c.k !== 'number') return openChat(c.k);
-  const k = c.uid && ([...peers.values()].find(p => p.uid === c.uid)?.id ?? [...chatUid].find(([, u]) => u === c.uid)?.[0]); if (typeof k === 'number') openChat(k); // who has left still has a talk
+  if (c.uid) openPerson(c.uid, c.k); // who has left still has a talk
 }
 function words(m) { const l = m.vote ? [] : shotsIn(m.text), t = l.length ? noShots(m.text) : m.text; return [t || !l.length ? el('p', {}, m.kind === 'poke' ? tr('سیخونک: ') : '', rich(t)) : '', ...l.slice(0, 4).map(shotBox)]; }
 const joins = (m, prev) => !m.note && !m.system && !!prev && !prev.note && !prev.system && prev.from === m.from && prev.uid === m.uid && m.at - prev.at < 3e5 && prev.at.toDateString() === m.at.toDateString();
@@ -472,17 +480,38 @@ function drawChat() {
   shotTray(); $('#more').hidden = tab !== 'channel'; $('#find input').placeholder = tr('یه اسم یا لینک بنویس'); $('#sayIn').placeholder = tab === 'channel' ? tr('به بچه‌های کانال بگو') : tab === 'server' ? tr('به کل سرور بگو') : tr('به {0} بگو', chatName(tab));
 }
 function openChat(k) { begin(k); tab = k; panel('chat', true); $('#sayIn').focus(); }
+/** A talk with a person, never with a number alone: that one may belong to somebody else by now, or after the line is back. Whoever is not here gets a number nobody has, until `reunite` finds them. */
+function openPerson(uid, id) {
+  if (!uid) { if (!lost && peers.has(id)) openChat(id); return; }
+  let k = peers.get(id)?.uid === uid ? id : [...peers.values()].find(p => p.uid === uid)?.id ?? [...chatUid].find(([, u]) => u === uid)?.[0]; if (k == null) chatUid.set(k = --parked, uid); openChat(k);
+}
 /** A server takes about a thousand bytes per message; longer text goes out in pieces, cut between words. */
 function pieces(t) {
   const size = x => new TextEncoder().encode(x).length, out = []; let cur = '';
   for (const w of t.split(/(?<=\s)/)) { let rest = w; if (size(cur + rest) > 1000) { if (cur.trim()) out.push(cur.trimEnd()); cur = ''; while (size(rest) > 1000) { let n = 1000; while (size(rest.slice(0, n)) > 1000) n -= 50; out.push(rest.slice(0, n)); rest = rest.slice(n); } } cur += rest; }
   if (cur.trim()) out.push(cur.trimEnd()); return out;
 }
+/** Texts on their way: number → the message and which piece of it. The server says only what it refuses. */
+const sent = new Map(); let sayNo = 0;
+/** What came back and still stands in the field, for each talk: { put: as it stands there, all: [number, text, message] }. */
+const back = new Map(); let backAt = 0, backWhy;
+/** Not sent: the text goes back to where it was written, before what was begun since. Several come back in the order they were written, each on a line of its own, and are told once. */
+function onSaid({ no, code, detail }) {
+  const [s, i] = sent.get(no) || []; if (!s) return; sent.delete(no);
+  if (code !== backWhy || Date.now() - backAt > 2000) toast(code === 'offline' ? tr('پیامت نرفت؛ دوباره بفرستش') : errText({ code: code || '', detail: detail || '' })); backWhy = code; backAt = Date.now();
+  const f = $('#sayIn'), here = s.key === draftOf, now = here ? f.value : drafts.get(s.key) || ''; let b = back.get(s.key), rest = b && now.startsWith(b.put) ? now.slice(b.put.length) : null;
+  // Sent again or changed by hand: what stands there now is the user's own.
+  if (rest == null || /^\S/.test(rest)) { back.set(s.key, b = { put: '', all: [] }); rest = now && '\n' + now; }
+  b.all.push([no, s.all[i], s]); b.all.sort((x, y) => x[0] - y[0]); b.put = b.all.map(([, t, m], n) => (n ? b.all[n - 1][2] === m ? ' ' : '\n' : '') + t).join('');
+  if (here) f.value = b.put + rest; else drafts.set(s.key, b.put + rest);
+}
 $('#say').onsubmit = e => {
   e.preventDefault(); const text = $('#sayIn').value.trim(); if (!text && !pending) return; if (lost || !state) return toast(tr(lost ? 'اتصال قطع شد؛ داره دوباره وصل می‌شه…' : 'داره وصل می‌شه…')); if (tab === 'channel') sendShot(); if (!text) return;
   const priv = typeof tab === 'number', to = tab; if (priv && !peers.has(tab)) return toast(tr('این آدم از سرور رفته'));
   const all = pieces(text); if (all.length > 5) return toast(tr('پیام خیلی بلنده؛ کوتاه‌ترش کن'));
-  all.forEach((t, i) => setTimeout(() => net({ op: 'say', target: priv ? 'private' : to, id: priv ? to : 0, text: t }), i * 350)); $('#sayIn').value = ''; atEnd = true; $('#log').scrollTop = 1e9;
+  const at = placeOf(current?.address), who = priv && peers.get(to).uid, s = { key: draftOf, all }; back.delete(draftOf);
+  all.forEach((t, i) => { const no = ++sayNo; sent.set(no, [s, i]); if (sent.size > 60) sent.delete(sent.keys().next().value);
+    const go = () => { if (lost || !state || placeOf(current?.address) !== at || priv && peers.get(to)?.uid !== who) return onSaid({ no, code: 'offline' }); net({ op: 'say', target: priv ? 'private' : to, id: priv ? to : 0, text: t, no }); }; i ? setTimeout(go, i * 350) : go(); }); $('#sayIn').value = ''; atEnd = true; $('#log').scrollTop = 1e9;
 };
 $('#sayIn').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#say').requestSubmit(); } };
 async function copy(t, said) {
@@ -495,7 +524,7 @@ const saidIn = x => { const c = x.cloneNode(true); c.querySelector('.evp')?.remo
 addEventListener('contextmenu', e => {
   if (e.target.closest('input:not([type=range],[type=checkbox]),textarea')) return;
   e.preventDefault(); const at = e.target.closest('#log .msg,#log .note,#log .ev,#log .day'); if (!at) return;
-  const p = $('#pop'), sel = String(getSelection()).trim(), link = e.target.closest('a')?.textContent, pic = e.target.closest('.shot'), b = (t, v) => el('button.text', { onclick: () => { p.hidePopover(); copy(v); } }, t);
+  const p = $('#pop'), sel = String(getSelection()).trim(), a = e.target.closest('a'), link = a && (a.dataset.url ?? a.textContent), pic = e.target.closest('.shot'), b = (t, v) => el('button.text', { onclick: () => { p.hidePopover(); copy(v); } }, t);
   p.replaceChildren(...[pic && at.m?.uid && at.m.uid === mine()?.uid && !shots.get(pic.s.key)?.gone && el('button.text.del', { onclick: () => { p.hidePopover(); dropShot(pic.s); } }, tr('پاک کردن عکس از سرور')), sel && b(tr('کپی بخش انتخاب‌شده'), sel), link && b(tr('کپی لینک'), link), b(tr('کپی پیام'), at.m ? plain(at.m.text) : saidIn(at)), b(tr('کپی کل گفتگو'), [...$('#log').children].map(x => x.m ? `${x.m.name}: ${plain(x.m.text)}` : saidIn(x)).join('\n'))].filter(Boolean));
   place(p, { getBoundingClientRect: () => ({ right: e.clientX + 130, top: e.clientY - 28 }) });
 });
@@ -733,7 +762,7 @@ $('#outBtn').onclick = async e => {
   p.append(el('button.text', { onclick: () => { p.hidePopover(); sayAgain(); } }, tr('چی گفت؟ ده ثانیه‌ی آخر'))); place(p, at);
 };
 $('#vol input').oninput = e => { setAudio({ out_gain: +e.target.value }); drawVol(); };
-function setMute(v, quiet) { if (v !== muted && !quiet) ring(v ? 'mute' : 'unmute', v ? tr('میکروفون بسته') : tr('میکروفون باز')); muted = v; if (v) unlatch(); if (!v && deaf) deaf = false; sendMutes(); }
+function setMute(v, quiet) { if (v !== muted && !quiet) ring(v ? 'mute' : 'unmute', v ? tr('میکروفون بسته') : tr('میکروفون باز')); muted = v; if (v) unlatch(); if (v && deaf) wasMuted = true; if (!v && deaf) deaf = false; sendMutes(); }
 function setDeaf(v) { if (v === deaf) return; ring(v ? 'deaf' : 'undeaf', v ? tr('صدای بقیه قطعه') : tr('صدای بقیه وصله')); if (v) { wasMuted = muted; unlatch(); } deaf = v; muted = v ? true : wasMuted; sendMutes(); }
 $('#mic').onclick = () => setMute(!muted); $('#ears').onclick = () => setDeaf(!deaf);
 $('#cfgBtn').onclick = () => openSettings();
@@ -749,14 +778,30 @@ $('#more').append(svg('M10 4v12M4 10h12')); $('#more').onclick = e => moreMenu(e
 $('#toMini').onclick = () => setMini(true);
 $('#fxLocal').oninput = e => setAudio({ fx_local: +e.target.value });
 
+/** The page must not be loaded anew under a running call, as a browser does with F5 and Ctrl+R. The key itself still works where the user gave it a meaning. */
+addEventListener('keydown', e => { if ([116, 168].includes(e.keyCode) || e.ctrlKey && !e.altKey && e.keyCode === 82) e.preventDefault(); }, true);
+
 /* ---------- settings ---------- */
+/** Why nothing is heard, wherever one looks at the microphone. A device takes a moment to open, so a gap is not told at once. */
+let noMicT = 0, noMicNow = false;
+const drawNoMic = () => { for (const e of document.querySelectorAll('.nomic')) { e.hidden = !noMicNow; e.replaceChildren(...(noMicNow ? [el('span', {}, tr('میکروفون باز نشد. شاید ویندوز اجازه نداده، یا وصل نیست.')), ' ', el('button.text', { type: 'button', onclick: () => call('mic_windows') }, tr('تنظیمات ویندوز'))] : [])); } };
+const noMic = () => { const e = el('p.nomic', { role: 'status' }); queueMicrotask(drawNoMic); return e; };
+/** The chosen device is away and another one stands in for it: its name, from the engine. */
+let standIn = { input: null, output: null };
+function onDevice(d) {
+  const was = standIn; standIn = { input: d.input || null, output: d.output || null }; document.querySelectorAll('.standin').forEach(drawStand);
+  for (const k of ['input', 'output']) if (standIn[k] && standIn[k] !== was[k]) toast(standText(k));
+}
+const standText = k => tr(k === 'input' ? 'میکروفونی که انتخاب کردی وصل نیست؛ فعلاً {0}' : 'هدفون یا بلندگویی که انتخاب کردی وصل نیست؛ فعلاً {0}', iso(standIn[k]));
+const drawStand = e => { const k = e.dataset.k; e.hidden = !standIn[k]; e.textContent = standIn[k] ? standText(k) : ''; };
+const standLine = k => { const e = el('p.hint.standin', { dir: 'auto', 'data-k': k }); drawStand(e); return e; };
 const gateRow = () => el('.f', { id: 'gateRow', hidden: prefs.audio.mode !== 'voice' }, el('span', {}, tr('حساسیت')), el('.gate', {}, el('i', { id: 'gate' }), el('input', { type: 'range', ariaLabel: tr('حساسیت'), min: -70, max: -5, value: prefs.audio.threshold, oninput: e => setAudio({ threshold: +e.target.value }) })));
 const keyBtn = k => el('button.key', { type: 'button', onclick: async e => { const b = e.currentTarget; if (b.classList.contains('rec')) return; b.classList.add('rec'); b.textContent = tr('بزن…'); const v = await grab(b); if (v !== undefined) prefs.keys[k] = v; sameKey(v); b.classList.remove('rec'); b.textContent = keyName(prefs.keys[k]) || tr('ندارد'); save(); pushKeys(); drawDock(); } }, keyName(prefs.keys[k]) || tr('ندارد'));
 const modeSeg = () => seg(prefs.audio.mode, [['voice', tr('وقتی حرف می‌زنم')], ['ptt', tr('با کلید')], ['open', tr('همیشه')]], v => { setMode(v); if ($('#gateRow')) $('#gateRow').hidden = v !== 'voice'; if ($('#pttRow')) $('#pttRow').hidden = v !== 'ptt'; });
 const seg = (cur, opts, f) => { const s = el('.seg', { role: 'group' }, opts.map(([v, t]) => el('button', { type: 'button', ariaPressed: String(v === cur), onclick: e => { for (const b of s.children) b.ariaPressed = String(b === e.currentTarget); f(v); } }, t))); return s; };
 const field = (t, ...c) => el('label.f', {}, el('span', {}, t), ...c), group = (t, ...c) => el('fieldset', {}, el('h3', {}, t), ...c);
 function onMic(m) {
-  if (m.tx !== mic.tx) tally(); if (m.tx && !m.latch && prefs.audio.mode !== 'open' && mine()?.away == null) spoke(); mic = m; drawDock(); state ? paint() : wake(); if ($('#guide').open) wake(); const g = $('#gate');
+  if (m.tx !== mic.tx) tally(); if (m.tx && !m.latch && prefs.audio.mode !== 'open' && mine()?.away == null) spoke(); if (m.inOk !== mic.inOk) { clearTimeout(noMicT); noMicT = setTimeout(() => { noMicNow = mic.inOk === false; drawNoMic(); }, m.inOk === false ? 1000 : 0); } mic = m; drawDock(); state ? paint() : wake(); if ($('#guide').open) wake(); const g = $('#gate');
   if (g) { g.style.setProperty('--m', lvl2(m.db)); g.style.setProperty('--c', m.db > prefs.audio.threshold ? 'var(--lit)' : 'var(--line)'); }
 }
 const lvl2 = db => Math.max(0, Math.min(1, (db + 70) / 65)).toFixed(3);
@@ -813,7 +858,7 @@ async function guide() {
   const pick = (l, name, note) => el('button.lang', { lang: l, dir: l === 'fa' ? 'rtl' : 'ltr', type: 'button', ariaPressed: String(lang === l), onclick: () => { setLang(l); go(1); } }, el('b', {}, name), el('small', {}, note));
   const steps = [
     () => ['Language, زبان', el('.langs', {}, pick('en', 'English', 'Everything in English'), pick('fa', 'فارسی', 'همه‌چیز به فارسی'))],
-    () => [tr('صدات میاد؟'), el('p', {}, tr('یه چیزی بگو. اگه چراغ‌ها روشن می‌شن، میکروفون درسته.')), field(tr('میکروفون'), el('select', { onchange: e => setAudio({ input: e.target.value || null }) }, el('option', { value: '' }, tr('پیش‌فرض ویندوز')), dev.input.map(x => el('option', { value: x.id, selected: x.id === prefs.audio.input }, x.name))))],
+    () => [tr('صدات میاد؟'), el('p', {}, tr('یه چیزی بگو. اگه چراغ‌ها روشن می‌شن، میکروفون درسته.')), field(tr('میکروفون'), el('select', { onchange: e => setAudio({ input: e.target.value || null }) }, el('option', { value: '' }, tr('پیش‌فرض ویندوز')), dev.input.map(x => el('option', { value: x.id, selected: x.id === prefs.audio.input }, x.name)))), noMic()],
     () => { const p = el('.f', {}, el('span', {}, tr('کلید')), el('div', {}, keyBtn('ptt'))); /* no label: it would press the button again */ p.id = 'pttRow'; p.hidden = prefs.audio.mode !== 'ptt'; return [tr('میکروفون کی باز بشه؟'), el('p', {}, tr('بعداً هم می‌تونی عوضش کنی.')), modeSeg(), gateRow(), p]; },
     () => { const [box, idle] = learner(() => { vs.me = true; idle(true); toast(tr('صدات رو یاد گرفت')); nav(); }); idle(vs.me); return [tr('فقط صدای خودت بره'), el('p', {}, tr('برنامه صدات رو یاد می‌گیره و بعدش تلویزیون یا آدم کناریت رو رد نمی‌کنه. از روی همین کامپیوتر هم بیرون نمی‌ره.')), box]; },
     () => [tr('با صدات کنترلش کن'), el('p', {}, tr('دستت بنده؟ بگو تا میکروفون باز و بسته شه. بقیه‌ی فرمان‌ها توی تنظیماته.')), ...CMDS.slice(0, 4).map(c => cmdRow(c, vs))],
@@ -843,7 +888,7 @@ function setLang(l) {
   const was = [BOT, EN[BOT]].includes(prefs.botName); lang = prefs.lang = l; root.lang = l; root.dir = l === 'fa' ? 'rtl' : 'ltr';
   for (const [n, a, v] of FIXED) a ? n.setAttribute(a, tr(v)) : (n.nodeValue = tr(v));
   for (const q of ['#panels [data-panel=chat]', '#panels [data-panel=fx]', '#panels [data-panel=music]', '#panels [data-panel=people]', '#cfgBtn', '#leave']) { const b = $(q); b.title = b.ariaLabel = b.textContent.trim(); }
-  drawVol(); if (music.state === 'on') sendRules();
+  drawVol(); drawNoMic(); if (music.state === 'on') sendRules();
   if (was && music.state === 'off') prefs.botName = tr(BOT);
   if (state) $('#barTitle').textContent = state.server; drawUpdate(); redraw(); save();
 }
@@ -914,7 +959,7 @@ async function appear() { void body.offsetHeight; await Promise.race([document.f
   $('#connect').nickname.value = prefs.nickname; $('#fxLocal').value = prefs.audio.fx_local; const want = prefs.panel;
   body.dataset.panel = want || 'chat'; body.classList.toggle('noside', !want); if (want) panel(want, true);
   fill($('#fxLocal')); if (!THEMES[prefs.theme]) prefs.theme = 'artech'; root.dataset.rail = prefs.rail; root.dataset.theme = prefs.theme; root.dataset.mode = THEMES[prefs.theme][1]; paintLogo(); ids = await call('identity', { act: 'list', id: '', name: '' }).catch(() => ids) || ids; drawVol(); setLang(prefs.lang || 'en'); pushKeys(); drawServers(); appear();
-  on('status', onStatus); on('state', onState); on('chat', onChat); on('people', onPeople); on('music', onMusic); on('icon', onIcon); on('face', onFace); on('face_sent', onFaceSent); on('game', g => { tally(); game = g; }); on('info', onInfo); on('toast', c => { setMini(false); fromToast(c); }); on('mini', () => setMini(true)); on('mini_at', at => { if (small) { prefs.mini.at = at; clearTimeout(moved); moved = setTimeout(save, 400); } }); on('leaving', () => { leaving = true; keepNow(); }); on('no_keys', onNoKeys); on('mic', onMic); on('hotkey', onHotkey); on('voice', v => v.what === 'missed' ? hearing?.(tr('شنیدم، ولی شبیه هیچ فرمانی نبود')) : onVoice?.(v)); on('command', onCommand);
+  on('status', onStatus); on('state', onState); on('chat', onChat); on('people', onPeople); on('music', onMusic); on('icon', onIcon); on('face', onFace); on('face_sent', onFaceSent); on('game', g => { tally(); game = g; }); on('info', onInfo); on('toast', c => { setMini(false); fromToast(c); }); on('mini', () => setMini(true)); on('mini_at', at => { if (small) { prefs.mini.at = at; clearTimeout(moved); moved = setTimeout(save, 400); } }); on('leaving', () => { leaving = true; keepNow(); }); on('no_keys', onNoKeys); on('said', onSaid); on('device', onDevice); on('mic', onMic).then(() => call('mic_state')).then(m => { if (m?.device && !standIn.input && !standIn.output) onDevice(m.device); if (m && mic.inOk == null) onMic(m); }).catch(() => {}); /* what was said before the page listened */ on('hotkey', onHotkey); on('voice', v => v.what === 'missed' ? hearing?.(tr('شنیدم، ولی شبیه هیچ فرمانی نبود')) : onVoice?.(v)); on('command', onCommand);
   on('whispers', onWhispers); on('echoes', v => { echoing = new Set(v); }); on('echo_told', onEchoTold);
   on('talk', t => { tally(); talk = t; paint(); if (state) follow(); if (small) drawMini(); }); on('error', onError);
   on('net', n => { netNow = n; drawNet(); }); on('line', onLine); on('admin', onAdmin); on('shot', onShot); on('shot_sent', onShotSent); wireShots();

@@ -37,31 +37,33 @@ const shareHere = () => { const c = state?.channels.find(c => c.id === mine()?.c
 /* ---------- getting one ---------- */
 /** Where to go once we are on the server: { at, channel, key, old, password, link }. */
 let going = null;
-function openInvite(link, retry) {
+/** `again`: the server turned us away; { code, name, password, key } of that attempt, so that only what was wrong is asked for. */
+function openInvite(link, again) {
   const v = readInvite(link); if (!v) return toast(tr('این لینک دعوت درست نیست'));
   // The first steps come first, everything else makes room.
-  const busy = document.querySelector('dialog[open]'); if (busy) { busy.addEventListener('close', () => openInvite(link, retry), { once: true }); if (busy.id !== 'guide') busy.close(); return; }
+  const busy = document.querySelector('dialog[open]'); if (busy) { busy.addEventListener('close', () => openInvite(link, again), { once: true }); if (busy.id !== 'guide') busy.close(); return; }
   endWalk(); $('#pop').hidePopover?.(); const at = placeOf(v.address), here = !!state && placeOf(current?.address) === at, old = here ? current : prefs.servers.find(s => placeOf(s.address) === at), room = here && state.channels.find(c => c.id === v.channel);
   if (here && (!v.channel || mine()?.channel === v.channel)) return toast(tr('همین الان اون‌جایی')); if (here && !room) return toast(tr('اون کانال دیگه نیست'));
   // The server knows better what its channel is called than the link does.
   if (room) { v.room = roomTitle(room); if (!room.locked) v.wants = ''; else if (!v.key) v.wants += 'r'; }
-  const d = $('#dlg'), f = (name, t, p) => el('label.fl', {}, t, el('input', { name, ...p })), title = v.room || v.server || old?.title || v.address, known = v.channel && (here && roomPass.get(v.channel) || old?.rooms?.[v.channel]);
+  const d = $('#dlg'), retry = again?.code === 'ServerInvalidPassword', taken = again?.code === 'ClientNicknameInuse', f = (name, t, p) => el('label.fl', {}, t, el('input', { name, ...p })), title = v.room || v.server || old?.title || v.address, known = v.channel && (again?.key || here && roomPass.get(v.channel) || old?.rooms?.[v.channel]);
   d.classList.remove('own'); d.onclose = null; d.replaceChildren(el('form', { onsubmit: async e => {
     e.preventDefault(); const q = Object.fromEntries(new FormData(e.target)), shut = async t => t ? await call('protect', { text: t }) || t : ''; const closed = new Promise(r => d.addEventListener('close', r, { once: true })); d.close();
-    // The next question uses the same dialog, so this one has to be gone. After a refusal the password of the link is not tried again.
-    await closed; const key = v.key || q.key || '', typed = q.password || (retry ? '' : v.password) || '';
-    const name = q.nickname?.trim(), password = await shut(typed); if (name) prefs.nickname = name;
+    // The next question uses the same dialog, so this one has to be gone. After a refusal what was tried last counts, not the password of the link.
+    await closed; const key = v.key || q.key || again?.key || '', typed = q.password || (again ? '' : v.password) || '';
+    const name = q.nickname?.trim(), password = await shut(typed) || !retry && again?.password || ''; if (name) prefs.nickname = name;
     // While the question stood there, we may have come or gone.
     const here = !!state && placeOf(current?.address) === at, old = here ? current : prefs.servers.find(s => placeOf(s.address) === at);
     if (here) return v.channel && void walkIn(v.channel, key);
     // A new password replaces the saved one only after it has worked.
-    if (!old) join({ address: v.address, nickname: name, password }); else join(typed ? { ...old, password } : old);
-    going = { at, channel: v.channel, key, old: old && typed ? old : null, password, link };
+    if (!old) join({ address: v.address, nickname: name, password }); else { if (name) { old.nickname = name; save(); } join(password ? { ...old, password } : old); }
+    going = { at, channel: v.channel, key, old: old && password ? old : null, password, link };
   } }, el('h2', { dir: 'auto' }, tr('بریم به {0}؟', iso(title))), el('p.hint.where', {}, v.room && (v.server || old?.title) ? el('span', { dir: 'auto' }, v.server || old.title) : '', el('span', { dir: 'ltr' }, v.address)),
-  old ? '' : f('nickname', tr('اسمت'), { required: true, minLength: 3, maxLength: 30, value: prefs.nickname, placeholder: tr('بقیه این رو می‌بینن'), spellcheck: false }),
-  !here && (retry || v.wants.includes('s') && !old?.password) ? f('password', tr('رمز سرور'), { type: 'password' }) : '', v.wants.includes('r') && !known ? f('key', tr('رمز {0}', v.room || tr('یه کانال دیگه')), { type: 'password' }) : '',
+  again ? el('p.why', { role: 'alert' }, errText(again)) : '',
+  old && !taken ? '' : f('nickname', tr('اسمت'), { required: true, minLength: 3, maxLength: 30, value: again?.name || prefs.nickname, placeholder: tr('بقیه این رو می‌بینن'), spellcheck: false }),
+  !here && (retry || v.wants.includes('s') && !old?.password && !again?.password) ? f('password', tr('رمز سرور'), { type: 'password' }) : '', v.wants.includes('r') && !known ? f('key', tr('رمز {0}', v.room || tr('یه کانال دیگه')), { type: 'password' }) : '',
   !here && state ? el('p.hint', {}, tr('از {0} میای بیرون.', iso(state.server))) : '', el('.acts', {}, el('button.go', {}, tr('برو تو')), el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال')))));
-  d.showModal(); (d.querySelector('input') || d.querySelector('.go')).focus();
+  d.showModal(); const at0 = (retry && d.querySelector('[name=password]')) || d.querySelector('input') || d.querySelector('.go'); at0.focus(); if (taken) at0.select();
 }
 /** Into the channel, with what the link or the user said about its password. */
 async function walkIn(id, key) {
@@ -73,8 +75,8 @@ async function walkIn(id, key) {
 function landed() { if (!going?.old || placeOf(current?.address) !== going.at) return; const { old, password } = going; going.old = null; if (old.gone) current.gone = true; else { old.password = password; current = old; } }
 /** With the first state: on to the channel. True while there is still a way to go. */
 function onward() { const g = going; going = null; if (!g?.channel || placeOf(current?.address) !== g.at || mine()?.channel === g.channel) return false; void walkIn(g.channel, g.key); return state.channels.some(c => c.id === g.channel); }
-/** The server turned us away: with a wrong password the question comes back, so nothing has to be typed again. */
-function turnedAway(code) { const g = going; going = null; if (g?.link && /^ServerInvalidPassword$/.test(code || '')) openInvite(g.link, true); }
+/** The server turned us away: what another try can change brings the question back, so nothing has to be typed again. */
+function turnedAway(code) { const g = going; going = null; if (g?.link && /^(ServerInvalidPassword|ClientNicknameInuse|ServerMaxclientsReached|Timeout)$/.test(code || '')) openInvite(g.link, { code, name: current?.nickname, password: g.password, key: g.key }); }
 /** A link the app was opened with, or got while it was running. */
 async function takeInvite() { const l = await call('take_invite').catch(() => ''); if (l) openInvite(l); return !!l; }
 /** Links in the chat: ours never leave the app. */

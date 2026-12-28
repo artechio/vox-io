@@ -2,7 +2,7 @@
 //! Only on this computer, in `music.json` next to the settings.
 use crate::music::Song;
 use serde::{Deserialize, Serialize};
-use std::{path::PathBuf, sync::{mpsc::{channel, Sender}, Mutex}};
+use std::{io::Write, path::PathBuf, sync::{mpsc::{channel, Sender}, Mutex}};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -18,8 +18,8 @@ impl Keep {
         let (tx, rx) = channel::<Kept>();
         let _ = std::thread::Builder::new().name("keep".into()).spawn(move || while let Ok(mut k) = rx.recv() {
             while let Ok(n) = rx.try_recv() { k = n; }
-            // Beside first, then swapped: a crash never leaves half a file.
-            let t = path.with_extension("tmp"); let r = serde_json::to_vec(&k).map_err(std::io::Error::other).and_then(|b| std::fs::write(&t, b)).and_then(|_| std::fs::rename(&t, &path));
+            // Beside first, then swapped: a crash never leaves half a file. On the disk before the swap, or a power cut leaves an empty one.
+            let t = path.with_extension("tmp"); let r = serde_json::to_vec(&k).map_err(std::io::Error::other).and_then(|b| std::fs::File::create(&t).and_then(|mut f| { f.write_all(&b)?; f.sync_all() })).and_then(|_| std::fs::rename(&t, &path));
             if let Err(e) = r { tracing::warn!("music.json not saved: {:?}", e.kind()); }
         });
         Self { now: Mutex::new((0, k)), out: Some(tx) }

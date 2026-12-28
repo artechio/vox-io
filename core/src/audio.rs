@@ -4,7 +4,7 @@ use crate::back::{Back, Own};
 use crate::dsp::{rms_db, soft_clip, Resampler};
 use crate::echo::EchoWatch;
 use crate::morph::Morph;
-use crate::voicecmd::{matches, pack, Enrol, Gate, Held, Job, Spotter, Takes, Voice, Who};
+use crate::voicecmd::{louder, matches, pack, Enrol, Gate, Held, Job, Spotter, Takes, Voice, Who};
 use serde_json::json;
 use anyhow::{anyhow, Result};
 use audiopus::{coder::Encoder, Application, Bitrate, Channels, SampleRate};
@@ -193,6 +193,10 @@ pub struct Shared {
     pub whisper: AtomicBool, pub to: Mutex<Vec<u16>>,
     pub voice: Mutex<Voice>,
     pub voice_ver: AtomicU32,
+    /// The id of the open microphone. The number goes up when it is opened or its level in Windows is changed.
+    pub mic: Mutex<(u32, String)>,
+    /// Names of the microphone and the speaker that stand in for the chosen ones.
+    pub stand: Mutex<[Option<String>; 2]>,
     pub job: Mutex<Job>,
     /// A recorded command is being played back; these 10 ms pieces are not listened to.
     pub replay: AtomicU32,
@@ -231,9 +235,14 @@ pub struct Shared {
 }
 impl Shared {
     fn tell(&self, n: &str, v: serde_json::Value) { if let Some(e) = self.emit.get() { e(n, v) } }
+    pub fn device(&self) -> serde_json::Value { let s = self.stand.lock().unwrap(); json!({ "input": s[0], "output": s[1] }) }
+    /// The page hears of it only when it changes.
+    fn stands(&self, now: [Option<String>; 2]) { if std::mem::replace(&mut *self.stand.lock().unwrap(), now.clone()) != now { self.tell("device", self.device()); } }
+    /// The level of the microphone in Windows was changed: how loud the user is with it has to be found anew, also after the next start.
+    pub fn relevel(&self) { if let Some(m) = &mut self.voice.lock().unwrap().me { m.dev.clear(); } self.voice_ver.fetch_add(1, Relaxed); self.mic.lock().unwrap().0 += 1; }
     pub fn new(cfg: AudioCfg) -> Arc<Self> {
         Arc::new(Self {
-            cfg: Mutex::new(cfg), cfg_ver: AtomicU32::new(1), gen: AtomicU32::new(0), muted: false.into(), deaf: false.into(), ptt: false.into(), keyed: 0.into(), dumb: 0.into(), latch: false.into(), whisper: false.into(), to: Default::default(), voice: Default::default(), voice_ver: AtomicU32::new(1), job: Default::default(), replay: AtomicU32::new(0), who: AtomicU32::new(3), emit: Default::default(),
+            cfg: Mutex::new(cfg), cfg_ver: AtomicU32::new(1), gen: AtomicU32::new(0), muted: false.into(), deaf: false.into(), ptt: false.into(), keyed: 0.into(), dumb: 0.into(), latch: false.into(), whisper: false.into(), to: Default::default(), voice: Default::default(), voice_ver: AtomicU32::new(1), mic: Default::default(), stand: Default::default(), job: Default::default(), replay: AtomicU32::new(0), who: AtomicU32::new(3), emit: Default::default(),
             monitor: false.into(), tx: false.into(), out_ok: false.into(), in_ok: false.into(), mic_db: AtomicU32::new((-100f32).to_bits()), raw_peak: AtomicU32::new(0), top: AtomicU32::new(0), talk: AtomicU32::new(0), take: Default::default(), taking: false.into(), clip: AtomicU32::new(0), lost: AtomicU32::new(0), route: AtomicU32::new(0), echo_db: AtomicU32::new(0), echo_on: false.into(), echo_told: false.into(), full: AtomicU32::new(0),
             mix: Default::default(), far: Default::default(), game: Default::default(), face: Default::default(), sink: Mutex::new(None),
         })
@@ -341,6 +350,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
     let mut buf = [0u8; 480];
     let (mut voice, mut vver) = (Voice::default(), 0);
     let (mut gate, mut held, mut passing, mut spot, mut enrol, mut beat) = (Gate::new(), Held::default(), false, Spotter::new(), None::<Enrol>, 0u32);
+    let mut mic = u32::MAX;
     let mut job = Job::None;
     let mut takes = Takes::default();
     let mut change = Morph::default();
@@ -364,7 +374,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
             ver = v;
             let n = sh.cfg.lock().unwrap().clone();
             if (n.noise != cfg.noise) || n.echo != cfg.echo || n.agc != cfg.agc { cl.again(&cfg, &n); }
-            if n.mic_gain != cfg.mic_gain { under = Under::default(); studio = Default::default(); }
+            if n.mic_gain != cfg.mic_gain { gate.louder(louder(cfg.mic_gain, n.mic_gain)); under = Under::default(); studio = Default::default(); }
             cfg = n;
         }
         let r = sh.route.load(Relaxed); if r != route { route = r; under = Under::default(); studio = Default::default(); cl.moved(r & 1 == 1); }
@@ -385,16 +395,18 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
             if cfg.studio { studio.run(&mut f, !muted && vad > 0.6); }
             sh.mic_db.store(db.to_bits(), Relaxed);
             sh.echo_on.store(cl.echo(), Relaxed); sh.echo_db.store(cl.echo_level().to_bits(), Relaxed);
+            let now = sh.mic.lock().unwrap().0;
             let vv = sh.voice_ver.load(Relaxed);
             if vv != vver { vver = vv; voice = sh.voice.lock().unwrap().clone(); }
+            if now != mic { mic = now; let id = sh.mic.lock().unwrap().1.clone(); gate.moved(voice.me.as_ref().and_then(|m| m.level(&id, cfg.mic_gain))); }
             { let j = sh.job.lock().unwrap(); if *j != job { job = j.clone(); spot = Spotter::new(); enrol = None; takes = Takes::default(); } }
             beat = beat.wrapping_add(1);
             match &job {
                 Job::Enrol => {
                     let e = enrol.get_or_insert_with(Enrol::default);
-                    if let Some(me) = e.push(&cl.clean, db, vad) {
+                    if let Some(mut me) = e.push(&cl.clean, db, vad) {
+                        (me.dev, me.gain) = (sh.mic.lock().unwrap().1.clone(), cfg.mic_gain); gate = Gate::new(); gate.moved(Some(me.db));
                         sh.voice.lock().unwrap().me = Some(me); sh.voice_ver.fetch_add(1, Relaxed); *sh.job.lock().unwrap() = Job::None;
-                        gate = Gate::new();
                         sh.tell("voice", json!({ "what": "learned" }));
                     } else if beat % 10 == 0 { sh.tell("voice", json!({ "what": "learning", "p": e.progress() })); }
                 }
@@ -444,7 +456,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
                 Some(me) => {
                     let who = gate.push(me, &cl.clean, db, vad);
                     sh.who.store(match who { _ if key => 1, Who::Unsure => 0, Who::Mine => 1, Who::Other => 2 }, Relaxed);
-                    let ok = who == Who::Mine || gate.trusted(me);
+                    let ok = who == Who::Mine || gate.trusted();
                     // Whoever holds the key down wants to be heard; that says more than the sound of the voice.
                     if open && key { held.clear(); passing = false; }
                     else if muted || who == Who::Other { held.clear(); passing = false; open = false; }
@@ -454,7 +466,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
                         if passing { held.pull(&mut f, true); } else { held.keep(48000 * 7 / 10); open = false; }
                     } else if held.len() > 0 {
                         // Key released or speech ended: let the rest out if it was mine.
-                        passing = passing || ok || gate.short_ok(me);
+                        passing = passing || ok || gate.short_ok();
                         if passing { held.pull(&mut f, true); open = true; } else { held.clear(); }
                     } else { passing = false; }
                 }
@@ -708,11 +720,12 @@ fn on_err(e: cpal::Error, bad: &AtomicBool, sh: &Shared) {
 
 fn start_in(d: &cpal::Device, tx: &SyncSender<Vec<f32>>, bad: &Arc<AtomicBool>, sh: &Arc<Shared>, got: &Arc<AtomicU32>) -> Result<cpal::Stream> {
     let c = d.default_input_config()?; tell("mic", d, &c);
-    match c.sample_format() {
+    let s = match c.sample_format() {
         SampleFormat::F32 => open_in::<f32>(d, c.config(), tx.clone(), bad.clone(), sh.clone(), got.clone()),
         SampleFormat::I16 => open_in::<i16>(d, c.config(), tx.clone(), bad.clone(), sh.clone(), got.clone()),
         SampleFormat::I32 => open_in::<i32>(d, c.config(), tx.clone(), bad.clone(), sh.clone(), got.clone()),
-        f => Err(anyhow!("format {f}")) }
+        f => Err(anyhow!("format {f}")) }?;
+    { let mut m = sh.mic.lock().unwrap(); m.0 += 1; m.1 = d.id().map(|i| i.to_string()).unwrap_or_default(); } Ok(s)
 }
 /// The stream, and whether it plays into headphones.
 fn start_out(d: &cpal::Device, bad: &Arc<AtomicBool>, sh: &Arc<Shared>) -> Result<(cpal::Stream, bool)> {
@@ -744,6 +757,7 @@ pub fn device_thread(sh: Arc<Shared>, tx: SyncSender<Vec<f32>>) {
     let mut next_try = Instant::now();
     // Whether another one stands in for the chosen microphone or speaker, and when to look for that again.
     let (mut fi, mut fo, mut look) = (false, false, Instant::now());
+    let (mut ni, mut no) = (None, None); let name = |d: &cpal::Device| d.description().ok().map(|d| d.name().to_string());
     let (got, mut watch) = (Arc::new(AtomicU32::new(0)), Watch::default());
     // A missing device is tried every two seconds; the log needs to hear about it once.
     let (mut li, mut lo) = (String::new(), String::new());
@@ -756,12 +770,12 @@ pub fn device_thread(sh: Arc<Shared>, tx: SyncSender<Vec<f32>>) {
             next_try = Instant::now() + Duration::from_secs(2);
             if si.is_none() {
                 let own = chosen(&ci); fi = ci.is_some() && own.is_none();
-                si = own.map_or_else(|| pick(&None, true), Ok).and_then(|d| start_in(&d, &tx, &bi, &sh, &got)).map_err(|e| say(&mut li, format!("mic: {e:#}"))).ok();
+                si = own.map_or_else(|| pick(&None, true), Ok).and_then(|d| { ni = name(&d); start_in(&d, &tx, &bi, &sh, &got) }).map_err(|e| say(&mut li, format!("mic: {e:#}"))).ok();
                 if si.is_some() { rerouted(&sh, sh.route.load(Relaxed) & 1 == 1); say(&mut li, if fi { "mic: the chosen one is not there, the default is open" } else { "mic: open" }.into()); }
             }
             if so.is_none() {
                 let own = chosen(&co); fo = co.is_some() && own.is_none();
-                so = own.map_or_else(|| pick(&None, false), Ok).and_then(|d| start_out(&d, &bo, &sh)).map_err(|e| say(&mut lo, format!("speaker: {e:#}"))).ok()
+                so = own.map_or_else(|| pick(&None, false), Ok).and_then(|d| { no = name(&d); start_out(&d, &bo, &sh) }).map_err(|e| say(&mut lo, format!("speaker: {e:#}"))).ok()
                     .map(|(s, ears)| { rerouted(&sh, ears); say(&mut lo, if fo { "speaker: the chosen one is not there, the default is open" } else { "speaker: open" }.into()); s });
             }
         }
@@ -776,6 +790,7 @@ pub fn device_thread(sh: Arc<Shared>, tx: SyncSender<Vec<f32>>) {
                 Err(e) => say(&mut lo, format!("speaker: the chosen one is back, but {e:#}")) } }
         }
         if si.is_some() && watch.dead(got.load(Relaxed)) { tracing::warn!("mic: open, but nothing comes; again"); si = None; next_try = Instant::now(); }
+        sh.stands([ni.clone().filter(|_| fi && si.is_some()), no.clone().filter(|_| fo && so.is_some())]);
         sh.in_ok.store(si.is_some(), Relaxed);
         sh.out_ok.store(so.is_some(), Relaxed);
         std::thread::sleep(Duration::from_millis(150));
@@ -799,6 +814,24 @@ mod tests {
             let env = ((t * 4.0 * std::f32::consts::PI).sin().max(0.0)).sqrt();
             y * env * 0.06
         }).collect()
+    }
+    #[test]
+    fn a_stand_in_is_told_once() {
+        let sh = Shared::new(Default::default()); let got = Arc::new(Mutex::new(vec![])); let g = got.clone(); let _ = sh.emit.set(Arc::new(move |n: &str, v| g.lock().unwrap().push((n.to_string(), v))));
+        for n in [None, Some("Speakers"), Some("Speakers"), None] { sh.stands([None, n.map(Into::into)]); }
+        assert_eq!(*got.lock().unwrap(), [("device".to_string(), json!({ "input": null, "output": "Speakers" })), ("device".into(), json!({ "input": null, "output": null }))]);
+    }
+    #[test]
+    fn a_quieter_microphone_is_still_me() {
+        let x = voice(26, 3); let vad = |f: &[f32]| (rms_db(f) > -50.0) as u32 as f32;
+        let mut e = Enrol::default(); let mut me = x.chunks_exact(FRAME).cycle().find_map(|f| e.push(f, rms_db(f), vad(f))).unwrap(); (me.dev, me.gain) = ("a".into(), 1.0); me.thr -= 0.05; // only the loudness counts here
+        let far = |g: &mut Gate, k: f32| x[..48000 * 6].chunks_exact(FRAME).filter(|f| { let y: Vec<f32> = f.iter().map(|v| v * k).collect(); g.push(&me, &y, rms_db(&y), vad(f)) == Who::Other }).count();
+        let mut g = Gate::new(); g.moved(me.level("a", 1.0)); assert!(far(&mut g, 1.0) < 30); assert!(far(&mut g, 0.056) > 300, "a far voice stays out");
+        // 25 dB less from another microphone, and the same from the slider.
+        let mut g = Gate::new(); g.moved(me.level("b", 1.0)); let n = far(&mut g, 0.056); assert!(n < 30, "{n}");
+        // Found that way, it keeps far voices out again.
+        let mut g = Gate::new(); assert!(far(&mut g, 0.5) < 30); assert!(far(&mut g, 0.035) > 300);
+        let mut g = Gate::new(); g.moved(me.level("a", 1.0)); g.louder(louder(1.0, 0.056)); let n = far(&mut g, 0.056); assert!(n < 30, "{n}"); assert!((me.level("a", 0.1).unwrap() - me.db + 20.0).abs() < 0.01);
     }
     #[test]
     fn a_night_asleep_is_not_made_up_for() {

@@ -46,10 +46,12 @@ async function loadChats() {
 }
 /** Leaving the server: written down, and out of the memory. */
 function leaveChats() { keepNow(); clearTimeout(pastT); pastT = 0; past = null; }
+/** Everything that was said, also under the bell and in what was collected meanwhile. Fails when a file could not be deleted. */
 function forgetChats(seen) {
-  clearTimeout(pastT); pastT = 0; if (past) { past.list = new Map(); past.ready = true; } pastQ = pastQ.then(() => call('chats_forget')).catch(() => {});
-  if (seen) { drafts.clear(); if (typeof tab === 'number') $('#sayIn').value = ''; for (const k of [...chats.keys()]) if (typeof k === 'number') { chats.delete(k); chatUid.delete(k); fresh.delete(k); if (tab === k) tab = 'channel'; } else chats.set(k, chats.get(k).filter(m => k === 'server' && m.note)); endVote(); drawn = null; drawChat(); }
-  return pastQ;
+  clearTimeout(pastT); pastT = 0; if (past) { past.list = new Map(); past.ready = true; } const job = pastQ.then(() => call('chats_forget')); pastQ = job.catch(() => {});
+  if (seen) { drafts.clear(); if (typeof tab === 'number') $('#sayIn').value = ''; for (const k of [...chats.keys()]) if (typeof k === 'number') { chats.delete(k); chatUid.delete(k); fresh.delete(k); if (tab === k) tab = 'channel'; } else chats.set(k, chats.get(k).filter(m => k === 'server' && m.note)); endVote(); drawn = null; drawChat();
+    for (let i = notices.length; i--;) if (notices[i].k != null) notices.splice(i, 1); drawBell(); happened = []; chatted = []; waiting = null; closeBack(); }
+  return job;
 }
 
 /* ---------- lines of a chat ---------- */
@@ -101,7 +103,7 @@ function invitation(c) {
 async function recruit(c) {
   if (ownPc(current.address)) return toast(tr('این آدرس فقط روی کامپیوتر خودته؛ با IP اینترنتت وصل شو'));
   const at = c.uid; if (!await ask(tr('{0} رو به Vox I/O دعوت کنیم؟', iso(c.name)), { confirm: true, ok: tr('بفرست'), hint: tr('یه پیام خصوصی با لینک همین کانال براش می‌ره.') + (ownNet(current.address) ? ' ' + tr('این لینک فقط توی شبکه‌ی خودت کار می‌کنه.') : '') })) return;
-  const now = state?.clients.find(x => x.uid === at); if (!now) return toast(tr('این آدم از سرور رفته')); asked3.add(at); net({ op: 'say', target: 'private', id: now.id, text: invitation(now) }); openChat(now.id);
+  const now = state?.clients.find(x => x.uid === at); if (!now) return toast(tr('این آدم از سرور رفته')); asked3.add(at); net({ op: 'say', target: 'private', id: now.id, text: invitation(now) }); openPerson(now.uid, now.id);
 }
 const bringRow = (c, close) => foreign(c) ? el('button.text', { onclick: () => { close(); recruit(c); } }, asked3.has(c.uid) ? tr('دعوت دوباره به Vox I/O') : tr('دعوت به Vox I/O')) : '';
 

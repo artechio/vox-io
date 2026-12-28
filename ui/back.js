@@ -41,12 +41,12 @@ function sumUp(l, plain) {
   const n = plain + l.filter(h => h.what === 'call').length; if (n) rows.push({ icon: 'chat', text: n === 1 ? tr('یه پیام توی کانال') : tr('{0} پیام توی کانال', fa(n)), k: 'channel' });
   return rows;
 }
-/** Numbers are lent anew: the person is looked for, then the conversation, and never somebody else who has the number now. */
-const talkWith = r => typeof r.k === 'string' ? r.k : (r.uid && ([...peers.values()].find(p => p.uid === r.uid)?.id ?? [...chatUid].find(([, u]) => u === r.uid)?.[0])) ?? (r.k == null || peers.has(r.k) ? null : r.k);
+/** Can the talk behind this line be opened? By the unique id also with somebody who has left; without one only while the number is surely theirs. Somebody who only came online needs to be there. */
+const canTalk = r => typeof r.k === 'string' || (r.uid ? r.k != null || [...peers.values()].some(p => p.uid === r.uid) || [...chatUid.values()].includes(r.uid) : r.k != null && !lost && peers.has(r.k));
+const talkWith = r => { if (typeof r.k === 'string') openChat(r.k); else if (canTalk(r)) openPerson(r.uid, r.k); };
 function showBack(rows, from) {
   const b = $('#back'), go = r => {
-    const at = talkWith(r);
-    closeBack(); if (small) setMini(false); if (at != null) openChat(at);
+    closeBack(); if (small) setMini(false); talkWith(r);
   }, clock = t => fa(new Date(t).toTimeString().slice(0, 5));
   b.replaceChildren(el('header', {}, el('h2', { id: 'backT' }, tr('وقتی نبودی')), el('small', {}, tr('از ساعت {0}', clock(from))), el('button.text', { type: 'button', ariaLabel: tr('بستن'), title: tr('بستن'), onclick: closeBack }, '✕')),
     el('ul', {}, rows.map(r => { const c = [svg(I[r.icon]), el('span', { dir: 'auto' }, r.name ? el('b', { dir: 'auto' }, r.name) : '', r.name ? ' ' : '', r.text), r.t ? el('time', {}, clock(r.t)) : '']; return el('li' + (r.hot ? '.hot' : ''), {}, r.k != null ? el('button', { type: 'button', onclick: () => go(r) }, c) : el('div', {}, c)); })));

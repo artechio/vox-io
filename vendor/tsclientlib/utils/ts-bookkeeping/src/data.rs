@@ -158,7 +158,7 @@ impl Connection {
 						id: PropertyId::ClientName(client.id),
 						old: PropertyValue::String(old),
 						invoker: None,
-						extra: ExtraInfo { reason: None },
+						extra: ExtraInfo::default(),
 					});
 				}
 			}
@@ -356,7 +356,7 @@ impl Connection {
 				id: PropertyId::ChannelMaxClients(channel_id),
 				old: PropertyValue::OptionMaxClients(channel.max_clients.take()),
 				invoker: msg.get_invoker(),
-				extra: ExtraInfo { reason: Some(msg.reason) },
+				extra: ExtraInfo { reason: Some(msg.reason), channel: None },
 			});
 			channel.max_clients = Some(ch);
 		}
@@ -376,7 +376,7 @@ impl Connection {
 				id: PropertyId::ChannelMaxFamilyClients(channel_id),
 				old: PropertyValue::OptionMaxClients(channel.max_family_clients.take()),
 				invoker: msg.get_invoker(),
-				extra: ExtraInfo { reason: Some(msg.reason) },
+				extra: ExtraInfo { reason: Some(msg.reason), channel: None },
 			});
 			channel.max_family_clients = Some(ch_fam);
 		}
@@ -429,7 +429,7 @@ impl Connection {
 			id: PropertyId::ChannelChannelType(channel_id),
 			old: PropertyValue::ChannelType(channel.channel_type),
 			invoker: msg.get_invoker(),
-			extra: ExtraInfo { reason: Some(msg.reason) },
+			extra: ExtraInfo { reason: Some(msg.reason), channel: None },
 		});
 		channel.channel_type = typ;
 		Ok(())
@@ -485,7 +485,7 @@ impl Connection {
 					id: PropertyId::ClientAwayMessage(client_id),
 					old: PropertyValue::OptionString(client.away_message.take()),
 					invoker: msg.get_invoker(),
-					extra: ExtraInfo { reason: None },
+					extra: ExtraInfo::default(),
 				});
 				client.away_message = away;
 			}
@@ -496,7 +496,7 @@ impl Connection {
 						id: PropertyId::ClientAwayMessage(client_id),
 						old: PropertyValue::OptionString(client.away_message.take()),
 						invoker: msg.get_invoker(),
-						extra: ExtraInfo { reason: None },
+						extra: ExtraInfo::default(),
 					});
 					client.away_message = Some(away_message.clone());
 				}
@@ -536,7 +536,7 @@ impl Connection {
 				id: PropertyId::ClientTalkPowerRequest(client_id),
 				old: PropertyValue::OptionTalkPowerRequest(client.talk_power_request.take()),
 				invoker: msg.get_invoker(),
-				extra: ExtraInfo { reason: None },
+				extra: ExtraInfo::default(),
 			});
 			client.talk_power_request = talk_request;
 		}
@@ -565,7 +565,7 @@ impl Connection {
 			id: PropertyId::ChannelSubscribed(channel_id),
 			old: PropertyValue::Bool(channel.subscribed),
 			invoker: None,
-			extra: ExtraInfo { reason: None },
+			extra: ExtraInfo::default(),
 		});
 		channel.subscribed = true;
 		Ok(())
@@ -580,22 +580,23 @@ impl Connection {
 			id: PropertyId::ChannelSubscribed(channel_id),
 			old: PropertyValue::Bool(channel.subscribed),
 			invoker: None,
-			extra: ExtraInfo { reason: None },
+			extra: ExtraInfo::default(),
 		});
 		channel.subscribed = false;
 
-		// Remove all known clients from this channel
+		// Remove all known clients from this channel. They did not go anywhere, we only stop seeing them.
+		let own = self.own_client;
 		let remove_clients = self
 			.clients
 			.values()
-			.filter_map(|c| if c.channel == channel_id { Some(c.id) } else { None })
+			.filter_map(|c| (c.channel == channel_id && c.id != own).then_some(c.id))
 			.collect::<Vec<_>>();
 		for id in remove_clients {
 			events.push(Event::PropertyRemoved {
 				id: PropertyId::Client(id),
 				old: PropertyValue::Client(self.clients.remove(&id).unwrap()),
 				invoker: None,
-				extra: ExtraInfo { reason: None },
+				extra: ExtraInfo { reason: Some(Reason::Subscription), channel: None },
 			});
 		}
 		Ok(())
@@ -613,7 +614,7 @@ impl Connection {
 					id: PropertyId::ChannelOrder(c.id),
 					old: PropertyValue::ChannelId(c.order),
 					invoker: None,
-					extra: ExtraInfo { reason: None },
+					extra: ExtraInfo::default(),
 				});
 				c.order = channel_order;
 				true
@@ -638,7 +639,7 @@ impl Connection {
 					id: PropertyId::ChannelOrder(c.id),
 					old: PropertyValue::ChannelId(c.order),
 					invoker: None,
-					extra: ExtraInfo { reason: None },
+					extra: ExtraInfo::default(),
 				});
 				c.order = channel_id;
 				true
@@ -683,7 +684,7 @@ impl Connection {
 						id: PropertyId::ChannelOrder(channel.id),
 						old: PropertyValue::ChannelId(channel.order),
 						invoker: None,
-						extra: ExtraInfo { reason: None },
+						extra: ExtraInfo::default(),
 					});
 					channel.order = order;
 				}
@@ -709,7 +710,7 @@ impl Connection {
 				id: PropertyId::ChannelSubscribed(msg.target_channel_id),
 				old: PropertyValue::Bool(channel.subscribed),
 				invoker: None,
-				extra: ExtraInfo { reason: None },
+				extra: ExtraInfo::default(),
 			});
 			channel.subscribed = true;
 		}

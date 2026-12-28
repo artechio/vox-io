@@ -85,7 +85,7 @@ pub fn check(sh: &Shared, secs: u64) -> Value {
         let w = id.as_deref().and_then(windows::look); let tel = phone(&name) || rate <= 16000 || id.as_deref().is_some_and(windows::wireless);
         let state = match &w { Some(w) if w.muted => "muted", Some(w) if heard == "none" && w.level.now < w.level.max.min(0.0) - 20.0 => "down", _ => heard };
         let can = w.as_ref().is_some_and(|w| match state { "muted" | "down" => true, "none" | "ok" => false, _ => { let (b, l) = wanted(state, peak, w); (b.iter().sum::<f32>() + l - w.boosts.iter().map(|b| b.now).sum::<f32>() - w.level.now).abs() > 1.0 } });
-        tracing::warn!("mic check: {state}, peak {peak:.0} dB, {clipped} clipped, talked {talk} of {}; {name} at {rate} Hz; {}", secs * 100, w.as_ref().map_or("levels unknown".into(), |w| format!("level {:?} in {}, boosts {:?}, effects {:?}", w.level, if w.real { "hardware" } else { "software" }, w.boosts, w.effects)));
+        tracing::warn!("mic check: {state}, peak {peak:.0} dB, {clipped} clipped, talked {talk} of {}; {rate} Hz; {}", secs * 100, w.as_ref().map_or("levels unknown".into(), |w| format!("level {:?} in {}, boosts {:?}, effects {:?}", w.level, if w.real { "hardware" } else { "software" }, w.boosts, w.effects)));
         json!({ "state": state, "id": id, "peak": peak, "name": name, "inside": inside(&name), "phone": tel, "better": better, "can": can, "effects": w.and_then(|w| w.effects) })
     }).unwrap_or_else(|| json!({ "state": heard, "peak": peak, "can": false }))
 }

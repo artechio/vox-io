@@ -215,14 +215,23 @@ impl Identity {
 	}
 
 	/// Compute a better hash cash level.
-	pub fn upgrade_level(&mut self, target: u8) {
+	pub fn upgrade_level(&mut self, target: u8) { self.upgrade_level_while(target, || true); }
+
+	/// The same, and `go_on` is asked every few milliseconds. Returns `false` if it was stopped;
+	/// what was tried so far is not tried again next time.
+	pub fn upgrade_level_while(&mut self, target: u8, mut go_on: impl FnMut() -> bool) -> bool {
 		let omega = self.key.to_pub().to_ts();
 		let mut offset = self.max_counter;
 		while offset < u64::MAX && algs::get_hash_cash_level(&omega, offset) < target {
 			offset += 1;
+			if offset % 8192 == 0 && !go_on() {
+				self.max_counter = offset;
+				return false;
+			}
 		}
 		self.counter = offset;
 		self.max_counter = offset;
+		true
 	}
 }
 
@@ -234,6 +243,18 @@ mod identity_tests {
 		"MG8DAgeAAgEgAiEA6rtKxDn/o/Bo50rNtAE5Ph3h2RKLHQ0gbFkvm2yA79kCIQCrfzAZts/\
 		 vHP+3MOetKLjNnpZXt4c6U3UB4gWLKR4H9AIgYTyJofmztcTBjq3KZcDdxu+G4RPVwE5vg8VaN2jbQao=";
 	const TEST_UID: &str = "test/9PZ9vww/Bpf5vJxtJhpz80=";
+
+	#[test]
+	fn a_long_computation_can_be_stopped() {
+		let mut identity = Identity::create();
+		let (counter, mut asked) = (identity.counter(), 0);
+		assert!(!identity.upgrade_level_while(200, || {
+			asked += 1;
+			asked < 3
+		}));
+		assert_eq!((asked, identity.counter()), (3, counter));
+		assert!(identity.upgrade_level_while(12, || true) && identity.level() >= 12);
+	}
 
 	#[test]
 	fn parse_ts_base64() {

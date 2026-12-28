@@ -26,6 +26,7 @@ fn diff(_fmt: &mut std::fmt::Formatter, new: &str, event: &Event, p: &Property, 
 							invoker: invoker.clone(),
 							extra: ExtraInfo {
 								reason,
+								channel,
 							},
 						});
 					}
@@ -38,6 +39,7 @@ fn diff(_fmt: &mut std::fmt::Formatter, new: &str, event: &Event, p: &Property, 
 							invoker: invoker.clone(),
 							extra: ExtraInfo {
 								reason,
+								channel,
 							},
 						});
 					}
@@ -54,7 +56,7 @@ fn create_event(_fmt: &mut std::fmt::Formatter, event: &Event, change: &str, old
 					old: PropertyValue::<#= event.book_struct.name #>(old),
 	<# } #>
 					invoker: invoker.clone(),
-					extra: ExtraInfo { reason },
+					extra: ExtraInfo { reason, channel },
 				});
 	<#
 	Ok(())
@@ -145,6 +147,14 @@ for (msg_name, group) in groups {
 				<# } else { #>
 				let reason: Option<Reason> = None;
 				<# } #>
+				#[allow(unused_variables)]
+				<# if event.msg.name == "ClientEnterView" { #>
+				let channel = Some(m.source_channel_id);
+				<# } else if event.msg.name == "ClientLeftView" { #>
+				let channel = Some(m.target_channel_id);
+				<# } else { #>
+				let channel: Option<ChannelId> = None;
+				<# } #>
 <#
 	for event in group {
 		let book_name = &event.book_struct.name;
@@ -191,7 +201,7 @@ for (msg_name, group) in groups {
 					id: <#= event.get_property_id(to, from, "m") #>,
 					old: <#= get_property(to, "old") #>,
 					invoker: invoker.clone(),
-					extra: ExtraInfo { reason },
+					extra: ExtraInfo { reason, channel },
 				});
 									<# } else if from_opt {
 										let mut prefix = "";
@@ -216,7 +226,7 @@ for (msg_name, group) in groups {
 						id: <#= event.get_property_id(to, from, "m") #>,
 						old: <#= get_property(to, "old") #>,
 						invoker: invoker.clone(),
-						extra: ExtraInfo { reason },
+						extra: ExtraInfo { reason, channel },
 					});
 				<# } #>
 				}
@@ -228,7 +238,7 @@ for (msg_name, group) in groups {
 					id: <#= event.get_property_id(to, from, "m") #>,
 					old: <#= get_property(to, "old") #>,
 					invoker: invoker.clone(),
-					extra: ExtraInfo { reason },
+					extra: ExtraInfo { reason, channel },
 				});
 								<# }
 								}
@@ -242,7 +252,7 @@ for (msg_name, group) in groups {
 				events.push(Event::PropertyAdded {
 					id: <#= event.get_property_id(to, from, "m") #>,
 					invoker: invoker.clone(),
-					extra: ExtraInfo { reason },
+					extra: ExtraInfo { reason, channel },
 				});
 								<# }
 								RuleOp::Remove => {
@@ -258,7 +268,7 @@ for (msg_name, group) in groups {
 						id: <#= event.get_property_id(to, from, "m") #>,
 						old: <#= get_property(to, "old") #>,
 						invoker: invoker.clone(),
-						extra: ExtraInfo { reason },
+						extra: ExtraInfo { reason, channel },
 					});
 				}
 								<# }

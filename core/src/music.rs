@@ -145,7 +145,11 @@ fn decode(loc: String, care: bool, from: Option<f32>, hard: bool, stop: Arc<Atom
 
 pub fn title(loc: &str) -> String {
     if let Some((_, n)) = apps::parse(loc) { return n.into(); }
-    if is_url(loc) { return loc.split("://").nth(1).unwrap_or(loc).trim_end_matches('/').to_string(); }
+    // The bot says this to anybody who asks, so only the host and the name of the file: a password may stand in front of it, a key in between or behind.
+    if is_url(loc) {
+        let l = loc.split_once("://").map_or(loc, |x| x.1); let (host, path) = l.split_at(l.find(['/', '\\', '?', '#']).unwrap_or(l.len()));
+        let (host, path) = (host.rsplit('@').next().unwrap_or(""), path.split(['?', '#']).next().unwrap_or("").trim_end_matches('/')); return match path.rsplit(['/', '\\']).next() { Some(f) if !f.is_empty() => format!("{host}/{f}"), _ => host.into() };
+    }
     Path::new(loc).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| loc.into())
 }
 
@@ -478,6 +482,10 @@ mod tests {
         let mut got = 0;
         for _ in 0..3000 { if p.frame().is_some() { got += 1; if got == want { break; } } else { std::thread::sleep(Duration::from_millis(1)); if p.cur.is_none() { break; } } }
         got
+    }
+    #[test]
+    fn a_link_keeps_its_password_to_itself() {
+        for (l, t) in [("http://a.example/b/live.mp3", "a.example/live.mp3"), ("http://user:secret@a.example:8000/live", "a.example:8000/live"), ("https://a.example/secret/x.mp3?key=secret#secret", "a.example/x.mp3"), ("http://a.example/", "a.example"), ("http://user:se@cret@a.example?key=secret", "a.example"), ("http://a.example/me@home.mp3", "a.example/me@home.mp3"), ("http://a.example/?u=http://x/secret", "a.example")] { assert_eq!(title(l), t); }
     }
     #[test]
     fn queue_plays_through_and_skips_broken() {

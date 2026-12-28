@@ -16,6 +16,9 @@ pub struct ExtraInfo {
 	/// Set for e.g. new clients to distinguish if they joined or are made available because we
 	/// subscribed to a channel.
 	pub reason: Option<Reason>,
+	/// For a client that comes into view or leaves it: where it came from or went to. 0 is outside
+	/// of the server; any other channel is one we cannot see into.
+	pub channel: Option<ChannelId>,
 }
 
 /// An event gets fired when something in the data structure of a connection

@@ -69,6 +69,10 @@ const INITSERVER_TIMEOUT: u64 = 5;
 /// 10 seconds. The server needs a while to notice that the old session is gone.
 const GHOST_TRIES: u8 = 9;
 
+/// The highest identity level that is computed when a server asks for it. Each one takes twice as
+/// long as the one before: 23 is done within seconds, 29 takes some minutes.
+const MAX_COMPUTED_LEVEL: u8 = 29;
+
 type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -641,7 +645,7 @@ impl Connection {
 	/// If this returns `None`, the level was increased and we should try
 	/// connecting again.
 	fn increase_identity_level(&mut self, needed: u8) -> Result<()> {
-		if needed > 20 {
+		if needed > MAX_COMPUTED_LEVEL {
 			return Err(Error::IdentityLevel(needed));
 		}
 
@@ -653,14 +657,17 @@ impl Connection {
 
 		// Increase identity level
 		let state = Arc::new(Mutex::new(IdentityIncreaseLevelState::Computing));
+		let state2 = state.clone();
 		let (send, recv) = oneshot::channel();
 		// TODO Use tokio::blocking
 		// TODO Time estimate
 		std::thread::spawn(move || {
 			let mut identity = identity;
-			// TODO Check if canceled in between
-			identity.upgrade_level(needed);
-			let _ = send.send(identity);
+			if identity.upgrade_level_while(needed, || {
+				matches!(*state2.lock().unwrap(), IdentityIncreaseLevelState::Computing)
+			}) {
+				let _ = send.send(identity);
+			}
 		});
 
 		self.state = ConnectionState::IdentityLevelIncreasing { recv, state };
@@ -1395,6 +1402,22 @@ mod file_tests {
 			assert!(again(Error::ConnectTs(TsError::ClientNicknameInuse)));
 		}
 		assert!(!again(Error::ConnectTs(TsError::ClientNicknameInuse)));
+	}
+
+	#[test]
+	fn leaving_ends_the_computation_of_a_level() {
+		let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+		rt.block_on(async {
+			let mut con = Connection::build("127.0.0.1").identity(Identity::create()).connect().unwrap();
+			assert!(con.increase_identity_level(MAX_COMPUTED_LEVEL + 1).is_err());
+			con.increase_identity_level(MAX_COMPUTED_LEVEL).unwrap();
+			con.cancel_identity_level_increase();
+			// The thread hangs up as soon as it stops
+			let mut events = con.events();
+			let limit = std::time::Duration::from_secs(10);
+			let end = tokio::time::timeout(limit, events.next()).await.unwrap();
+			assert!(matches!(end, Some(Err(Error::IdentityLevelIncreaseFailedThread))));
+		});
 	}
 
 	#[test]

@@ -64,7 +64,8 @@ function startVote() {
 let moving = null, home = null;
 const mix = l => { for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
 /** One after the other, yourself last. Two refusals in a row: the server does not let you, so the rest is not asked for; your own move needs no permission. */
-async function moveAll(list, pass) {
+async function moveAll(list, pass) { // [person, channel]: who that is by now is found here, since the numbers may be new after a question
+  if (lost || !state) return false; list = list.map(([c, ch]) => [nowOf(c)?.id, ch]).filter(([id]) => id != null);
   const me = moving = { no: 0, pass, told: false }, wait = () => new Promise(r => setTimeout(r, 350));
   for (const [id, channel] of [...list].sort((a, b) => (a[0] === state?.me) - (b[0] === state?.me))) {
     if (moving !== me || !state) return; const c = peers.get(id), own = id === state.me; if (!c || c.channel === channel || !state.channels.some(x => x.id === channel) || me.no > 1 && !own) continue;
@@ -79,7 +80,7 @@ function moveError(e) {
 }
 /** The passwords of the rooms people go to, asked for before anybody moves. Null: the user did not want to. */
 async function passes(list) {
-  const out = {}; for (const ch of new Set(list.filter(([id, ch]) => peers.get(id)?.channel !== ch).map(l => l[1]))) {
+  const out = {}; for (const ch of new Set(list.filter(([c, ch]) => nowOf(c)?.channel !== ch).map(l => l[1]))) {
     const c = state?.channels.find(x => x.id === ch); if (!c?.locked) continue; const p = current?.rooms?.[ch] || await ask(tr('رمز {0}', c.name), { type: 'password' }); if (p == null) return null; out[ch] = p; }
   return out;
 }
@@ -97,13 +98,16 @@ function teams() {
   // The next question uses the same window, so this one has to be gone first.
   const shut = () => new Promise(r => { d.onclose = () => { d.classList.remove('own'); r(); }; d.close(); });
   async function start() {
-    await shut(); const list = [0, 1].flatMap(k => sets[k].map(c => [c.id, to[k]])), uids = [...sets[0], ...sets[1]].map(c => c.uid), pass = await passes(list); if (!pass || mine()?.channel !== here) return; const real = c => c.real ?? c.name;
+    await shut(); const pass = await passes([0, 1].flatMap(k => sets[k].map(c => [c, to[k]]))); if (!pass) return; if (lost || !state) return toast(tr('اتصال قطع شد؛ داره دوباره وصل می‌شه…')); if (mine()?.channel !== here) return;
+    // The question may have stood there for long: some have left, and after a lost line everybody has another number.
+    const now = [0, 1].map(k => sets[k].map(nowOf).filter(Boolean)), list = [0, 1].flatMap(k => now[k].map(c => [c, to[k]])), uids = now.flat().map(c => c.uid); if (!now[0].length || !now[1].length) return toast(tr('یکی از تیم‌ها خالی شد؛ دوباره بچین'));
+    const real = c => c.real ?? c.name;
     // A second draw in one of the two rooms: everybody still comes back to where it began.
     const on = home && home.at === current?.address && home.rooms.includes(here); home = { at: current?.address, channel: on ? home.channel : here, rooms: to, uids: [...new Set([...(on ? home.uids : []), ...uids])] };
     // The names they gave themselves: yours for them are nobody's business.
-    net({ op: 'say', target: 'channel', id: 0, text: '\u{1F3B2} ' + [0, 1].map(k => `${names[k]}: ${sets[k].map(real).join(tr('، '))}`).join('\n') }); moveAll(list, pass);
+    net({ op: 'say', target: 'channel', id: 0, text: '\u{1F3B2} ' + [0, 1].map(k => `${names[k]}: ${now[k].map(real).join(tr('، '))}`).join('\n') }); moveAll(list, pass);
   }
-  async function back() { await shut(); if (!state || !home) return; const l = state.clients.filter(c => home.uids.includes(c.uid)).map(c => [c.id, home.channel]), pass = await passes(l); if (!pass) return; if (await moveAll(l, pass) && !lost && state && l.every(([id, ch]) => !peers.has(id) || peers.get(id).channel === ch)) home = null; }
+  async function back() { await shut(); if (!state || !home) return; const l = state.clients.filter(c => home.uids.includes(c.uid)).map(c => [c, home.channel]), pass = await passes(l); if (!pass) return; if (await moveAll(l, pass) && !lost && state && l.every(([c, ch]) => [undefined, ch].includes(nowOf(c)?.channel))) home = null; }
   const can = home && home.at === current?.address && state.clients.some(c => home.uids.includes(c.uid) && c.channel !== home.channel);
   d.classList.add('own'); d.replaceChildren(el('h2', {}, tr('تیم‌کشی')), el('p.hint', {}, tr('اسم هرکی رو بزن تا جابه‌جا شه. برای بردن بقیه، سرور باید اجازه‌ش رو بهت داده باشه.')), cols, el('.acts', {}, go, el('button.text', { type: 'button', onclick: deal }, tr('قاطی کن')),
     can ? el('button.text', { type: 'button', onclick: back }, tr('همه رو برگردون')) : '', el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال'))));

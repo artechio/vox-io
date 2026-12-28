@@ -36,7 +36,7 @@ pub mod voiceid;
 use audio::{AudioCfg, Fx, Shared};
 use net::{ConnectReq, NetCmd};
 use serde_json::{json, Value};
-use std::sync::{atomic::Ordering::Relaxed, Arc, Mutex};
+use std::{collections::HashSet, sync::{atomic::Ordering::Relaxed, Arc, Mutex}};
 use std::time::Duration;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
@@ -52,6 +52,10 @@ pub struct Engine {
     last: Mutex<ConnectReq>,
     here: Arc<Mutex<Option<(u64, String)>>>,
     clips: Mutex<Clips>,
+    /// Pads that were pressed and are still being read.
+    loading: Mutex<HashSet<String>>,
+    /// The last "mic" event.
+    mic: Arc<Mutex<Option<Value>>>,
     tries: std::sync::atomic::AtomicU32,
     /// The microphone as it was in Windows before it was put right.
     before: Mutex<Vec<mic::Before>>,
@@ -94,8 +98,9 @@ impl Engine {
         let (tx, rx) = std::sync::mpsc::sync_channel(64);
         { let s = sh.clone(); std::thread::spawn(move || audio::mic_worker(s, rx)); }
         { let s = sh.clone(); std::thread::spawn(move || audio::device_thread(s, tx)); }
+        let mic = Arc::new(Mutex::new(None));
         { // microphone meter
-            let (s, e) = (sh.clone(), emit.clone());
+            let (s, e, m) = (sh.clone(), emit.clone(), mic.clone());
             std::thread::spawn(move || {
                 let mut last = (0i32, false, false, false, 3, false, false);
                 // Samples at the very top, over five seconds: the level in Windows is too high, and nothing can repair that later.
@@ -105,12 +110,15 @@ impl Engine {
                     let now = (f32::from_bits(s.mic_db.load(Relaxed)) as i32, s.tx.load(Relaxed), s.in_ok.load(Relaxed), s.out_ok.load(Relaxed), s.who.load(Relaxed), hot > 0, s.whisper.load(Relaxed));
                     n += 1; hot = hot.saturating_sub(1);
                     if n % 75 == 0 { let c = s.clip.load(Relaxed); if c.wrapping_sub(clip) > 240 { hot = 300; } clip = c; }
-                    if now != last { last = now; e("mic", json!({ "db": now.0, "tx": now.1, "inOk": now.2, "outOk": now.3, "who": now.4, "hot": now.5, "whisper": now.6, "latch": s.latch.load(Relaxed) })); }
+                    if now != last { last = now; let v = json!({ "db": now.0, "tx": now.1, "inOk": now.2, "outOk": now.3, "who": now.4, "hot": now.5, "whisper": now.6, "latch": s.latch.load(Relaxed) }); *m.lock().unwrap() = Some(v.clone()); e("mic", v); }
                 }
             });
         }
-        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Default::default(), kept: Arc::new(kept), last: Default::default(), here: Default::default(), clips: Default::default(), tries: Default::default(), before: Default::default(), first: Default::default() })
+        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Default::default(), kept: Arc::new(kept), last: Default::default(), here: Default::default(), clips: Default::default(), loading: Default::default(), mic, tries: Default::default(), before: Default::default(), first: Default::default() })
     }
+
+    /// The last "mic" event, for a page that came too late to hear it, and in `device` the last one of that name.
+    pub fn mic_state(&self) -> Option<Value> { let mut v = self.mic.lock().unwrap().clone()?; v["device"] = self.sh.device(); Some(v) }
 
     pub fn set_cfg(&self, c: AudioCfg) {
         hear(&self.sh, &c); let raw = c.noise == "off";
@@ -141,11 +149,15 @@ impl Engine {
         saved
     }
     pub fn disconnect(&self) {
-        self.bot_stop(); hush(&self.sh);
+        self.bot_stop(); self.loading.lock().unwrap().clear(); hush(&self.sh);
         if let Some(n) = self.net.lock().unwrap().take() { let _ = n.send(NetCmd::Quit); }
         *self.here.lock().unwrap() = None;
     }
-    pub fn cmd(&self, c: NetCmd) { if let Some(n) = &*self.net.lock().unwrap() { let _ = n.send(c); } }
+    pub fn cmd(&self, c: NetCmd) {
+        let left = match &*self.net.lock().unwrap() { Some(n) => n.send(c).err().map(|e| e.0), None => Some(c) };
+        // Something the user wrote must not vanish without a word.
+        if let Some(NetCmd::Say { no: Some(no), .. }) = left { (self.emit)("said", json!({ "no": no, "code": "offline", "detail": "" })); }
+    }
 
     pub fn set_mutes(&self, muted: bool, deaf: bool) {
         self.sh.muted.store(muted, Relaxed);
@@ -202,8 +214,8 @@ impl Engine {
         let (t, c) = if now { (self.sh.take.lock().unwrap().clone(), self.sh.cfg.lock().unwrap().clone()) } else { self.first.lock().unwrap().clone() };
         let y = tune::render(&t, &c); if y.iter().all(|v| v.abs() < 1e-4) { return false; } self.replay(&y, 1.0); true
     }
-    pub fn mic_fix(&self, id: String, state: String, peak: f32) -> bool { let Some(b) = mic::fix(id, state, peak) else { return false }; b.keep(&mut self.before.lock().unwrap()); true }
-    pub fn mic_undo(&self) -> bool { let mut o = self.before.lock().unwrap(); let any = !o.is_empty(); o.retain(|b| !mic::undo(b)); any && o.is_empty() }
+    pub fn mic_fix(&self, id: String, state: String, peak: f32) -> bool { let Some(b) = mic::fix(id, state, peak) else { return false }; self.sh.relevel(); b.keep(&mut self.before.lock().unwrap()); true }
+    pub fn mic_undo(&self) -> bool { let mut o = self.before.lock().unwrap(); let any = !o.is_empty(); o.retain(|b| !mic::undo(b)); if any { self.sh.relevel(); } any && o.is_empty() }
     /// A clip that is not on the board yet, for your ears only; the same one again stops it.
     /// `no` is from `try_no`, taken before the clip was fetched: a slow one must not cut off what was pressed later.
     pub fn try_clip(&self, no: u32, id: &str, path: &std::path::Path) -> Result<bool, String> {
@@ -221,15 +233,18 @@ impl Engine {
         m.fx.retain(|f| f.id != "~n"); // the newest wins, they never pile up
         m.fx.push(Fx { id: "~n".into(), data: Arc::new(d), local: 0, mic: n, vol: vol.clamp(0.0, 1.0) });
     }
-    /// Plays a pad to the channel and to yourself; pressing a playing pad stops it.
+    /// Plays a pad to the channel and to yourself; pressing a playing pad stops it. Pressed again while it is still being read, it plays once.
     pub fn fx(&self, id: &str, path: &str, vol: f32) -> Result<bool, String> {
         {
+            let mut l = self.loading.lock().unwrap(); if l.contains(id) { return Ok(true); }
             let mut m = self.sh.mix.lock().unwrap();
             let n = m.fx.len();
             m.fx.retain(|f| f.id != id);
             if m.fx.len() != n { return Ok(false); }
+            l.insert(id.into());
         }
-        let data = self.clip(path)?;
+        let data = self.clip(path); let mut l = self.loading.lock().unwrap(); let wanted = l.remove(id); let data = data?;
+        if !wanted { return Ok(false); } // everything was stopped meanwhile
         self.sh.mix.lock().unwrap().fx.push(Fx { id: id.into(), data, local: 0, mic: 0, vol });
         Ok(true)
     }
@@ -254,7 +269,7 @@ impl Engine {
         let d = Arc::new(first(&self.clip(path)?)); let (id, mic) = if test { ("~e", d.len()) } else { ("enter", 0) };
         let mut m = self.sh.mix.lock().unwrap(); m.fx.retain(|f| f.id != id); m.fx.push(Fx { id: id.into(), data: d, local: 0, mic, vol: vol.clamp(0.0, 1.0) }); Ok(())
     }
-    pub fn fx_stop(&self) { self.sh.mix.lock().unwrap().fx.clear(); }
+    pub fn fx_stop(&self) { self.loading.lock().unwrap().clear(); self.sh.mix.lock().unwrap().fx.clear(); }
     pub fn fx_playing(&self) -> Vec<String> { self.sh.mix.lock().unwrap().fx.iter().map(|f| f.id.clone()).collect() }
 
     /// `password`: that of the channel, in plain words.
@@ -278,6 +293,30 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{json, Value};
+    use std::sync::{Arc, Mutex};
+    type Told = Arc<Mutex<Vec<(String, Value)>>>;
+    fn engine(n: &str) -> (Arc<super::Engine>, Told) {
+        let got: Told = Default::default(); let g = got.clone(); let keep = std::env::temp_dir().join(format!("voxio-{n}-{}.json", std::process::id()));
+        (super::Engine::new(Default::default(), Default::default(), super::keep::Keep::new(keep), Arc::new(move |n, v| g.lock().unwrap().push((n.into(), v)))), got)
+    }
+    #[test]
+    fn a_page_that_comes_late_can_ask() {
+        let (e, got) = engine("late"); std::thread::sleep(std::time::Duration::from_millis(400));
+        let v = e.mic_state().unwrap(); let last = got.lock().unwrap().iter().rev().find(|x| x.0 == "mic").unwrap().1.clone();
+        assert_eq!(v["inOk"], last["inOk"]); assert!(v["inOk"].is_boolean() && v["device"].is_object());
+    }
+    #[test]
+    fn a_message_that_cannot_go_comes_back() {
+        let (e, got) = engine("said"); let say = |no: Value| e.cmd(serde_json::from_value(json!({ "op": "say", "target": "channel", "text": "x", "no": no })).unwrap());
+        say(Value::Null); say(json!(7)); let v: Vec<_> = got.lock().unwrap().iter().filter(|x| x.0 == "said").map(|x| x.1.clone()).collect(); assert_eq!(v, [json!({ "no": 7, "code": "offline", "detail": "" })]);
+    }
+    #[test]
+    fn a_pad_pressed_twice_plays_once() {
+        let (e, _) = engine("pad"); let p = std::env::temp_dir().join(format!("voxio-pad-{}.wav", std::process::id())); super::decode::write_wav(&p, &vec![0.1; 96000 * 20], 2).unwrap(); let p = p.to_str().unwrap();
+        std::thread::scope(|s| { for _ in 0..2 { s.spawn(|| e.fx("a", p, 1.0).unwrap()); } }); assert_eq!(e.fx_playing(), ["a"]);
+        assert_eq!(e.fx("a", p, 1.0), Ok(false)); assert!(e.fx("b", "/nope.wav", 1.0).is_err() && e.fx("b", "/nope.wav", 1.0).is_err()); let _ = std::fs::remove_file(p);
+    }
     #[test]
     fn clips_do_not_pile_up() {
         let mut c = super::Clips::default(); let d = std::sync::Arc::new(vec![0f32; super::Clips::MAX / 3]);

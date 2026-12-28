@@ -49,7 +49,8 @@ type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
 	#[error("Failed to create opus decoder: {0}")]
 	CreateDecoder(#[source] audiopus::Error),
-	#[error("Opus decode failed: {error} (packet: {packet:?})")]
+	// Without the packet itself: it is the voice of somebody, and too much for a log
+	#[error("Opus decode failed: {error} ({} bytes)", packet.as_ref().map_or(0, Vec::len))]
 	Decode {
 		#[source]
 		error: audiopus::Error,
@@ -59,6 +60,8 @@ pub enum Error {
 	Duplicate(u16),
 	#[error("Failed to get packet samples: {0}")]
 	GetPacketSample(#[source] audiopus::Error),
+	#[error("Packet without samples")]
+	NoSamples,
 	#[error("Audio queue is full, dropping")]
 	QueueFull,
 	#[error("Audio packet is too late, dropping (wanted {wanted}, got {got})")]
@@ -243,6 +246,9 @@ impl AudioQueue {
 			if samples > MAX_BUFFER_SIZE {
 				return Err(Error::TooManySamples);
 			}
+			if samples == 0 {
+				return Err(Error::NoSamples);
+			}
 		}
 
 		let id = packet.data().data().id();
@@ -313,9 +319,12 @@ impl AudioQueue {
 			.map_err(|e| Error::Decode {
 				error: e,
 				packet: packet.map(|p| p.packet.raw_data().to_vec()),
-			})?;
+			});
+		// The room made for a packet that could not be decoded would be heard as silence
+		let decoded = *len.as_ref().unwrap_or(&0);
+		self.decoded_buffer.truncate(orig_buffer_len + decoded * CHANNEL_NUM);
+		let len = len?;
 		self.last_packet_samples = len;
-		self.decoded_buffer.truncate(orig_buffer_len + len * CHANNEL_NUM);
 
 		// Update packet_loss_num
 		if packet.is_some() && !fec {
@@ -369,6 +378,8 @@ impl AudioQueue {
 		}
 		// Need to refill buffer
 		self.decoded_buffer.drain(..self.decoded_pos);
+		// We may leave early below, and what is gone must not be taken out twice
+		self.decoded_pos = 0;
 
 		while self.decoded_buffer.len() < len {
 			trace!(decoded_buffer = self.decoded_buffer.len(), len, "get_next_data");
@@ -385,7 +396,7 @@ impl AudioQueue {
 				self.next_id = self.next_id.wrapping_add(1);
 				if packet.id != cur_id {
 					debug_assert!(
-						packet.id.wrapping_sub(cur_id) < MAX_BUFFER_PACKETS as u16,
+						packet.id.wrapping_sub(cur_id) <= MAX_BUFFER_PACKETS as u16,
 						"Invalid packet queue state: {} < {}",
 						packet.id,
 						cur_id
@@ -452,6 +463,7 @@ impl AudioQueue {
 			}
 		}
 
+		let len = len.min(self.decoded_buffer.len());
 		self.decoded_pos = len;
 		Ok((&mut self.decoded_buffer[..len], false))
 	}
@@ -759,6 +771,112 @@ mod test {
 
 			handler.fill_buffer(&mut buf);
 			handler.fill_buffer(&mut buf);
+		}
+	}
+
+	fn voice(id: u16, codec: CodecType, whisper: bool, data: &[u8]) -> InAudioBuf {
+		let packet = OutAudio::new(&if whisper {
+			AudioData::S2CWhisper { id, codec, from: 0, data }
+		} else {
+			AudioData::S2C { id, codec, from: 0, data }
+		});
+		InAudioBuf::try_new(Direction::S2C, packet.into_vec()).unwrap()
+	}
+
+	/// A packet of somebody else that cannot be decoded ended the app.
+	#[test]
+	fn broken_packet_after_good_ones() {
+		create_logger();
+		let e = Encoder::new(
+			audiopus::SampleRate::Hz48000,
+			audiopus::Channels::Mono,
+			audiopus::Application::Voip,
+		)
+		.unwrap();
+		let mut out = [0; 1275];
+		for bad in [&[3, 0][..], &[0x83, 0], &[0x82, 0xff, 1], &[0x81, 1, 2], &[0, 1, 2], &[0xfc]] {
+			let mut handler = AudioHandler::<ClientId>::new();
+			let mut buf = vec![0.0; USUAL_FRAME_SIZE * 2];
+			for i in 0..12 {
+				let len = e.encode_float(&[0.1; USUAL_FRAME_SIZE][..], &mut out[..]).unwrap();
+				let data = if i == 5 { bad } else { &out[..len] };
+				let _ = handler
+					.handle_packet(ClientId(0), voice(i, CodecType::OpusVoice, false, data));
+				handler.fill_buffer(&mut buf);
+			}
+			// Whoever sent it is still heard afterwards
+			assert!(!handler.queues.is_empty(), "{:?}", bad);
+		}
+	}
+
+	/// Whatever others send, in whatever order: it may sound bad, but nothing more.
+	#[test]
+	fn random_packets() {
+		let mut seed = 0x2545_f491_4f6c_dd1du64;
+		let mut rnd = move |n: usize| {
+			seed ^= seed << 13;
+			seed ^= seed >> 7;
+			seed ^= seed << 17;
+			(seed >> 20) as usize % n
+		};
+		let e = Encoder::new(
+			audiopus::SampleRate::Hz48000,
+			audiopus::Channels::Mono,
+			audiopus::Application::Voip,
+		)
+		.unwrap();
+		let mut out = [0; 1275];
+		// Real packets of 2.5 to 60 ms
+		let good: Vec<Vec<u8>> = (0..60)
+			.map(|i| {
+				let n = [120, 240, 480, 960, 1920, 2880][i % 6];
+				let d: Vec<_> = (0..n).map(|j| ((i * j) as f32 * 0.01).sin() * 0.5).collect();
+				let len = e.encode_float(&d, &mut out[..]).unwrap();
+				out[..len].to_vec()
+			})
+			.collect();
+
+		for round in 0..400 {
+			let mut handler = AudioHandler::<ClientId>::new();
+			let mut id = rnd(1 << 16) as u16;
+			for _ in 0..300 {
+				let mut data = good[rnd(good.len())].clone();
+				match rnd(round % 7 + 2) {
+					0 => {
+						for _ in 0..rnd(4) + 1 {
+							let i = rnd(data.len().min(4));
+							data[i] = rnd(256) as u8;
+						}
+					}
+					1 => data.truncate(rnd(6)),
+					2 => data = (0..rnd(80)).map(|_| rnd(256) as u8).collect(),
+					_ => {}
+				}
+				id = match rnd(12) {
+					0 => id.wrapping_add(rnd(60) as u16),
+					1 => id.wrapping_sub(rnd(60) as u16),
+					2 if rnd(20) == 0 => rnd(1 << 16) as u16,
+					_ => id.wrapping_add(1),
+				};
+				let from = ClientId(rnd(2) as u16);
+				let _ = handler
+					.handle_packet(from, voice(id, CodecType::OpusMusic, rnd(9) == 0, &data));
+				for _ in 0..rnd(3) {
+					let mut buf = vec![0.0; [480, 960, 1920, 5000][rnd(4)]];
+					handler.fill_buffer(&mut buf);
+					assert!(buf.iter().all(|v| v.is_finite()));
+				}
+			}
+		}
+
+		// Not even voice. Shorter ones are thrown away where they come in.
+		for _ in 0..20_000 {
+			let mut data: Vec<_> = (0..11 + rnd(40)).map(|_| rnd(256) as u8).collect();
+			data[10] &= 0xf1;
+			if let Ok(p) = InAudioBuf::try_new(Direction::S2C, data) {
+				let _ = format!("{:?}", p.data());
+				let _ = AudioHandler::<ClientId>::new().handle_packet(ClientId(0), p);
+			}
 		}
 	}
 

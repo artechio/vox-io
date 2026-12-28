@@ -9,7 +9,7 @@ use std::time::Duration;
 use tokio::{io::AsyncReadExt, sync::mpsc};
 use tsclientlib::messages::c2s;
 use tsclientlib::{
-    audio::Error as AudioError, data, events::{Event, PropertyId, PropertyValue}, messages::s2c::InMessage, prelude::*, ChannelGroupId, ChannelId, ChannelType, ClientId, ClientType, Codec, GroupType, MaxClients, Reason, ServerGroupId, Connection, DisconnectOptions, Error,
+    audio::Error as AudioError, data, events::{Event, ExtraInfo, PropertyId, PropertyValue}, messages::s2c::InMessage, prelude::*, ChannelGroupId, ChannelId, ChannelType, ClientId, ClientType, Codec, GroupType, MaxClients, Reason, ServerGroupId, Connection, DisconnectOptions, Error,
     Identity, MessageTarget, OutCommandExt, StreamItem,
 };
 use tsproto_packets::packets::{AudioData, CodecType};
@@ -22,7 +22,8 @@ pub struct ConnectReq { pub address: String, pub nickname: String, pub password:
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum NetCmd {
     Join { channel: u64, #[serde(default)] password: String },
-    Say { target: String, #[serde(default)] id: u16, text: String },
+    /// With a number the page hears when it did not get through ("said").
+    Say { target: String, #[serde(default)] id: u16, text: String, #[serde(default)] no: Option<u32> },
     Poke { id: u16, text: String },
     Away { on: bool, #[serde(default)] text: String },
     Rename { name: String },
@@ -64,10 +65,22 @@ pub enum NetCmd {
 
 /// Loads a saved identity, or makes one. The second value is what should be saved.
 pub fn identity(s: &str) -> (Identity, String) {
-    if let Ok(i) = serde_json::from_str::<Identity>(s) { return (i, s.to_string()); }
-    let i = Identity::create();
+    let i = match serde_json::from_str::<Identity>(s) {
+        Ok(i) => match RAISED.lock().unwrap().iter().find(|r| same(r, &i) && r.level() > i.level()) { Some(r) => r.clone(), None => return (i, s.to_string()) },
+        Err(_) => Identity::create(),
+    };
     let s = serde_json::to_string(&i).unwrap_or_default();
     (i, s)
+}
+
+/// Identities a server wanted a higher security level of. The work takes minutes, so it is done once: `identity` gives the better one back
+/// for the old one, and whoever keeps the file is told by `ON_RAISED` to go through what is saved.
+static RAISED: std::sync::Mutex<Vec<Identity>> = std::sync::Mutex::new(Vec::new());
+pub static ON_RAISED: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
+fn same(a: &Identity, b: &Identity) -> bool { a.key().to_short() == b.key().to_short() }
+fn raised(i: &Identity) {
+    { let mut r = RAISED.lock().unwrap(); r.retain(|o| !same(o, i)); r.push(i.clone()); }
+    tracing::warn!("identity raised to level {}", i.level()); if let Some(f) = ON_RAISED.get() { f(); }
 }
 
 pub fn err_code(e: &Error) -> (String, String) {
@@ -184,9 +197,13 @@ impl Voice {
     }
 }
 
-pub async fn next(con: &mut Connection) -> Option<Result<StreamItem, Error>> { con.events().next().await }
+pub async fn next(con: &mut Connection) -> Option<Result<StreamItem, Error>> {
+    let r = con.events().next().await;
+    if let (Some(Ok(StreamItem::IdentityLevelIncreased)), Some(i)) = (&r, con.get_options().get_identity()) { raised(i); } r
+}
 
 pub async fn say_goodbye(con: &mut Connection) {
+    con.cancel_identity_level_increase(); // ends the waiting below at once, too
     // Still logging in: the server may know us already, and only somebody who is in can leave. Otherwise a ghost would stand there.
     if con.get_state().is_err() { let _ = tokio::time::timeout(Duration::from_secs(3), async { while con.get_state().is_err() && matches!(con.events().next().await, Some(Ok(_))) {} }).await; }
     if con.get_state().is_err() { return; }
@@ -289,6 +306,8 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
     let (stx, mut srx) = mpsc::unbounded_channel();
     let (mut shots, mut desk) = (Shots::new(stx), Desk::default());
     let mut line = Line::default();
+    // What the user wrote and the server has not answered yet.
+    let mut said = Vec::<(tsclientlib::MessageHandle, u32)>::new();
     let (ftx, mut frx) = mpsc::unbounded_channel();
     let mut faces = Faces::new(ftx);
     let mut sign = Sign::default();
@@ -334,7 +353,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         Event::PropertyChanged { id: PropertyId::ClientInputMuted(c) | PropertyId::ClientAwayMessage(c), .. } => line.blame.rest(*c),
                         Event::PropertyChanged { id: PropertyId::ClientChannel(c), .. } => if Some(*c) == own { line.blame.clear() } else { line.blame.forget(*c) },
                         _ => {}
-                    } on_event(&con, e, &sh, &emit, &mut bye, came.elapsed() > SETTLED); }
+                    } if let Ok(s) = con.get_state() { on_event(s, e, &sh, &emit, &mut bye, came.elapsed() > SETTLED); } }
                 }
                 Some(Ok(StreamItem::NetworkStatsUpdated)) => { let (all, lost) = con.get_network_stats().map_or((0, 0), |s| s.voice_in()); line.blame.second(all, lost); }
                 // Faces, pictures of the chat and the server's icon are the only files ever asked for.
@@ -352,9 +371,12 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                     Ok(_) => refused = 0,
                     Err(e) => { refused += 1; wait = 1 << (refused - 1).min(5); tracing::warn!("microphone state refused: {:?}", e.error); if refused == MUTE_TRIES { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })); } }
                 } }
+                Some(Ok(StreamItem::MessageResult(h, r))) if said.iter().any(|s| s.0 == h) => { let i = said.iter().position(|s| s.0 == h).unwrap(); let no = said.remove(i).1; if let Err(e) = r { unsaid(&emit, no, &format!("{:?}", e.error), &e.to_string()); } }
                 Some(Ok(StreamItem::MessageResult(h, r))) => if desk.answer(&con, h, r.as_ref().err().map(|e| format!("{:?}", e.error)), &emit) || line.answer(h, r.is_err()) || shots.told(h, r.as_ref().err().map(|e| format!("{:?}", e.error)).as_deref(), &mut con, &emit) {} else if let Err(e) = r { if shots.answer(h, &format!("{:?}", e.error), &mut con, &emit) {} else if sign.msg == Some(h) { sign.failed(e.error, &emit, &req.address) } else if !faces.answer(h, &format!("{:?}", e.error), &emit) { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })) } },
                 Some(Ok(StreamItem::IdentityLevelIncreasing(l))) => emit("status", json!({ "state": "identity", "level": l })),
+                Some(Ok(StreamItem::IdentityLevelIncreased)) => emit("status", json!({ "state": "connecting" })),
                 Some(Ok(StreamItem::DisconnectedTemporarily(_))) => {
+                    for (_, no) in said.drain(..) { unsaid(&emit, no, "offline", ""); }
                     up = false; faces.lost(); shots.lost(&emit); desk.lost(&emit); line.lost(&emit); sign.icon = None;
                     *sh.sink.lock().unwrap() = None;
                     // Everybody may come back under another number.
@@ -385,6 +407,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 // Not connected yet: sent as soon as we are.
                 Some(NetCmd::Mutes | NetCmd::Game) if !up => {}
                 Some(c @ (NetCmd::Mutes | NetCmd::Away { .. })) => match { if let NetCmd::Away { on, text } = c { away = on.then_some(text); } say_mutes(&mut con, &sh, &away) } { Ok(h) => { asked = Some(h); refused = 0; let now = mutes(); if told.1 != now.1 { line.blame.clear(); } told = now; } Err(e) => { let (code, detail) = err_code(&e); emit("error", json!({ "code": code, "detail": detail })); } },
+                Some(NetCmd::Say { target, id, text, no: Some(no) }) => match say(&mut con, &target, id, &text) { Ok(h) => said.push((h, no)), Err(e) => { let (code, detail) = err_code(&e); if con.get_state().is_err() { unsaid(&emit, no, "offline", "") } else { unsaid(&emit, no, &code, &detail) } } },
                 Some(NetCmd::Face) => faces.check(),
                 Some(NetCmd::Admin { no, ask }) => desk.ask(&mut con, no, ask, &emit),
                 Some(NetCmd::Look { key, channel, path, password }) => shots.push(Job::Get { key, channel, path, pass: password }, &mut con, &emit),
@@ -428,6 +451,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
         }
     }
     voice.report(&sh);
+    for (_, no) in said { unsaid(&emit, no, "offline", ""); }
     if sh.gen.load(Relaxed) != gen { return; }
     *sh.sink.lock().unwrap() = None;
     *me.lock().unwrap() = None;
@@ -437,11 +461,11 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
 
 /// Whoever turns up this soon after us was there before.
 const SETTLED: Duration = Duration::from_secs(2);
-/// Connected just now. The server gives another reason for people we only begin to see.
-fn joined(why: &Option<Reason>) -> bool { matches!(why, None | Some(Reason::None)) }
+/// Where somebody comes from who comes into view, or goes to who leaves it: 0 is outside of the server, any other number a channel we cannot
+/// look into. Nothing when they did not move and only our view changed.
+fn beyond(x: &ExtraInfo) -> Option<u64> { (x.reason != Some(Reason::Subscription)).then(|| x.channel.map_or(0, |c| c.0)) }
 
-fn on_event(con: &Connection, e: Event, sh: &Shared, emit: &Emit, bye: &mut Option<Value>, settled: bool) {
-    let Ok(s) = con.get_state() else { return };
+fn on_event(s: &data::Connection, e: Event, sh: &Shared, emit: &Emit, bye: &mut Option<Value>, settled: bool) {
     let me = s.own_client;
     let uid = |c: &data::Client| c.uid.as_ref().map(|u| u.to_string());
     let by = |i: &Option<tsclientlib::Invoker>| i.as_ref()?.uid.as_ref().map(|u| u.to_string());
@@ -454,15 +478,19 @@ fn on_event(con: &Connection, e: Event, sh: &Shared, emit: &Emit, bye: &mut Opti
             };
             emit("chat", json!({ "kind": kind, "peer": peer, "from": invoker.id.0, "name": invoker.name, "uid": invoker.uid.as_ref().map(|u| u.to_string()), "mine": invoker.id == me, "text": message }));
         }
-        Event::PropertyAdded { id: PropertyId::Client(id), extra, .. } if id != me && settled && joined(&extra.reason) => {
-            if let Some(c) = s.clients.get(&id).filter(|c| matches!(c.client_type, ClientType::Normal)) { emit("people", json!({ "what": "joined", "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(c), "name": c.name, "channel": c.channel.0.to_string() })); }
+        Event::PropertyAdded { id: PropertyId::Client(id), extra, invoker } if id != me && settled => {
+            let c = s.clients.get(&id).filter(|c| matches!(c.client_type, ClientType::Normal));
+            if let (Some(c), Some(from)) = (c, beyond(&extra)) {
+                if from == 0 { emit("people", json!({ "what": "joined", "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(c), "name": c.name, "channel": c.channel.0.to_string() })); }
+                else { emit("people", json!({ "what": "moved", "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(c), "byUid": by(&invoker), "name": c.name, "from": from.to_string(), "channel": c.channel.0.to_string(), "by": invoker.map(|i| i.name) })); }
+            }
         }
         Event::PropertyRemoved { id: PropertyId::Client(id), old, invoker, extra } => {
             let mut m = sh.mix.lock().unwrap();
             m.volumes.remove(&id); m.levels.remove(&id); m.clean.forget(&id); m.handler.get_mut_queues().remove(&id);
             if id == me {
                 *bye = Some(json!({ "state": "off", "code": format!("{:?}", extra.reason), "byUid": by(&invoker), "by": invoker.map(|i| i.name) }));
-            } else if let PropertyValue::Client(c) = old { emit("people", json!({ "what": "left", "why": extra.reason.map(|r| format!("{r:?}")), "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(&c), "name": c.name, "byUid": by(&invoker), "by": invoker.map(|i| i.name), "channel": c.channel.0.to_string() })); }
+            } else if let (PropertyValue::Client(c), Some(to)) = (old, beyond(&extra)) { if to != 0 { emit("people", json!({ "what": "moved", "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(&c), "byUid": by(&invoker), "name": c.name, "from": c.channel.0.to_string(), "channel": to.to_string(), "by": invoker.map(|i| i.name) })); } else { emit("people", json!({ "what": "left", "why": extra.reason.map(|r| format!("{r:?}")), "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(&c), "name": c.name, "byUid": by(&invoker), "by": invoker.map(|i| i.name), "channel": c.channel.0.to_string() })); } }
         }
         Event::PropertyChanged { id: PropertyId::ClientChannel(id), old: PropertyValue::ChannelId(from), invoker, .. } => {
             if let Some(c) = s.clients.get(&id) { emit("people", json!({ "what": "moved", "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(c), "byUid": by(&invoker), "name": c.name, "from": from.0.to_string(), "channel": c.channel.0.to_string(), "by": invoker.map(|i| i.name) })); }
@@ -484,14 +512,17 @@ const MUTE_TRIES: u32 = 5;
 fn say_mutes(con: &mut Connection, sh: &Shared, away: &Option<String>) -> Result<tsclientlib::MessageHandle, Error> {
     let u = con.get_state()?.client_update().set_input_muted(sh.muted.load(Relaxed)).set_output_muted(sh.deaf.load(Relaxed)).set_away(away.as_deref()); u.send_with_result(con)
 }
+fn say(con: &mut Connection, target: &str, id: u16, text: &str) -> Result<tsclientlib::MessageHandle, Error> {
+    let t = match target { "server" => MessageTarget::Server, "private" => MessageTarget::Client(ClientId(id)), _ => MessageTarget::Channel };
+    let m = con.get_state()?.send_message(t, text); m.send_with_result(con)
+}
+/// The page still has the text and says that it did not get through.
+fn unsaid(emit: &Emit, no: u32, code: &str, detail: &str) { emit("said", json!({ "no": no, "code": code, "detail": detail })); }
 fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(), Error> {
     let s = con.get_state()?;
     match c {
         NetCmd::Join { channel, password } => move_to(con, ChannelId(channel), &password)?,
-        NetCmd::Say { target, id, text } => {
-            let t = match target.as_str() { "server" => MessageTarget::Server, "private" => MessageTarget::Client(ClientId(id)), _ => MessageTarget::Channel };
-            s.send_message(t, &text).send_with_result(con)?;
-        }
+        NetCmd::Say { target, id, text, .. } => { say(con, &target, id, &text)?; }
         NetCmd::Poke { id, text } => { s.send_message(MessageTarget::Poke(ClientId(id)), &text).send_with_result(con)?; }
         NetCmd::Mutes | NetCmd::Away { .. } => {} // see `say_mutes`
         NetCmd::Rename { name } => { let u = s.client_update().set_name(&name); u.send_with_result(con)?; }
@@ -546,16 +577,43 @@ mod tests {
         assert!(super::picture(b"\x89PNG\r\n\x1a\nabc").unwrap().starts_with("data:image/png;base64,iVBORw0KGgph"));
         for b in [&b"<svg onload=x>"[..], b"<html>", b""] { assert!(super::picture(b).is_none()); }
     }
-    /// The reason the server gives decides whether somebody is announced.
+    /// Coming into view is not connecting, and leaving it is not leaving the server.
     #[test]
-    fn only_who_connects_is_announced() {
-        use super::*; use tsproto_packets::packets::{Direction, Flags, OutPacket, PacketType};
+    fn people_in_rooms_we_cannot_see() {
+        use super::*; use tsproto_packets::packets::{Direction, Flags, OutPacket, PacketType}; use std::sync::Mutex;
         let msg = |t: &str| InMessage::new(&OutPacket::new_with_dir(Direction::S2C, Flags::empty(), PacketType::Command).header(), t.as_bytes()).unwrap();
         let InMessage::InitServer(start) = msg(r"initserver virtualserver_name=TeamSpeak\s]I[\sServer virtualserver_welcomemessage=Hi virtualserver_platform=Linux virtualserver_version=3.11.0\s[Build:\s1578903157] virtualserver_maxclients=32 virtualserver_created=1571572631 virtualserver_codec_encryption_mode=2 virtualserver_hostmessage virtualserver_hostmessage_mode=0 virtualserver_default_server_group=8 virtualserver_default_channel_group=8 virtualserver_hostbanner_url virtualserver_hostbanner_gfx_url virtualserver_hostbanner_gfx_interval=0 virtualserver_priority_speaker_dimm_modificator=-18.0000 virtualserver_id=1 virtualserver_hostbutton_tooltip virtualserver_hostbutton_url virtualserver_hostbutton_gfx_url virtualserver_name_phonetic virtualserver_ip=0.0.0.0,\s:: virtualserver_ask_for_privilegekey=0 virtualserver_hostbanner_mode=0 virtualserver_channel_temp_delete_delay_default=0 virtualserver_nickname client_nickname=TeamSpeakUser client_version=3.?.?\s[Build:\s5680278000] client_platform=Windows client_input_muted=0 client_output_muted=0 client_outputonly_muted=0 client_input_hardware=1 client_output_hardware=1 client_default_channel client_default_channel_password client_server_password client_meta_data client_version_sign=DX5NIYLvfJEUjuIbCidnoeozxIDRRkpq3I9vVMBmE9L2qnekOoBzSenkzsg2lC9CMv8K5hkEzhr2TYUYSwUXCg== client_security_hash client_key_offset=354 client_away=0 client_away_message client_nickname_phonetic client_default_token client_badges client_myteamspeak_id client_integrations client_active_integrations_info client_myteamspeak_avatar client_signed_badges acn=TeamSpeakUser aclid=2 pv=7 client_talk_power=75 client_needed_serverquery_view_power=75 virtualserver_icon_id=0") else { panic!() };
-        let mut book = data::Connection::new(super::identity("").0.key().to_pub(), &start);
-        let mut enter = |id: u16, why: u8| book.handle_command(&msg(&format!("notifycliententerview cfid=0 ctid=1 reasonid={why} clid={id} client_unique_identifier=abc client_nickname=you client_type=0 client_database_id=2 client_flag_avatar client_description client_icon_id=0 client_input_muted=0 client_output_muted=0 client_outputonly_muted=0 client_input_hardware=1 client_output_hardware=1 client_meta_data client_is_recording=0 client_channel_group_id=8 client_channel_group_inherited_channel_id=1 client_servergroups=8 client_away=0 client_away_message client_talk_power=0 client_talk_request=0 client_talk_request_msg client_is_talker=0 client_is_priority_speaker=0 client_unread_messages=0 client_nickname_phonetic client_needed_serverquery_view_power=0 client_is_channel_commander=0 client_country client_badges client_myteamspeak_id client_integrations"))).unwrap().0.into_iter()
-            .find_map(|e| match e { Event::PropertyAdded { id: PropertyId::Client(c), extra, .. } if c.0 == id => Some(joined(&extra.reason)), _ => None });
-        assert_eq!(enter(2, 0), Some(true)); assert_eq!(enter(3, 2), Some(false));
+        let mut book = data::Connection::new(super::identity("").0.key().to_pub(), &start); book.own_client = ClientId(1);
+        let sh = Shared::new(Default::default()); let got = Arc::new(Mutex::new(vec![]));
+        let emit: Emit = { let g = got.clone(); Arc::new(move |n, v| if n == "people" { let f = |k: &str| v[k].as_str().unwrap_or("-").to_string(); g.lock().unwrap().push(format!("{} {} {} {}", f("what"), f("from"), f("channel"), f("by"))) }) };
+        let mut hear = |t: &str| { let evs = book.handle_command(&msg(t)).unwrap().0; let mut bye = None; for e in evs { on_event(&book, e, &sh, &emit, &mut bye, true); } assert!(bye.is_none()); std::mem::take(&mut *got.lock().unwrap()) };
+        let come = |id: u16, from: u64, to: u64, why: &str| format!("notifycliententerview cfid={from} ctid={to} reasonid={why} clid={id} client_unique_identifier=abc client_nickname=you client_type=0 client_database_id=2 client_flag_avatar client_description client_icon_id=0 client_input_muted=0 client_output_muted=0 client_outputonly_muted=0 client_input_hardware=1 client_output_hardware=1 client_meta_data client_is_recording=0 client_channel_group_id=8 client_channel_group_inherited_channel_id=1 client_servergroups=8 client_away=0 client_away_message client_talk_power=0 client_talk_request=0 client_talk_request_msg client_is_talker=0 client_is_priority_speaker=0 client_unread_messages=0 client_nickname_phonetic client_needed_serverquery_view_power=0 client_is_channel_commander=0 client_country client_badges client_myteamspeak_id client_integrations");
+        let pull = "1 invokerid=9 invokername=admin invokeruid=YQ==";
+        assert_eq!(hear(&come(2, 0, 1, "0")), ["joined - 1 -"]);
+        assert_eq!(hear(&come(3, 0, 1, "2")), [""; 0]);
+        // Into a room we cannot see, and back; then pulled out of it by somebody.
+        assert_eq!(hear("notifyclientleftview cfid=1 ctid=7 reasonid=0 clid=2"), ["moved 1 7 -"]);
+        assert_eq!(hear(&come(2, 7, 1, "0")), ["moved 7 1 -"]);
+        assert_eq!(hear("notifyclientleftview cfid=1 ctid=7 reasonid=0 clid=2"), ["moved 1 7 -"]);
+        assert_eq!(hear(&come(2, 7, 1, pull)), ["moved 7 1 admin"]);
+        assert_eq!(hear("notifyclientleftview cfid=1 ctid=0 reasonid=8 reasonmsg=bye clid=2"), ["left - 1 -"]);
+        assert_eq!(hear("notifyclientleftview cfid=1 ctid=0 reasonid=5 reasonmsg clid=3 invokerid=9 invokername=admin invokeruid=YQ=="), ["left - 1 admin"]);
+        // We step out of such a room ourselves: whoever is in there stays.
+        hear("notifychannelcreated cid=7 cpid=0 channel_name=room channel_order=0 channel_flag_permanent=1 invokerid=9 invokername=admin invokeruid=YQ=="); hear(&come(4, 0, 7, "2")); hear(&come(1, 0, 7, "2"));
+        assert_eq!(hear("notifychannelunsubscribed cid=7"), [""; 0]);
+        assert!(!book.clients.contains_key(&ClientId(4)) && book.clients.contains_key(&ClientId(1)));
+    }
+    /// The work of minutes must not be done again, whichever way the identity comes back.
+    #[test]
+    fn a_raised_identity_replaces_the_old_one() {
+        let (mut i, old) = super::identity(""); let level = i.level(); i.upgrade_level(level + 2); super::raised(&i);
+        let (now, save) = super::identity(&old); assert!(now.level() >= level + 2 && save != old && super::same(&now, &i));
+        assert_eq!(super::identity(&save).1, save); let other = super::identity("").1; assert_eq!(super::identity(&other).1, other);
+    }
+    #[test]
+    fn a_message_may_have_a_number() {
+        use super::NetCmd; let read = |t| serde_json::from_str::<NetCmd>(t).unwrap();
+        assert!(matches!(read(r#"{"op":"say","target":"channel","text":"x","no":7}"#), NetCmd::Say { no: Some(7), .. })); assert!(matches!(read(r#"{"op":"say","target":"private","id":3,"text":"x"}"#), NetCmd::Say { id: 3, no: None, .. }));
     }
     #[test]
     fn identity_survives_saving() {

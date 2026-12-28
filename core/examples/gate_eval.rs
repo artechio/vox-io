@@ -15,7 +15,7 @@ fn main() {
         for (a, n) in names.iter().enumerate() {
             let mut c = Cleaner::new(&cfg); let mut en = Enrol::default(); let mut me = None;
             'e: for clip in spk[n][..5].iter().cycle().take(25) { for f in clip.chunks_exact(FRAME) { let mut b: [f32; FRAME] = f.try_into().unwrap(); let (db, v) = c.near(&mut b); me = en.push(&c.clean, db, v); if me.is_some() { break 'e; } } }
-            let me = me.expect("enrol"); if gain == 1.0 { print!("{:.2} ", me.thr); } let mut g = Gate::new();
+            let me = me.expect("enrol"); if gain == 1.0 { print!("{:.2} ", me.thr); } let mut g = Gate::new(); g.moved(Some(me.db));
             for k in 0..5 {
                 let o = &spk[&names[(a + 1 + k) % names.len()]][k];
                 for (mine, clip, gn) in [(true, &spk[n][5 + k % 4], 1.0), (false, o, gain)] {
@@ -23,7 +23,7 @@ fn main() {
                     for f in clip[..].chunks_exact(FRAME).chain(std::iter::repeat_n(&[0f32; FRAME][..], if k % 2 == 0 { 0 } else { 60 })) {
                         let mut b = [0f32; FRAME]; for i in 0..FRAME { b[i] = f[i] * gn; }
                         let (db, v) = c.near(&mut b); let w = g.push(&me, &c.clean, db, v);
-                        if v > 0.5 && db > -58.0 { t += 1; let pass = w == Who::Mine || w == Who::Unsure && g.trusted(&me);
+                        if v > 0.5 && db > -58.0 { t += 1; let pass = w == Who::Mine || w == Who::Unsure && g.trusted();
                             if w == Who::Unsure && !pass { pend += 1; } else { if w == Who::Mine { if mine { mo += pend } else { oo += pend; late[k % 2] += pend; } } pend = 0; }
                             if mine { mi += 1; mo += pass as u32; if pass && first.is_none() { first = Some(t); } } else { oi += 1; oo += pass as u32; let g = k % 2; cnt[g] += 1; if t < 150 { early[g] += pass as u32 } else { late[g] += pass as u32 } } }
                     }

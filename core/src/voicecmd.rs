@@ -10,7 +10,14 @@ pub type Template = Vec<Vec<f32>>;
 #[serde(default)]
 pub struct Voice { pub me: Option<Me>, pub cmds: BTreeMap<String, Vec<Template>>, /** The last take of each command, to listen to: 16 kHz, one byte a sample, base64. */ pub clips: BTreeMap<String, String> }
 #[derive(Clone, Default, Serialize, Deserialize)]
-pub struct Me { pub embed: Vec<f32>, pub db: f32, pub thr: f32 }
+#[serde(default)]
+pub struct Me { pub embed: Vec<f32>, pub db: f32, pub thr: f32, /** The microphone it was learned with (empty: not known, or its level was changed since), and `mic_gain` at that time. */ pub dev: String, pub gain: f32 }
+impl Me {
+    /// How loud I am with this microphone, if that is known.
+    pub fn level(&self, dev: &str, gain: f32) -> Option<f32> { (!self.dev.is_empty() && self.dev == dev).then(|| self.db + louder(self.gain, gain)) }
+}
+/// From one `mic_gain` to another, in dB.
+pub fn louder(from: f32, to: f32) -> f32 { 20.0 * (to.max(0.01) / from.max(0.01)).log10() }
 
 /* ---------- enrolment ---------- */
 #[derive(Default)]
@@ -31,7 +38,7 @@ impl Enrol {
         let mut s: Vec<f32> = self.embeds.iter().map(|e| cos(e, &m)).collect();
         s.sort_by(f32::total_cmp); self.dbs.sort_by(f32::total_cmp);
         // Fresh speech always scores a little lower than the speech the profile was made from.
-        Some(Me { thr: (s[s.len() / 10] - 0.07).clamp(0.64, 0.80), embed: m, db: self.dbs[self.dbs.len() / 2] })
+        Some(Me { thr: (s[s.len() / 10] - 0.07).clamp(0.64, 0.80), embed: m, db: self.dbs[self.dbs.len() / 2], ..Default::default() })
     }
     pub fn progress(&self) -> f32 { self.dbs.len() as f32 / ENROL_FRAMES as f32 }
 }
@@ -39,9 +46,15 @@ impl Enrol {
 /* ---------- gate ---------- */
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Who { Unsure, Mine, Other }
-pub struct Gate { l: Listener, pub who: Who, gap: u32, since_me: u32, lvl: f32, floor: f32, pub score: f32 }
+pub struct Gate { l: Listener, pub who: Who, gap: u32, since_me: u32, lvl: f32, floor: f32, pub score: f32,
+    /// How loud I am with this microphone. Another one may be 25 dB quieter: then loudness says nothing until I was recognised by voice.
+    mine: Option<f32>, /** Found that way, and still following. */ found: bool }
 impl Gate {
-    pub fn new() -> Self { Self { l: Listener::new(), who: Who::Unsure, gap: 0, since_me: 9999, lvl: -90.0, floor: -90.0, score: 0.0 } }
+    pub fn new() -> Self { Self { l: Listener::new(), who: Who::Unsure, gap: 0, since_me: 9999, lvl: -90.0, floor: -90.0, score: 0.0, mine: None, found: false } }
+    /// Another microphone, or another level.
+    pub fn moved(&mut self, mine: Option<f32>) { self.restart(); (self.lvl, self.mine, self.found) = (-90.0, mine, false); }
+    pub fn louder(&mut self, db: f32) { if let Some(m) = &mut self.mine { *m += db; } }
+    fn near(&self, by: f32) -> bool { self.mine.is_none_or(|m| self.lvl > m - by) }
     fn restart(&mut self) { self.l.reset(); self.who = Who::Unsure; }
     pub fn push(&mut self, me: &Me, x: &[f32], db: f32, vad: f32) -> Who {
         self.since_me = self.since_me.saturating_add(1);
@@ -60,19 +73,23 @@ impl Gate {
             self.score = cos(&self.l.embed(), &me.embed);
             // Short stretches score lower; ask less of them.
             let thr = me.thr - 0.07 * (1.0 - (n as f32 - 40.0) / 60.0).clamp(0.0, 1.0);
-            let far = self.lvl < me.db - 18.0;
+            let far = !self.near(18.0);
             let was = self.who;
             let taken_over = was == Who::Mine && self.l.fresh().is_some_and(|e| cos(&e, &me.embed) < me.thr - 0.05);
             self.who = if far || taken_over { Who::Other } else if self.score >= thr { Who::Mine } else if self.score < thr - 0.05 || n > 80 && was != Who::Mine { Who::Other } else { was };
             if self.who == Who::Other && was != Who::Other { self.floor = self.lvl; }
         }
-        if self.who == Who::Mine { self.since_me = 0; }
+        if self.who == Who::Mine {
+            self.since_me = 0;
+            // The first word may have been a shout, so it goes on towards the average.
+            if self.mine.is_none() { (self.mine, self.found) = (Some(self.lvl), true); } else if self.found { self.mine = self.mine.map(|m| m + (db - m) * 0.005); }
+        }
         self.who
     }
     /// I was talking a moment ago and this is about as loud: no need to hold it back while judging.
     /// Too short to judge ("yes"), but it fits: about my loudness, and I was here lately.
-    pub fn short_ok(&self, me: &Me) -> bool { self.who == Who::Unsure && self.l.frames < 40 && self.since_me < 3000 && self.lvl > me.db - 9.0 }
-    pub fn trusted(&self, me: &Me) -> bool { self.since_me < 60 && self.lvl > me.db - 9.0 }
+    pub fn short_ok(&self) -> bool { self.who == Who::Unsure && self.l.frames < 40 && self.since_me < 3000 && self.near(9.0) }
+    pub fn trusted(&self) -> bool { self.since_me < 60 && self.near(9.0) }
 }
 
 /// Holds speech while its owner is being judged, then catches up without a pitch change.

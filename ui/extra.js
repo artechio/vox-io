@@ -85,7 +85,7 @@ function arrive(ch) {
 async function invite(c) {
   const u = await ask(tr('دعوت به {0}', game.name), { dir: 'ltr', placeholder: 'steam://joinlobby/…', ok: tr('بفرست'), hint: tr('اگه لینک لابی استیم داری بذار. خالی باشه، دعوت فقط بازی رو باز می‌کنه.') }); if (u == null) return;
   const lobby = u.trim(); if (lobby && !/^steam:\/\/joinlobby\/\d+\/\d+\/\d+$/.test(lobby)) return toast(tr('این لینک لابی نیست'));
-  const to = c && stillHere(c); if (c && !to) return; net({ op: 'say', target: c ? 'private' : 'channel', id: to?.id || 0, text: tr('بیا {0}:', game.name) + ' ' + (lobby || 'steam://run/' + game.app) }); if (to) openChat(to.id);
+  const to = c && stillHere(c); if (c && !to) return; net({ op: 'say', target: c ? 'private' : 'channel', id: to?.id || 0, text: tr('بیا {0}:', game.name) + ' ' + (lobby || 'steam://run/' + game.app) }); if (to) openPerson(to.uid, to.id);
 }
 
 /* ---------- sound of a program, through the bot ---------- */
@@ -100,7 +100,7 @@ async function appSound() {
 }
 /** You already hear the program itself, so the bot is silent for you alone. */
 let botQuiet = '';
-function quietBot(clients) { const b = clients.find(isBot), now = b && music.live ? 'on' + b.id : ''; if (now === botQuiet) return; botQuiet = now; if (b) net({ op: 'volume', id: b.id, volume: music.live ? 0 : prefs.volumes[b.uid] ?? 1 }); }
+function quietBot(clients) { if (lost) return; const b = clients.find(isBot), now = b && music.live ? 'on' + b.id : ''; if (now === botQuiet) return; botQuiet = now; if (b) net({ op: 'volume', id: b.id, volume: music.live ? 0 : prefs.volumes[b.uid] ?? 1 }); }
 
 /* ---------- moderation ---------- */
 const BANS = [['۱۰ دقیقه', 600], ['۱ ساعت', 3600], ['۱ روز', 86400], ['۱ هفته', 604800], ['برای همیشه', 0]];
@@ -173,8 +173,8 @@ async function openSettings() {
   const btn = (t, f, c = '.text') => el('button' + c, { type: 'button', onclick: f }, t), again = () => { d.close(); openSettings(); };
   const test = btn(tr('صدای خودم رو بشنوم'), () => { testing = !testing; call('monitor', { on: testing }); test.textContent = testing ? tr('بسه') : tr('صدای خودم رو بشنوم'); });
   const TABS = {
-    sound: ['صدا و میکروفون', () => [[checkGroup(() => { const y = page.scrollTop; show(cfgTab); page.scrollTop = y; }, () => { testing = false; test.textContent = tr('صدای خودم رو بشنوم'); }), group(tr('میکروفون'), el('canvas', { id: 'gwave', ariaHidden: 'true' }), field(tr('دستگاه'), list('input', dev.input)), field(tr('بلندی'), gain('mic_gain', 2)), el('.f', {}, el('span', {}, tr('کی باز بشه')), modeSeg()), gateRow(), el('div', {}, test))],
-      [group(tr('خروجی صدا'), field(tr('دستگاه'), list('output', dev.output)), field(tr('بلندی بقیه'), gain('out_gain', 2, drawVol)), field(tr('حذف نویز بقیه'), sw('clean_in')), field(tr('حذف اکوی بقیه'), sw('undo_in')), field(tr('موزیک بات‌ها'), sw('hear_music')), field(tr('ساندبورد بقیه'), sw('hear_fx')), field(tr('موزیک موقع حرف کم شه'), sw('duck')), field(tr('هرکی از یه طرف'), sw('place')), el('p.hint', {}, tr('هر نفر رو یه کم چپ یا راست می‌شنوی. با هدفون معلومه.'))),
+    sound: ['صدا و میکروفون', () => [[checkGroup(() => { const y = page.scrollTop; show(cfgTab); page.scrollTop = y; }, () => { testing = false; test.textContent = tr('صدای خودم رو بشنوم'); }), group(tr('میکروفون'), el('canvas', { id: 'gwave', ariaHidden: 'true' }), field(tr('دستگاه'), list('input', dev.input)), standLine('input'), noMic(), field(tr('بلندی'), gain('mic_gain', 2)), el('.f', {}, el('span', {}, tr('کی باز بشه')), modeSeg()), gateRow(), el('div', {}, test))],
+      [group(tr('خروجی صدا'), field(tr('دستگاه'), list('output', dev.output)), standLine('output'), field(tr('بلندی بقیه'), gain('out_gain', 2, drawVol)), field(tr('حذف نویز بقیه'), sw('clean_in')), field(tr('حذف اکوی بقیه'), sw('undo_in')), field(tr('موزیک بات‌ها'), sw('hear_music')), field(tr('ساندبورد بقیه'), sw('hear_fx')), field(tr('موزیک موقع حرف کم شه'), sw('duck')), field(tr('هرکی از یه طرف'), sw('place')), el('p.hint', {}, tr('هر نفر رو یه کم چپ یا راست می‌شنوی. با هدفون معلومه.'))),
         group(tr('تمیز کردن صدا'), el('.f', {}, el('span', {}, tr('حذف نویز')), seg(a.noise, [['off', tr('خاموش')], ['normal', tr('معمولی')], ['strong', tr('قوی')]], v => setAudio({ noise: v }))), field(tr('حذف اکو'), sw('echo')), field(tr('یکسان کردن بلندی'), sw('agc')), field(tr('صدای استودیویی'), sw('studio')), el('p.hint', {}, tr('صدات رو شفاف و یکدست می‌کنه. با «صدای خودم رو بشنوم» امتحانش کن.')))]]],
     voice: ['صدای من', () => [[cmdGroup(vs, sw)], [morphGroup(test), enterGroup(), voiceGroup(vs, sw)]]],
     notify: ['اعلان‌ها', () => [[noteList()], [noteMode(), backGroup(own), lookGroup(own), group(tr('اعلان ویندوز'), field(tr('نشون بده'), own(prefs.notify, 'win')), el('p.hint', {}, tr('وقتی توی یه برنامه‌ی دیگه‌ای، گوشه‌ی صفحه میاد. متن پیام هم توشه.')), el('div', {}, btn(tr('امتحانش کن'), () => winNote('Vox I/O', tr('اعلان‌ها این شکلی میان.'), null))))]]],
@@ -217,8 +217,9 @@ function identityGroup(btn) {
     el('p.hint', {}, tr('توی تیم‌اسپیک: Tools، بعد Identities، راست‌کلیک روی هویتت، Export.')));
   draw(); return box;
 }
+const notGone = () => toast(tr('یه فایل پاک نشد؛ یه کم بعد دوباره بزن'));
 function secretGroup(own, btn) {
   const wipeAll = (q, f) => async () => { if (await ask(q, { confirm: true, ok: tr('پاک کن') })) { for (const s of prefs.servers) f(s); save(); drawSaved(); drawServers(); toast(tr('پاک شد')); } };
-  return group(tr('رمزها و ردپا'), field(tr('رمز کانال‌ها یادش بمونه'), own(prefs, 'keepRooms', on => { if (!on) { for (const s of prefs.servers) delete s.rooms; save(); } })), field(tr('چت‌ها یادش بمونه'), own(prefs, 'keepChat', on => { if (on) { if (state) loadChats(); } else { past = null; forgetChats(); } })), el('p.hint', {}, tr('رمزها و چت‌ها فقط روی همین کامپیوترن و با حساب ویندوزت قفل می‌شن.')),
-    el('.acts', {}, btn(tr('پاک کردن رمز کانال‌ها'), wipeAll(tr('رمز همه‌ی کانال‌ها پاک شه؟'), s => { delete s.rooms; })), btn(tr('پاک کردن چت‌ها'), async () => { if (await ask(tr('چت‌های همه‌ی سرورها پاک شه؟'), { confirm: true, ok: tr('پاک کن') })) { await forgetChats(true); toast(tr('پاک شد')); } }), btn(tr('پاک کردن رمز سرورها'), wipeAll(tr('رمز همه‌ی سرورها پاک شه؟'), s => { s.password = ''; })), btn(tr('پاک کردن آیکن سرورها'), wipeAll(tr('آیکن همه‌ی سرورها پاک شه؟'), s => { delete s.icon; }))));
+  return group(tr('رمزها و ردپا'), field(tr('رمز کانال‌ها یادش بمونه'), own(prefs, 'keepRooms', on => { if (!on) { for (const s of prefs.servers) delete s.rooms; save(); } })), field(tr('چت‌ها یادش بمونه'), own(prefs, 'keepChat', on => { if (on) { if (state) loadChats(); } else { past = null; forgetChats().catch(notGone); } })), el('p.hint', {}, tr('رمزها و چت‌ها فقط روی همین کامپیوترن و با حساب ویندوزت قفل می‌شن.')),
+    el('.acts', {}, btn(tr('پاک کردن رمز کانال‌ها'), wipeAll(tr('رمز همه‌ی کانال‌ها پاک شه؟'), s => { delete s.rooms; })), btn(tr('پاک کردن چت‌ها'), async () => { if (await ask(tr('چت‌های همه‌ی سرورها پاک شه؟'), { confirm: true, ok: tr('پاک کن') })) await forgetChats(true).then(() => toast(tr('پاک شد')), notGone); }), btn(tr('پاک کردن رمز سرورها'), wipeAll(tr('رمز همه‌ی سرورها پاک شه؟'), s => { s.password = ''; })), btn(tr('پاک کردن آیکن سرورها'), wipeAll(tr('آیکن همه‌ی سرورها پاک شه؟'), s => { delete s.icon; }))));
 }

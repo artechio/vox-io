@@ -53,7 +53,9 @@ pub fn clean(log: &str, secrets: &[String]) -> String {
     r += rest;
     // Earphones are often called after their owner ("Sara's AirPods", "AirPods von Sara"). Only words that name hardware stay.
     r.split_inclusive('\n').map(|l| {
-        let Some((a, b)) = [" mic: ", " speaker: "].iter().find_map(|k| l.find(k).map(|i| i + k.len())).and_then(|a| Some((a, a + l[a..].rfind(" at ")?))) else { return l.to_string() };
+        // Up to 0.20.2 the microphone check wrote the name too, between "; " and the rate.
+        let old = || { let k = l.find(" mic check: ")?; let a = k + l[k..].find("; ")? + 2; let e = a + l[a..].find(" Hz")?; Some((a, a + l[a..e].rfind(" at ")?)) };
+        let Some((a, b)) = [" mic: ", " speaker: "].iter().find_map(|k| l.find(k).map(|i| i + k.len())).and_then(|a| Some((a, a + l[a..].rfind(" at ")?))).or_else(old) else { return l.to_string() };
         let name: Vec<&str> = l[a..b].split_whitespace().map(|w| { let t = w.trim_matches(|c: char| !c.is_alphanumeric()); if t.chars().all(|c| c.is_ascii_digit()) || HARDWARE.contains(&t.to_lowercase().as_str()) { t } else { "…" } }).filter(|t| !t.is_empty()).collect();
         format!("{}{}{}", &l[..a], name.join(" "), &l[b..])
     }).collect()
@@ -77,6 +79,9 @@ mod tests {
             let d = clean(&format!("t WARN mic: {n} at 16000 Hz, 1 channels, f32\n"), &[]);
             assert!(!d.contains("Sara") && !d.contains("James") && !d.contains("One") && d.ends_with(" at 16000 Hz, 1 channels, f32\n"), "{d}");
         }
+        let d = clean("t WARN mic check: ok, peak -9 dB, 0 clipped, talked 300 of 700; Headset (Sara One's AirPods) at 16000 Hz; levels unknown\n", &[]);
+        assert!(!d.contains("Sara") && !d.contains("One") && d.contains("peak -9 dB, 0 clipped, talked 300 of 700; Headset") && d.ends_with("AirPods at 16000 Hz; levels unknown\n"), "{d}");
+        let new = "t WARN mic check: ok, peak -9 dB, 0 clipped, talked 300 of 700; 16000 Hz; levels unknown\n"; assert_eq!(clean(new, &[]), new);
         assert!(clean("t WARN mic: Microphone Array (Realtek High Definition Audio) at 48000 Hz, 2 channels, f32", &[]).contains("mic: Microphone Array Realtek High Definition Audio at 48000"));
         assert!(s.contains("02:14:19.289530Z") && s.contains("0.10.0") && s.contains("\\AppData\\x"), "{s}");
     }

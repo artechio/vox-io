@@ -1077,4 +1077,10 @@ const EN = {
   "این‌جا خاموشش کن تا پاک شن.": "Switch it off here and they are deleted.",
   "اسم باید حداقل ۳ حرف باشه": "A name needs at least 3 characters",
   "{0} برای این هم هست: {1}": "{0} is also the key for: {1}",
+  "میکروفون باز نشد. شاید ویندوز اجازه نداده، یا وصل نیست.": "The microphone didn't open. Windows may not allow it, or it isn't connected.",
+  "میکروفونی که انتخاب کردی وصل نیست؛ فعلاً {0}": "The microphone you chose isn't connected. For now: {0}",
+  "هدفون یا بلندگویی که انتخاب کردی وصل نیست؛ فعلاً {0}": "The headphones or speakers you chose aren't connected. For now: {0}",
+  "یه فایل پاک نشد؛ یه کم بعد دوباره بزن": "One file couldn't be deleted. Try again in a moment",
+  "یکی از تیم‌ها خالی شد؛ دوباره بچین": "One team is empty now. Make the teams again",
+  "پیامت نرفت؛ دوباره بفرستش": "Your message wasn't sent. Send it again",
 };

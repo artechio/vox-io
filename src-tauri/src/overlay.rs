@@ -39,6 +39,8 @@ impl Overlay {
         if app.get_webview_window(NAME).is_some() { let _ = app.emit_to(NAME, NAME, view); }
     }
     pub fn view(&self) -> Value { self.now.lock().unwrap().view.clone() }
+    /// The page was loaded anew and starts without it. The window goes with the next look at what is in front: here, on the main thread, waiting for it could never end.
+    pub fn forget(&self) { let mut n = self.now.lock().unwrap(); n.place = None; n.view = Value::Null; }
     /// Called twice a second.
     pub fn front(&self, app: &AppHandle, f: Front) { self.now.lock().unwrap().front = f; self.apply(app); }
 

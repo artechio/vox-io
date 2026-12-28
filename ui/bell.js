@@ -22,7 +22,7 @@ function readTalk() {
 addEventListener('focus', readTalk);
 function drawBell() {
   const b = $('#bellBtn'), n = notices.reduce((s, x) => s + x.calls, 0), dot = !n && notices.some(x => x.n), t = tr('اعلان‌ها') + (n ? ` (${fa(n)})` : '');
-  if (!b.firstChild) b.append(svg(I.bell), el('em')); b.title = b.ariaLabel = t; b.classList.toggle('dot', dot); b.lastChild.textContent = n ? fa(n > 99 ? '99+' : n) : ''; if (bellOpen()) drawNotices();
+  if (!b.firstChild) b.append(svg(I.bell), el('em')); b.title = b.ariaLabel = t; b.classList.toggle('dot', dot); b.lastChild.textContent = n ? fa(n > 99 ? '99+' : n) : ''; bellLate = pressing; if (bellOpen() && !pressing) drawNotices();
 }
 const noticeText = x => x.what === 'friend' ? [tr('آنلاین شد'), x.text].filter(Boolean).join(' · ') : x.what === 'cut' ? tr('اتصال قطع شد') : x.what === 'moved' ? tr('بردنت به {0}', iso(x.text)) : (x.what === 'poke' ? tr('سیخونک: ') : '') + x.text;
 const noticeName = x => x.k === 'channel' ? x.room || tr('کانال') : x.k === 'server' ? tr('سرور') : x.name || '';
@@ -31,9 +31,9 @@ function drawNotices() {
   const had = document.activeElement?.closest?.('#bell li')?.dataset.key;
   box.replaceChildren(el('header', {}, el('h2', { id: 'bellT' }, tr('اعلان‌ها')), el('small'), notices.length ? el('button.text', { type: 'button', onclick: () => { notices.length = 0; drawBell(); } }, tr('پاک کردن همه')) : ''),
     notices.length ? el('ul', {}, notices.map(x => {
-      const here = !!state && x.at === current?.address, to = here ? talkWith(x) : null, name = noticeName(x);
+      const here = !!state && x.at === current?.address, to = here && canTalk(x), name = noticeName(x);
       const c = [svg(I[{ friend: 'people', cut: 'plug', moved: 'move' }[x.what] || 'chat']), el('span', {}, name ? el('b', { dir: 'auto' }, name) : '', here || !x.server ? '' : el('small', { dir: 'auto' }, x.server), el('span.say', { dir: 'auto' }, typeof x.k === 'string' && x.name ? [el('bdi', {}, x.name), ': '] : '', noticeText(x))), el('span.end', {}, el('time', {}, day(x.t)), x.n > 1 ? el('em', {}, fa(x.n)) : '')];
-      const li = el('li' + (x.n ? '.hot' : ''), {}, to == null ? el('div', {}, c) : el('button', { type: 'button', onclick: () => { box.hidePopover(); openChat(to); } }, c)); li.dataset.key = x.key; return li;
+      const li = el('li' + (x.n ? '.hot' : ''), {}, !to ? el('div', {}, c) : el('button', { type: 'button', onclick: () => { box.hidePopover(); talkWith(x); } }, c)); li.dataset.key = x.key; return li;
     })) : el('p.empty', {}, tr('خبری نیست.')));
   box.scrollTop = top; if (had) [...box.querySelectorAll('li')].find(l => l.dataset.key === had)?.querySelector('button')?.focus();
 }
