@@ -16,7 +16,7 @@ const I = {
   mic: ['M10 2.5a2.5 2.5 0 0 1 2.5 2.5v4.5a2.5 2.5 0 0 1-5 0V5A2.5 2.5 0 0 1 10 2.5z', 'M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5'], ear: ['M3 12.5V10a7 7 0 0 1 14 0v2.5', 'M3 12.5h2.5V17H5a2 2 0 0 1-2-2zM17 12.5h-2.5V17h.5a2 2 0 0 0 2-2z'], off: 'M3 3l14 14',
   come: ['M11 3.5h4.500v13H11', 'M3 10h8.500M8 6.500l3.5 3.5L8 13.500'], go: ['M8.500 3.5H4.500v13h4', 'M8.500 10H17M13.500 6.500L17 10l-3.5 3.500'], move: 'M3 10h13.500M11.500 5l5 5-5 5', plug: ['M10 3v6', 'M6 5.500a6 6 0 1 0 8 0'], ban: ['M10 3a7 7 0 1 0 0 14a7 7 0 0 0 0-14z', 'M5.200 5.200l9.6 9.600'],
   pin: ['M7 3h6l-.8 5.500 2.800 3H5l2.800-3z', 'M10 11.500V17'], grow: ['M11.500 3.500h5v5M16.500 3.500l-6 6', 'M8.500 16.500h-5v-5M3.500 16.500l6-6'], x: 'M5 5l10 10M15 5L5 15',
-  prev: 'M4 4h2.2v12H4zM16.5 4v12L7 10z', next: 'M13.8 4H16v12h-2.2zM3.5 4v12L13 10z', play: 'M5.5 3.5v13L16.5 10z', pause: 'M5 4h3.6v12H5zM11.4 4H15v12h-3.6z', chat: 'M4 4.500h12a1.5 1.5 0 0 1 1.5 1.500v7a1.5 1.5 0 0 1-1.5 1.500H9l-4 3v-3H4A1.5 1.5 0 0 1 2.5 13V6A1.5 1.5 0 0 1 4 4.500z', fx: ['M3.5 3.500h5v5h-5zM11.5 3.500h5v5h-5zM3.5 11.500h5v5h-5z', 'M14 11.500v5M11.5 14h5'], music: ['M7.5 15V4.500L16 3v10', 'M5.3 17a2.2 2 0 1 0 0-4 2.2 2 0 0 0 0 4zM13.8 15a2.2 2 0 1 0 0-4 2.2 2 0 0 0 0 4z'], cfg: ['M3 6h7M14 6h3M3 14h3M10 14h7', 'M12 4v4M8 12v4'], out: ['M8 3.500H4.500v13H8', 'M12 6.500l3.5 3.5-3.5 3.500M15 10H8'], mix: ['M3 6h3.500l7 8H17M3 14h3.500l2-2.300M11.500 8.300l2-2.300H17', 'M15 4l2 2-2 2M15 12l2 2-2 2'], weak: ['M4 13v3M8 10v6M12 7v9', 'M15 5l3 3M18 5l-3 3'], rep: 'M4 9V7.5A2.5 2.5 0 0 1 6.5 5H15l-2.5-2.500M16 11v1.500a2.5 2.5 0 0 1-2.5 2.500H5l2.5 2.5', plus: 'M10 4v12M4 10h12', spk: ['M3 8v4h3l4 3.500V4.500L6 8z', 'M13 7.500a3.5 3.5 0 0 1 0 5M15.300 5a7 7 0 0 1 0 10'], lock: ['M5 9h10v7H5z', 'M7 9V6.500a3 3 0 0 1 6 0V9'],
+  prev: 'M4 4h2.2v12H4zM16.5 4v12L7 10z', rew: 'M10 5v10l-7-5zM17 5v10l-7-5z', fwd: 'M10 5v10l7-5zM3 5v10l7-5z', next: 'M13.8 4H16v12h-2.2zM3.5 4v12L13 10z', play: 'M5.5 3.5v13L16.5 10z', pause: 'M5 4h3.6v12H5zM11.4 4H15v12h-3.6z', chat: 'M4 4.500h12a1.5 1.5 0 0 1 1.5 1.500v7a1.5 1.5 0 0 1-1.5 1.500H9l-4 3v-3H4A1.5 1.5 0 0 1 2.5 13V6A1.5 1.5 0 0 1 4 4.500z', fx: ['M3.5 3.500h5v5h-5zM11.5 3.500h5v5h-5zM3.5 11.500h5v5h-5z', 'M14 11.500v5M11.5 14h5'], music: ['M7.5 15V4.500L16 3v10', 'M5.3 17a2.2 2 0 1 0 0-4 2.2 2 0 0 0 0 4zM13.8 15a2.2 2 0 1 0 0-4 2.2 2 0 0 0 0 4z'], cfg: ['M3 6h7M14 6h3M3 14h3M10 14h7', 'M12 4v4M8 12v4'], out: ['M8 3.500H4.500v13H8', 'M12 6.500l3.5 3.5-3.5 3.500M15 10H8'], mix: ['M3 6h3.500l7 8H17M3 14h3.500l2-2.300M11.500 8.300l2-2.300H17', 'M15 4l2 2-2 2M15 12l2 2-2 2'], weak: ['M4 13v3M8 10v6M12 7v9', 'M15 5l3 3M18 5l-3 3'], rep: 'M4 9V7.5A2.5 2.5 0 0 1 6.5 5H15l-2.5-2.500M16 11v1.500a2.5 2.5 0 0 1-2.5 2.500H5l2.5 2.5', plus: 'M10 4v12M4 10h12', spk: ['M3 8v4h3l4 3.500V4.500L6 8z', 'M13 7.500a3.5 3.5 0 0 1 0 5M15.300 5a7 7 0 0 1 0 10'], lock: ['M5 9h10v7H5z', 'M7 9V6.500a3 3 0 0 1 6 0V9'],
 };
 let lang = 'fa';
 /** Persian is the key, English is looked up. {0} {1} are filled in after the lookup. */
@@ -496,14 +496,14 @@ const kindOf = p => p.kind || PADS.find(d => d.path === p.path)?.kind || 'mine',
 /** Ours first, also while they are empty, so one sees where a sound can go; then those of the user. */
 const kinds = () => { const has = new Set(prefs.pads.map(kindOf)); return [...Object.keys(KINDS).filter(k => has.has(k) || (k !== 'mine' && k !== 'own')), ...[...has].filter(k => !Object.hasOwn(KINDS, k)).sort((a, b) => a.localeCompare(b))]; };
 /** The last button beside the groups: sounds from myinstants.com. No group can be called this. */
-const FIND = '\0', builtin = p => !!p.path?.startsWith('builtin:');
-/** The first sounds, for the tile beside the call: what the user brought comes before ours. */
-const firstPads = () => [...prefs.pads].sort((a, b) => builtin(a) - builtin(b)).slice(0, 6);
+const FIND = '\0', builtin = p => !!p.path?.startsWith('builtin:'), ready = p => builtin(p) || (p.id in LINKS && kindOf(p) === 'own'); // ready: came with the app
+/** The first sounds, for the tile beside the call: what the user brought comes before what came with the app. */
+const firstPads = () => [...prefs.pads].sort((a, b) => ready(a) - ready(b)).slice(0, 6);
 let kind = '', into = '', found = { q: null, page: 0, list: [], more: false, busy: false, bad: false }, findT, findNo = 0; const loading = new Set();
 function drawPads() {
   if (state) drawTiles();
   const ks = kinds(); if (kind !== FIND && !ks.includes(kind)) kind = '';
-  const pick = k => { const had = $('#kinds').contains(document.activeElement); if (k !== FIND) into = k; kind = k; drawPads(); $('#pads').scrollTop = 0; if (had) $('#kinds [aria-pressed=true]').focus(); };
+  const pick = k => { const had = $('#kinds').contains(document.activeElement); if (k !== FIND) into = k; kind = k; drawPads(); if (k && k !== FIND) stock(k); $('#pads').scrollTop = 0; if (had) $('#kinds [aria-pressed=true]').focus(); };
   $('#kinds').hidden = false; $('#find').hidden = kind !== FIND; $('#fxLuck').hidden = kind === FIND || prefs.pads.filter(p => !kind || kindOf(p) === kind).length < 2;
   $('#kinds').replaceChildren(...['', ...ks, FIND].map(k => el('button' + (k === FIND ? '.find' : ''), { ariaPressed: String(k === kind), dir: 'auto', onclick: () => { pick(k); if (k === FIND) { $('#find input').focus(); if (found.q == null) look(''); } } }, k === FIND ? tr('پیدا کن') : k ? kindName(k) : tr('همه'))));
   if (kind === FIND) return drawFound();
@@ -517,10 +517,10 @@ function drawFound() {
   const on = $('#shelf [aria-pressed=true]') === document.activeElement;
   $('#shelf').replaceChildren(...Object.entries(SHELF).map(([q, t]) => el('button', { type: 'button', ariaPressed: String(q === found.q), onclick: e => { e.currentTarget.focus(); $('#find input').value = ''; clearTimeout(findT); look(q); $('#pads').scrollTop = 0; $('#shelf [aria-pressed=true]')?.focus(); } }, tr(t))));
   if (on) $('#shelf [aria-pressed=true]')?.focus();
-  const has = new Set(prefs.pads.map(p => p.src)), top = $('#pads').scrollTop, was = document.activeElement?.closest?.('.hit')?.dataset.id, at = document.activeElement?.className;
+  const has = new Set(prefs.pads.filter(p => !ready(p)).map(p => p.src)), top = $('#pads').scrollTop, was = document.activeElement?.closest?.('.hit')?.dataset.id, at = document.activeElement?.className;
   const one = f => { const id = '~t' + f.url, own = has.has(f.url); return el('.hit' + (playing.includes(id) ? '.on' : ''), {},
     el('button.try', { title: tr('فقط خودت می‌شنوی'), ariaBusy: loading.has(f.url) ? 'true' : null, onclick: async () => { if (loading.has(f.url)) return; const busy = v => { loading[v ? 'add' : 'delete'](f.url); const b = [...$('#pads').querySelectorAll('.hit')].find(h => h.dataset.id === id)?.firstChild; if (b) b.ariaBusy = v; }; busy('true'); try { await call('sound_try', { url: f.url }); pollFx(); } catch { toast(tr('«{0}» پخش نشد', f.name)); } busy(null); } }, svg(I.play), el('span', { dir: 'auto' }, f.name)),
-    el('button.take', { disabled: own || taking.has(f.url), onclick: e => takeTo(f, e.currentTarget) }, own ? tr('داریش') : tr('اضافه کن'))); };
+    el('button.take', { disabled: own || taking.has(f.url), onclick: e => { const b = e.currentTarget; whichGroup(b, k => take(f, b, k)); } }, own ? tr('داریش') : tr('اضافه کن'))); };
   const list = found.list.map((f, i) => { const e = one(f); e.dataset.id = '~t' + f.url; return e; });
   $('#pads').replaceChildren(...list,
     found.busy ? el('p.empty', { role: 'status' }, tr('داره می‌گرده…')) : found.bad ? el('p.empty', { role: 'status' }, tr({ refused: 'سایت این اتصال رو قبول نکرد', unreachable: 'به سایت وصل نشد' }[found.bad] || 'سایت جواب نداد'), el('button.text', { onclick: () => look(found.q, found.page + 1) }, tr('دوباره'))) : !list.length ? el('p.empty', { role: 'status' }, tr('چیزی پیدا نشد')) : found.more ? el('button.text.more', { onclick: () => look(found.q, found.page + 1) }, tr('بیشتر')) : '',
@@ -535,15 +535,15 @@ async function look(q, page = 1) {
   if (keys && document.activeElement === document.body) ($('#pads').querySelectorAll('.hit .try')[n] || $('#pads .text'))?.focus({ preventScroll: true });
 }
 /** Asks for the group first; the one that was open before the search is marked. */
-function takeTo(f, b) {
-  const m = $('#pop'), to = k => { m.hidePopover(); if (k) take(f, b, k); };
+function whichGroup(b, then) {
+  const m = $('#pop'), to = k => { m.hidePopover(); if (k) then(k); };
   m.replaceChildren(el('h2', {}, tr('بره توی کدوم دسته؟')), ...groups().filter(k => k !== 'own').map(k => el('button.text', { dir: 'auto', ariaCurrent: k === into ? 'true' : null, onclick: () => to(k) }, kindName(k))),
     el('button.text', { onclick: async () => { m.hidePopover(); to(await newGroup()); } }, tr('دسته‌ی تازه…')));
   place(m, b); (m.querySelector('[aria-current]') || m.querySelector('button')).focus();
 }
 const taking = new Set(); // links on their way into a group
 async function take(f, b, to) {
-  if (taking.has(f.url)) return; taking.add(f.url); b.disabled = true; try { const path = await call('sound_keep', { url: f.url }); if (!prefs.pads.some(p => p.src === f.url)) prefs.pads.push({ id: crypto.randomUUID(), kind: to, name: f.name, path, src: f.url, volume: .8 }); save(); toast(tr('رفت توی «{0}»', kindName(to))); }
+  if (taking.has(f.url)) return; taking.add(f.url); b.disabled = true; try { const path = await call('sound_keep', { url: f.url }); if (!prefs.pads.some(p => p.src === f.url && !ready(p))) prefs.pads.push({ id: crypto.randomUUID(), kind: to, name: f.name, path, src: f.url, volume: .8 }); save(); toast(tr('رفت توی «{0}»', kindName(to))); }
   catch { toast(tr('«{0}» دانلود نشد', f.name)); }
   taking.delete(f.url); drawPads();
 }
@@ -571,6 +571,8 @@ let fxT; async function pollFx() { clearTimeout(fxT); const n = (await call('fx_
 /** Every group a sound can be put into, and a new one: its key, or nothing if the user thought better of it. */
 const groups = () => [...new Set([...Object.keys(KINDS), ...kinds()])];
 async function newGroup() { const n = (await ask(tr('اسم دسته'), { ok: tr('بساز') }))?.trim(); return n && (groups().find(k => kindName(k) === n) || (Object.hasOwn(KINDS, n) || n[0] === '=' ? '=' + n : n)); }
+/** Whoever opens a group gets its clips one after the other, so that a press is heard at once. Stops with the group, or when three in a row do not come; one that is gone from the site does not hold up the others. */
+async function stock(k) { let bad = 0; for (const p of prefs.pads.filter(p => kindOf(p) === k && p.src && !p.path)) { if (kind !== k) return; if (!prefs.pads.includes(p)) continue; if (await bring(p)) bad = 0; else if (++bad > 2) return; } }
 function padMenu(p, at) {
   const m = $('#pop'), close = () => m.hidePopover();
   m.replaceChildren(el('h2', { dir: 'auto' }, padName(p)), el('label.row', {}, tr('بلندی'), el('input', { type: 'range', min: 0, max: 1.5, step: .05, value: p.volume, oninput: e => { p.volume = +e.target.value; save(); } })),
@@ -582,12 +584,13 @@ function padMenu(p, at) {
     el('button.text.del', { onclick: () => { close(); if (prefs.enter === p.id) prefs.enter = ''; prefs.pads.splice(prefs.pads.indexOf(p), 1); if (p.src && p.path && !prefs.pads.some(x => x.path === p.path)) call('sound_drop', { path: p.path }); save(); pushKeys(); drawPads(); } }, tr('حذف')));
   place(m, at);
 }
-$('#fxAdd').onclick = async () => {
-  const files = await call('pick'); if (!files.length) return;
-  if (kind === FIND || kind === 'own') kind = 'mine';
-  for (const path of files) prefs.pads.push({ id: crypto.randomUUID(), kind: kind || 'mine', name: path.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), path, volume: .8 });
+/** Files go to the group on screen; where there is none, it is asked for first. */
+$('#fxAdd').onclick = e => kind && kind !== FIND && kind !== 'own' ? addFiles(kind) : whichGroup(e.currentTarget, addFiles);
+async function addFiles(to) {
+  const files = await call('pick'); if (!files.length) return; kind = to;
+  for (const path of files) prefs.pads.push({ id: crypto.randomUUID(), kind: to, name: path.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), path, volume: .8 });
   save(); drawPads();
-};
+}
 
 /* ---------- hotkeys ---------- */
 /** Resolves to a key, null for "none" (Backspace), undefined when cancelled (Esc, or a click beside the button `at`). */
@@ -619,14 +622,18 @@ function onMusic(m) {
   const live = !!music.live !== !!m.live; const came = music.state !== 'on' && m.state === 'on'; music = m; if (came) sendRules(); if (live && state) quietBot(state.clients); $('#musicOn').hidden = !m.playing; drawMusic(); const w = JSON.stringify([m.state, m.cur, m.playing, m.queue?.[m.cur]]); if (w !== onMusic.last) { onMusic.last = w; drawTiles(); drawMini(); }
 }
 function drawMusic() {
-  const m = music, box = $('#pMusic'), here = mine()?.channel, sig = JSON.stringify([m.state, m.queue, m.cur, m.playing, m.repeat, m.dur, m.channel === here, m.by, m.waiting, m.state === 'off' && [botSongs, botAll]]);
-  if (sig === musicSig) { if ($('#mpos')) tickMusic(); return; } musicSig = sig;
+  // While the line is held it stays where it is; what else is new is drawn when it is let go. Taken away, it must not send a place meant for another song.
+  const m = music, bar = $('#mbar'); if (bar?.held && m.state === 'on' && m.queue[m.cur] === bar.song && m.dur === bar.dur) return tickMusic(); if (bar) bar.onchange = null;
+  const box = $('#pMusic'), here = mine()?.channel, sig = JSON.stringify([m.state, m.queue, m.cur, m.playing, m.repeat, m.dur, m.channel === here, m.by, m.waiting, m.state === 'off' && [botSongs, botAll]]);
+  if (sig === musicSig) { if (bar) bar.onchange = placed; if ($('#mpos')) tickMusic(); return; } musicSig = sig;
   if (m.state === 'off') return box.replaceChildren(el('.phead', {}, el('h2', {}, tr('بات موزیک'))), el('.off', {}, el('p', {}, tr('بات یه عضو جدا می‌شه و توی کانال آهنگ پخش می‌کنه. همه با ‎!play و ‎!skip توی چت کنترلش می‌کنن.')), botSongs ? el('p.left', {}, botSongs === 1 ? tr('یه آهنگ از دفعه‌ی قبل توی صفه') : tr('{0} آهنگ از دفعه‌ی قبل توی صفه', fa(botSongs))) : '', el('button.go', { onclick: startBot }, tr('بات رو بیار')), botAll ? sure(tr('خالی کردن صف'), () => { call('bot_forget'); botSongs = botAll = 0; drawMusic(); }) : '',
     el('button.text', { onclick: async () => { const n = await ask(tr('اسم بات'), { value: prefs.botName }); if (n?.trim().length >= 3) { prefs.botName = n.trim(); save(); } } }, tr('تغییر اسم بات'))));
   if (m.state === 'connecting') return box.replaceChildren(el('.phead', {}, el('h2', {}, tr('بات موزیک'))), el('.off', {}, el('p', {}, tr('داره میاد…')), el('button.text', { onclick: () => call('bot_stop') }, tr('بی‌خیال'))));
   const q = m.queue, b = (d, label, cmd, c = '', extra = {}) => el('button' + c, { ariaLabel: label, title: label, onclick: () => bot(cmd), ...extra }, svg(d)), sc = $('#queue')?.scrollTop || 0, all = box.scrollTop;
   box.replaceChildren(el('.phead', {}, el('h2', {}, tr('بات موزیک')), el('button.text', { onclick: () => call('bot_stop') }, tr('بره بیرون'))),
-    el('div', { id: 'now' }, el('b', {}, m.cur != null ? q[m.cur] : q.length ? tr('تموم شد') : tr('آهنگ اضافه کن')), el('.prog', { id: 'mbar', hidden: !m.dur }, el('i')), el('small', { id: 'mpos' })),
+    el('div', { id: 'now' }, el('b', {}, m.cur != null ? q[m.cur] : q.length ? tr('تموم شد') : tr('آهنگ اضافه کن')), 
+      m.dur ? el('input', { id: 'mbar', type: 'range', min: 0, max: Math.floor(m.dur), step: 1, ariaLabel: tr('جای آهنگ'), oninput: e => { e.target.held = true; tickMusic(); }, onchange: placed, onpointerup: letGo, onblur: letGo }) : '',
+      el('.at', {}, m.dur ? wind(-10) : '', el('small', { id: 'mpos' }), m.dur ? wind(10) : '')),
     el('.ctl', {}, b(I.prev, tr('قبلی'), { op: 'prev' }), b(m.playing ? I.pause : I.play, m.playing ? tr('مکث') : tr('پخش'), { op: 'toggle' }, '.main', { disabled: !q.length }), b(I.next, tr('بعدی'), { op: 'next' }), b(I.mix, tr('قاطی کردن صف'), { op: 'shuffle' }, '.rep', { disabled: q.length < 3 }), b(I.rep, tr('تکرار صف'), { op: 'repeat', on: !m.repeat }, '.rep', { ariaPressed: String(m.repeat) })),
     el('label.row.foot', {}, tr('بلندی'), el('input', { type: 'range', min: 0, max: 1, step: .02, value: m.volume, oninput: e => { prefs.botVolume = +e.target.value; bot({ op: 'volume', volume: prefs.botVolume }); save(); } })),
     q.length ? el('.qhead', {}, el('h3', {}, tr('توی صف'), el('small', {}, q.length.toLocaleString(lang === 'fa' ? 'fa' : 'en'))), sure(tr('خالی کردن صف'), () => bot({ op: 'clear' }))) : '',
@@ -636,9 +643,13 @@ function drawMusic() {
       el('button.text', { onclick: async () => { const u = (await ask(tr('لینک مستقیم آهنگ یا رادیو'), { dir: 'ltr', placeholder: 'https://…/song.mp3', ok: tr('اضافه کن') }))?.trim(); if (!u) return; if (/^(https?:\/\/([\w-]+\.)*(spotify\.com|soundcloud\.com|youtube\.com|youtu\.be)\/|spotify:)/i.test(u)) { if (/^http/i.test(u)) call('open_link', { url: u }); return appSound(); } /^https?:\/\//.test(u) ? bot({ op: 'add', items: [u] }) : toast(tr('لینک باید با http شروع بشه')); } }, tr('افزودن لینک')),
       el('button.text', { onclick: e => botRules(e.currentTarget) }, tr('فرمان‌های چت')),
       m.channel !== here && el('button.text.wide', { onclick: () => bot({ op: 'come', channel: Number(here) }) }, tr('بیاد پیش من'))));
-  $('#queue').scrollTop = sc; box.scrollTop = all; tickMusic();
+  Object.assign($('#mbar') || {}, { song: q[m.cur], dur: m.dur }); $('#queue').scrollTop = sc; box.scrollTop = all; tickMusic();
 }
-function tickMusic() { const m = music; $('#mpos').textContent = m.waiting && m.playing ? tr('منتظره {0} باز شه', iso(m.queue[m.cur])) : m.live && m.playing ? (m.quiet ? tr('از این برنامه صدایی نمیاد؛ پخشش کن') : tr('کانال داره می‌شنوه')) : m.cur == null ? '' : mmss(m.pos) + (m.dur ? tr(' از ') + mmss(m.dur) : ''); $('#mbar').style.setProperty('--p', m.dur ? Math.min(1, m.pos / m.dur) : 0); }
+/** Ten seconds back or on. The new place is shown at once, the bot confirms it a moment later. */
+const wind = by => { const t = tr(by < 0 ? '۱۰ ثانیه عقب' : '۱۰ ثانیه جلو'); return el('button', { ariaLabel: t, title: t, onclick: () => { music.pos = Math.max(0, Math.min(music.dur, music.pos + by)); bot({ op: 'wind', by }); tickMusic(); } }, svg(by < 0 ? I.rew : I.fwd)); };
+function placed(e) { e.target.held = false; music.pos = +e.target.value; bot({ op: 'seek', pos: music.pos }); drawMusic(); }
+function letGo(e) { e.target.held = false; setTimeout(drawMusic); } // a change comes right after it and goes first
+function tickMusic() { const m = music, bar = $('#mbar'), at = bar?.held ? +bar.value : m.pos; $('#mpos').textContent = m.waiting && m.playing ? tr('منتظره {0} باز شه', iso(m.queue[m.cur])) : m.live && m.playing ? (m.quiet ? tr('از این برنامه صدایی نمیاد؛ پخشش کن') : tr('کانال داره می‌شنوه')) : m.cur == null ? '' : mmss(at) + (m.dur ? tr(' از ') + mmss(m.dur) : ''); if (bar) { bar.value = at; bar.ariaValueText = mmss(at); fill(bar); } }
 /** What others may do with the bot from the chat. Your own `!play` always works; it knows you by your identity. */
 function sendRules() { bot({ op: 'rules', ...prefs.botRules, owner: mine()?.uid || '', fa: lang === 'fa' }); }
 function botRules(at) {
@@ -649,7 +660,7 @@ function botRules(at) {
     el('p', {}, tr('هرکی اسم آهنگ رو بگه، بات توی این پوشه دنبالش می‌گرده.')), el('.cmdlist', {}, BOTCMDS.flatMap(([c, t]) => [el('code', { dir: 'ltr' }, c), el('span', {}, tr(t))])));
   place(p, at);
 }
-const BOTCMDS = [['!play', 'اسم آهنگ یا لینک'], ['!skip', 'بعدی، با رأی بقیه'], ['!queue', 'صف'], ['!np', 'چی پخش می‌شه'], ['!pause', 'مکث'], ['!resume', 'ادامه'], ['!prev', 'قبلی'], ['!vol 40', 'بلندی'], ['!remove 2', 'حذف از صف'], ['!clear', 'خالی کردن صف'], ['!shuffle', 'قاطی کردن صف'], ['!loop', 'تکرار صف']];
+const BOTCMDS = [['!play', 'اسم آهنگ یا لینک'], ['!skip', 'بعدی، با رأی بقیه'], ['!queue', 'صف'], ['!np', 'چی پخش می‌شه'], ['!pause', 'مکث'], ['!resume', 'ادامه'], ['!prev', 'قبلی'], ['!seek 1:30', 'برو به این‌جای آهنگ'], ['!vol 40', 'بلندی'], ['!remove 2', 'حذف از صف'], ['!clear', 'خالی کردن صف'], ['!shuffle', 'قاطی کردن صف'], ['!loop', 'تکرار صف']];
 function startBot() { call('bot_start', { name: prefs.botName, volume: prefs.botVolume }).catch(e => toast(ERR[e] ? tr(ERR[e]) : String(e))); }
 
 /* ---------- dock ---------- */
@@ -850,13 +861,13 @@ async function appear() { void body.offsetHeight; await Promise.race([document.f
   [botSongs, botAll] = b.songs || [0, 0]; version = b.version || ''; if (!known) prefs.news = version; const since = { 5: PADS.length, 4: PADS.length, 3: PADS.length, 2: 30 }[prefs.padSet] ?? 6;
   if (p.pads && !(prefs.padSet > 3)) for (const x of p.pads) for (const k of since < PADS.length ? ['meme', 'mood', 'own'] : ['own']) if (x.kind === KINDS[k] || x.kind === EN[KINDS[k]]) x.kind = k; // a group of the user that is one of ours now
   if (p.pads) prefs.pads = [...p.pads, ...structuredClone(PADS.slice(since)).filter(d => !p.pads.some(x => x.path === d.path))];
-  // Up to 0.18 our own clips filled the groups; now they have one of their own. What the user brought stands first.
+  // What came with the app stands in one group. What the user brought stands first.
   if (!(prefs.padSet > 3)) {
     const ours = builtin, l = prefs.pads; for (const x of l) if (ours(x) && (!x.kind || Object.hasOwn(KINDS, x.kind))) x.kind = 'own';
-    prefs.pads = [...l.filter(x => !ours(x)), ...l.filter(ours)];
+    prefs.pads = [...l.filter(x => !ours(x)), ...structuredClone(SITE).filter(d => !l.some(x => x.src === d.src)), ...l.filter(ours)];
   }
-  // 0.19 and 0.20 filled the other groups with links to the site. He wants them empty until the user adds something; a link that was given a key, a name, another group or loudness, or is the entrance, was made one's own and stays.
-  if (p.pads && !(prefs.padSet > 4)) { prefs.pads = prefs.pads.filter(x => { const d = x.src && LINKS[x.id]; return !d || x.key || prefs.enter === x.id || x.name !== d[0] || x.kind !== d[1] || x.volume !== .8; }); save(); }
+  // 0.19 and 0.20 filled the other groups with links to the site; he wants those empty until the user adds something. One that the user moved elsewhere stays there.
+  if (p.pads && !(prefs.padSet > 4)) { for (const x of prefs.pads) if (x.kind && x.kind === LINKS[x.id]) x.kind = 'own'; save(); }
   prefs.padSet = 5;
   if (!prefs.led) { prefs.led = true; prefs.theme = 'artech'; } // settings from before 0.9 start with the default; a choice made after that is kept
   $('#connect').nickname.value = prefs.nickname; $('#fxLocal').value = prefs.audio.fx_local; const want = prefs.panel;

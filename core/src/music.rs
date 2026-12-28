@@ -18,6 +18,8 @@ pub enum MusicCmd {
     /// The sound of a running program, at once. It stands in the queue only once.
     Listen { pid: u32, name: String },
     Toggle, Next, Prev,
+    /// To this second of the song, or so many seconds further (back, if below zero).
+    Seek { pos: f32 }, Wind { by: f32 },
     Jump { index: usize },
     Remove { index: usize },
     Clear,
@@ -97,18 +99,20 @@ fn listen(pid: u32, name: String, wait: bool, stop: Arc<AtomicBool>) -> Receiver
 
 fn loud(f: &[f32]) -> bool { f.iter().any(|v| v.abs() > 1e-3) }
 
-/// `from`: where it was the last time, only for files; a link begins anew.
-fn decode(loc: String, care: bool, from: Option<f32>, stop: Arc<AtomicBool>) -> Receiver<Msg> {
+/// `from`: where it was the last time, or where somebody wants it (`hard`). A link has to be read up to there first.
+/// The length of a song can be a guess and some files know no places: then it is listened through up to there, and it may turn out to be over.
+fn decode(loc: String, care: bool, from: Option<f32>, hard: bool, stop: Arc<AtomicBool>) -> Receiver<Msg> {
     if let Some((pid, n)) = apps::parse(&loc) { return listen(pid, n.into(), from.is_some(), stop); }
     let (tx, rx) = sync_channel(75); // 1.5 s ahead
     std::thread::spawn(move || {
-        let open = || Source::song(&loc, care, stop.clone()); let mut at = 0.0;
-        let s = open().and_then(|mut s| match from.filter(|f| *f > 1.0 && !is_url(&loc)) { Some(f) => match s.seek(f) { Some(a) => { at = a; Ok(s) } None => open() }, None => Ok(s) });
+        let open = || Source::song(&loc, care, stop.clone()); let (mut at, mut past) = (0.0, 0);
+        let s = open().and_then(|mut s| match from.filter(|f| *f > 0.0) { Some(f) => match s.seek(f) { Some(a) => { at = a; Ok(s) } None => { if hard { at = f; past = (f * 48000.0) as usize * 2; } open() } }, None => Ok(s) });
         let mut s = match s { Ok(s) => s, Err(e) => { let _ = tx.send(Msg::Fail(e.to_string())); return; } };
         let _ = tx.send(Msg::Meta(s.duration, at));
         let mut b = Vec::new();
         loop {
             let more = s.next(&mut b);
+            if past > 0 { let n = past.min(b.len()); b.drain(..n); past -= n; }
             if !more && !b.is_empty() { let n = b.len().div_ceil(1920) * 1920; b.resize(n, 0.0); }
             let n = b.len() / 1920 * 1920;
             for c in b[..n].chunks(1920) { if stop.load(Relaxed) || tx.send(Msg::Pcm(c.to_vec())).is_err() { return; } }
@@ -141,6 +145,9 @@ pub struct Player {
     fails: usize,
     /// A program that is not open yet.
     waiting: bool,
+    /// A file or link of which nothing is known yet, and what came of it while it was paused.
+    opening: bool,
+    early: Option<Msg>,
     /// 20 ms pieces without a sound, while a program is played.
     still: u32,
     pub dirty: bool,
@@ -157,7 +164,7 @@ pub struct Player {
 
 impl Player {
     pub fn new(volume: f32) -> Self {
-        Self { queue: vec![], cur: None, playing: false, repeat: false, volume, pos: 0.0, dur: None, rx: None, stop: Default::default(), fails: 0, waiting: false, still: 0, dirty: true, error: None, theirs: false, later: None, votes: HashSet::new(), rules: Rules::default(), seed: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) | 1 }
+        Self { queue: vec![], cur: None, playing: false, repeat: false, volume, pos: 0.0, dur: None, rx: None, stop: Default::default(), fails: 0, waiting: false, opening: false, early: None, still: 0, dirty: true, error: None, theirs: false, later: None, votes: HashSet::new(), rules: Rules::default(), seed: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) | 1 }
     }
     /// The queue of the last time. It does not play before `wake`.
     pub fn recall(&mut self, k: Kept) {
@@ -165,22 +172,27 @@ impl Player {
         for (i, s) in self.queue.iter_mut().enumerate() { s.ask = apps::parse(&s.loc).is_some() && !self.later.is_some_and(|l| l.0 == i && l.2); }
         if self.later.is_some_and(|l| self.queue[l.0].ask) { self.later = None; }
     }
-    pub fn wake(&mut self) { if let (Some((i, pos, on)), None) = (self.later.take(), self.cur) { self.begin(i, Some(pos)); self.playing = on; } }
+    pub fn wake(&mut self) { if let (Some((i, pos, on)), None) = (self.later.take(), self.cur) { let link = is_url(&self.queue[i].loc); self.begin(i, (!link).then_some(if pos > 1.0 { pos } else { 0.0 }), false); if !link { self.pos = pos; } /* a link begins anew */ self.playing = on; } }
     pub fn kept(&self) -> Kept { Kept { queue: self.queue.clone(), cur: self.cur, pos: self.pos, playing: self.playing, repeat: self.repeat } }
     /// From here, past what only the owner may start.
-    pub fn start(&mut self, mut i: usize) { while self.queue.get(i).is_some_and(|s| s.ask) { i += 1; } self.begin(i, None) }
+    pub fn start(&mut self, mut i: usize) { while self.queue.get(i).is_some_and(|s| s.ask) { i += 1; } self.begin(i, None, false) }
     /// The same from the owner's own window: the song it leads to may be a program of an earlier day.
     pub fn order(&mut self, c: MusicCmd) {
         let i = match &c { MusicCmd::Toggle if self.cur.is_none() => Some(0), MusicCmd::Next => Some(self.cur.map_or(0, |c| c + 1)), MusicCmd::Prev => self.cur.map(|c| c.saturating_sub(1)), MusicCmd::Jump { index } => Some(*index), _ => None };
         if let Some(s) = i.and_then(|i| self.queue.get_mut(i)) { s.ask = false; } self.apply(c);
     }
-    fn begin(&mut self, i: usize, from: Option<f32>) {
+    fn begin(&mut self, i: usize, from: Option<f32>, hard: bool) {
         self.stop.store(true, Relaxed);
-        self.rx = None; self.waiting = false; self.still = 0; self.pos = 0.0; self.dur = None; self.dirty = true; self.votes.clear();
+        self.rx = None; self.early = None; self.opening = false; self.waiting = false; self.still = 0; self.pos = 0.0; self.dur = None; self.dirty = true; self.votes.clear();
         if i >= self.queue.len() { self.cur = None; self.playing = false; return; }
         self.stop = Default::default();
-        self.rx = Some(decode(self.queue[i].loc.clone(), self.queue[i].care, from, self.stop.clone()));
-        self.waiting = apps::parse(&self.queue[i].loc).is_some(); self.cur = Some(i); self.playing = true;
+        self.rx = Some(decode(self.queue[i].loc.clone(), self.queue[i].care, from, hard, self.stop.clone()));
+        self.waiting = apps::parse(&self.queue[i].loc).is_some(); self.opening = !self.waiting; self.cur = Some(i); self.playing = true;
+    }
+    /// Only where the length is known: not in a program or a radio. Paused stays paused, and who voted for the next song still did.
+    fn seek(&mut self, to: f32) {
+        let (Some(i), Some(d), true) = (self.cur, self.dur, to.is_finite()) else { return }; let to = to.clamp(0.0, (d - 0.5).max(0.0));
+        let (on, votes) = (self.playing, std::mem::take(&mut self.votes)); self.begin(i, Some(to), true); (self.playing, self.votes, self.pos, self.dur) = (on, votes, to, Some(d));
     }
     pub fn skip(&mut self) {
         let n = self.cur.map_or(0, |c| c + 1);
@@ -198,6 +210,8 @@ impl Player {
             MusicCmd::Toggle => if self.cur.is_none() { self.fails = 0; self.start(0) } else { self.playing = !self.playing },
             MusicCmd::Next => { self.fails = 0; self.skip() }
             MusicCmd::Prev => { self.fails = 0; let c = self.cur.unwrap_or(0); self.start(if self.pos > 3.0 { c } else { c.saturating_sub(1) }) }
+            MusicCmd::Seek { pos } => self.seek(pos),
+            MusicCmd::Wind { by } => self.seek(self.pos + by),
             MusicCmd::Jump { index } => { self.fails = 0; self.start(index) }
             MusicCmd::Remove { index } => if index < self.queue.len() {
                 self.queue.remove(index);
@@ -215,11 +229,14 @@ impl Player {
     fn add(&mut self, s: Song) { let n = self.queue.len(); self.queue.push(s); if self.cur.is_none() { self.fails = 0; self.start(n); } self.dirty = true; }
     /// The next 20 ms, if there is something to play.
     pub fn frame(&mut self) -> Option<Vec<f32>> {
-        if !self.playing { return None; }
+        if !self.playing {
+            if self.opening { match self.rx.as_ref()?.try_recv() { Ok(Msg::Meta(d, at)) => { self.dur = d; self.pos = at; self.opening = false; self.dirty = true; } Ok(m) => { self.early = Some(m); self.opening = false; } Err(_) => {} } } // so it can be wound while it is paused
+            return None;
+        }
         self.still += 1;
         loop {
-            match self.rx.as_ref()?.try_recv() {
-                Ok(Msg::Meta(d, at)) => { self.dur = d; self.pos = at; self.waiting = false; self.dirty = true; }
+            match self.early.take().map_or_else(|| self.rx.as_ref().map_or(Err(TryRecvError::Empty), |r| r.try_recv()), Ok) {
+                Ok(Msg::Meta(d, at)) => { self.opening = false; self.dur = d; self.pos = at; self.waiting = false; self.dirty = true; }
                 Ok(Msg::Pcm(mut p)) => {
                     self.pos += 0.02; if self.pos > 1.0 { self.fails = 0; }
                     if loud(&p) { self.still = 0; }
@@ -287,6 +304,15 @@ impl Player {
                 Say::Text(if self.rules.fa { format!("⏭ {} از {}؛ بقیه هم ‎!skip بنویسن", self.votes.len(), need) } else { format!("⏭ {} of {}: others write !skip, too", self.votes.len(), need) })
             }
             "!prev" | "!back" | "!قبلی" => { self.apply(MusicCmd::Prev); Say::Nothing }
+            "!seek" | "!ff" | "!برو" => {
+                let (sign, t) = match rest.chars().next() { Some('+') => (1.0, &rest[1..]), Some('-') => (-1.0, &rest[1..]), _ => (0.0, &rest[..]) };
+                let secs = t.trim().split(':').try_fold(0usize, |a, p| a.checked_mul(60)?.checked_add(number(p)?)).filter(|_| t.matches(':').count() < 3);
+                match secs { _ if self.cur.is_none() || self.opening => Say::Nothing, _ if self.dur.is_none() => Say::Text(self.t("This one cannot be wound.", "این یکی عقب و جلو نمی‌شه.")), Some(s) => {
+                        // To the end is as good as !skip, and that needs the others.
+                        let to = if sign == 0.0 { s as f32 } else { self.pos + sign * s as f32 }; if to > self.pos && !own && ears.len() > 2 { return Say::Text(self.t("Only who added the song can move it forward. Try !skip.", "فقط کسی که آهنگ رو گذاشته می‌تونه ببردش جلو. ‎!skip رو امتحان کن.")); }
+                        self.apply(MusicCmd::Seek { pos: to }); Say::Nothing
+                    } None => Say::Text(self.t("Where to? For example !seek 1:30 or !seek +10", "کجا؟ مثلاً ‎!seek 1:30 یا ‎!seek +10")) }
+            }
             "!pause" | "!stop" | "!بسه" => { self.playing = false; self.dirty = true; Say::Nothing }
             "!resume" | "!ادامه" => { if !self.playing { self.apply(MusicCmd::Toggle); } Say::Nothing }
             "!vol" | "!volume" | "!صدا" => match number(&rest) { Some(v) => { self.apply(MusicCmd::Volume { volume: v.min(100) as f32 / 100.0 }); Say::Nothing } None => Say::Text(format!("{:.0}%", self.volume * 100.0)) },
@@ -304,7 +330,7 @@ impl Player {
             }
             // Everybody clears away their own.
             "!clear" | "!خالی" => { let c = self.cur; let mut i = 0; self.queue.retain(|s| { let stays = Some(i) == c || c.is_some_and(|c| i < c) || !(who.owner || s.by == who.uid); i += 1; stays }); self.dirty = true; Say::Nothing }
-            "!help" | "!کمک" => Say::Text(self.t("♪ !play name or link · !skip · !queue · !np · !pause · !resume · !prev · !vol 40 · !remove 2 · !clear · !shuffle · !loop", "‎!play اسم یا لینک · ‎!skip بعدی · ‎!queue صف · ‎!np چی پخش می‌شه · ‎!pause · ‎!resume · ‎!prev قبلی · ‎!vol 40 · ‎!remove 2 · ‎!clear · ‎!shuffle قاطی · ‎!loop تکرار")),
+            "!help" | "!کمک" => Say::Text(self.t("♪ !play name or link · !skip · !queue · !np · !pause · !resume · !prev · !seek 1:30 · !vol 40 · !remove 2 · !clear · !shuffle · !loop", "‎!play اسم یا لینک · ‎!skip بعدی · ‎!queue صف · ‎!np چی پخش می‌شه · ‎!pause · ‎!resume · ‎!prev قبلی · ‎!seek 1:30 · ‎!vol 40 · ‎!remove 2 · ‎!clear · ‎!shuffle قاطی · ‎!loop تکرار")),
             _ => Say::Nothing,
         }
     }
@@ -451,6 +477,41 @@ mod tests {
         for pos in [99.0, f32::NAN, -3.0] { let mut q = back(&Kept { pos, repeat: false, ..k.clone() }); assert_eq!(pull(&mut q, 9999), 200, "{pos}"); }
         // A song that was added before the bot was there comes first.
         let mut q = Player::new(1.0); q.recall(k); q.apply(MusicCmd::Add { items: vec![wav("hs_m.wav", 1.0)] }); q.wake(); assert_eq!((q.cur, q.queue.len()), (Some(2), 3));
+    }
+    #[test]
+    fn a_song_is_wound() {
+        let mut p = Player::new(1.0); p.apply(MusicCmd::Seek { pos: 3.0 }); assert!(p.cur.is_none());
+        p.apply(MusicCmd::Add { items: vec![wav("hs_seek.wav", 10.0), wav("hs_seek2.wav", 1.0)] }); p.apply(MusicCmd::Seek { pos: 3.0 }); assert!(p.pos == 0.0, "not open yet"); pull(&mut p, 5); p.votes.insert("a".into());
+        let near = |p: &Player, t: f32| (p.pos - t).abs() < 0.06;
+        p.apply(MusicCmd::Seek { pos: 6.0 }); assert!(near(&p, 6.0) && p.dur == Some(10.0) && p.votes.len() == 1); pull(&mut p, 50); assert!(near(&p, 7.0), "{}", p.pos);
+        p.apply(MusicCmd::Wind { by: -5.0 }); p.apply(MusicCmd::Wind { by: 1.0 }); pull(&mut p, 1); assert!(near(&p, 3.02), "{}", p.pos); // twice at once
+        p.apply(MusicCmd::Toggle); p.apply(MusicCmd::Seek { pos: 8.0 }); assert!(!p.playing && near(&p, 8.0) && p.frame().is_none()); p.apply(MusicCmd::Toggle); pull(&mut p, 1); assert!(near(&p, 8.02), "{}", p.pos);
+        p.apply(MusicCmd::Wind { by: -99.0 }); pull(&mut p, 1); assert!(near(&p, 0.02)); p.apply(MusicCmd::Seek { pos: f32::NAN }); assert!(near(&p, 0.02));
+        for (t, at) in [("!seek 0:07", 7.0), ("!seek -۲", 5.0), ("!seek +1", 6.0), ("!seek 4", 4.0)] { assert_eq!(p.chat(t, &who("me"), &ears(3)), Say::Nothing); assert!(near(&p, at), "{t} {}", p.pos); pull(&mut p, 1); p.pos = at; }
+        for t in ["!seek", "!seek x", "!seek 1:", "!seek 99999999999999999999", "!seek 1:1:1:1", "!seek +"] { assert!(said(p.chat(t, &who("a"), &ears(3))).starts_with("Where")); }
+        pull(&mut p, 1); assert!(said(p.chat("!seek 9", &who("a"), &ears(3))).starts_with("Only who") && p.pos < 5.0); assert_eq!(p.chat("!seek 1", &who("a"), &ears(3)), Say::Nothing); assert!(near(&p, 1.0)); pull(&mut p, 1); assert_eq!(p.chat("!seek 5", &who("a"), &ears(2)), Say::Nothing); pull(&mut p, 1);
+        p.apply(MusicCmd::Seek { pos: 99.0 }); assert_eq!((pull(&mut p, 35), p.cur), (35, Some(1))); // the last half second, then the next one
+    }
+    /// A file that says it is longer than it is (half downloaded): past its end it is over, it does not begin again.
+    #[test]
+    fn a_length_that_is_not_true() {
+        let f = wav("hs_cut.wav", 10.0); let b = std::fs::read(&f).unwrap(); std::fs::write(&f, &b[..b.len() / 2]).unwrap();
+        let mut p = Player::new(1.0); p.apply(MusicCmd::Add { items: vec![f, wav("hs_cut2.wav", 1.0)] }); pull(&mut p, 1); assert_eq!(p.dur, Some(10.0)); p.apply(MusicCmd::Seek { pos: 3.0 }); pull(&mut p, 1); assert!(p.pos > 2.9 && p.cur == Some(0)); p.apply(MusicCmd::Seek { pos: 8.0 }); pull(&mut p, 1); assert_eq!(p.cur, Some(1));
+    }
+    /// It comes back paused: the place and the length are known, it can be wound, and going away again does not lose the place.
+    #[test]
+    fn paused_from_the_last_time_it_can_be_wound() {
+        let mut p = Player::new(1.0); p.recall(Kept { queue: vec![Song { loc: wav("hs_pz.wav", 10.0), ..Default::default() }], cur: Some(0), pos: 4.0, playing: false, repeat: false }); p.wake(); assert_eq!(p.kept().pos, 4.0);
+        for _ in 0..500 { p.frame(); if p.dur.is_some() { break; } std::thread::sleep(Duration::from_millis(2)); } assert!(p.dur == Some(10.0) && (p.pos - 4.0).abs() < 0.06 && !p.playing);
+        p.apply(MusicCmd::Wind { by: 3.0 }); p.apply(MusicCmd::Toggle); pull(&mut p, 1); assert!((p.pos - 7.02).abs() < 0.06, "{}", p.pos);
+        let mut p = Player::new(1.0); p.recall(Kept { queue: vec![Song { loc: "/nope/x.mp3".into(), ..Default::default() }], cur: Some(0), pos: 4.0, playing: false, repeat: false }); p.wake(); std::thread::sleep(Duration::from_millis(100)); assert!(p.frame().is_none() && p.cur == Some(0) && p.error.is_none()); p.apply(MusicCmd::Toggle); p.frame(); assert!(p.error.is_some() && p.cur.is_none());
+    }
+    /// A link cannot be asked for from the middle, so it is read up to there.
+    #[test]
+    fn a_link_is_wound() {
+        let f = std::fs::read(wav("hs_link.wav", 150.0)).unwrap(); let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); let a = l.local_addr().unwrap();
+        std::thread::spawn(move || for s in l.incoming() { use std::io::{Read, Write}; let mut s = s.unwrap(); let _ = s.read(&mut [0; 1024]); let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {}\r\n\r\n", f.len()).as_bytes()); let _ = s.write_all(&f); });
+        let mut p = Player::new(1.0); p.apply(MusicCmd::Add { items: vec![format!("http://{a}/a.wav")] }); pull(&mut p, 3); for t in [140.0, 2.0] { /* 140 s are 27 MB */ p.apply(MusicCmd::Seek { pos: t }); assert_eq!(pull(&mut p, 1), 1); assert!((p.pos - t).abs() < 0.06, "{} {t}", p.pos); }
     }
     #[test]
     fn a_program_is_waited_for_only_if_it_was_playing() {

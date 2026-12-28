@@ -14,11 +14,11 @@ use symphonia::core::{
 /// this much without any sound (pictures in front of a song are large).
 const DRY: u64 = 16 << 20;
 #[derive(Clone, Default)]
-struct Leash { stop: Arc<AtomicBool>, dry: Arc<AtomicU64> }
+struct Leash { stop: Arc<AtomicBool>, dry: Arc<AtomicU64>, /** On the way to a place in the song: a lot goes by without a sound. */ far: Arc<AtomicBool> }
 struct HttpSource(Mutex<Box<dyn Read + Send + Sync>>, Leash);
 impl Read for HttpSource {
     fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
-        if self.1.stop.load(Relaxed) || self.1.dry.load(Relaxed) > DRY { return Err(std::io::Error::other("enough")); }
+        if self.1.stop.load(Relaxed) || self.1.dry.load(Relaxed) > DRY * if self.1.far.load(Relaxed) { 32 } else { 1 } { return Err(std::io::Error::other("enough")); }
         let n = self.0.get_mut().unwrap().read(b)?; self.1.dry.fetch_add(n as u64, Relaxed); Ok(n)
     }
 }
@@ -72,7 +72,7 @@ impl Source {
         let t = fmt.tracks().iter().find(|t| t.codec_params.codec != CODEC_TYPE_NULL && t.codec_params.sample_rate.is_some())
             .ok_or_else(|| anyhow!("not-audio"))?;
         let duration = match (t.codec_params.n_frames, t.codec_params.sample_rate) {
-            (Some(n), Some(r)) => Some(n as f32 / r as f32), _ => None };
+            (Some(n), Some(r)) => Some(n as f32 / r as f32).filter(|d| *d > 0.0), _ => None };
         let dec = symphonia::default::get_codecs().make(&t.codec_params, &Default::default())?;
         Ok(Self { track: t.id, dec, fmt, rs: None, leash, duration })
     }
@@ -80,7 +80,7 @@ impl Source {
     /// Goes on from there, or says that it cannot; then it has to be opened again. Where it is now, in seconds.
     pub fn seek(&mut self, to: f32) -> Option<f32> {
         if self.duration.is_some_and(|d| to >= d) { return None; }
-        let at = self.fmt.seek(SeekMode::Accurate, SeekTo::Time { time: Time::from(f64::from(to)), track_id: Some(self.track) }).ok()?; self.dec.reset(); self.rs = None;
+        self.leash.far.store(true, Relaxed); let at = self.fmt.seek(SeekMode::Accurate, SeekTo::Time { time: Time::from(f64::from(to)), track_id: Some(self.track) }); self.leash.far.store(false, Relaxed); self.leash.dry.store(0, Relaxed); let at = at.ok()?; self.dec.reset(); self.rs = None;
         let t = self.fmt.tracks().iter().find(|t| t.id == self.track)?; Some(t.codec_params.time_base.map_or(to, |b| { let t = b.calc_time(at.actual_ts); t.seconds as f32 + t.frac as f32 }))
     }
 

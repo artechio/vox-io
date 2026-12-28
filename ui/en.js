@@ -208,7 +208,7 @@ const EN = {
  "فقط صدای خودت بره": "Let only your voice through",
  "فقط صدای خودم": "Only my voice",
  "فهمیدم": "Got it",
- "قبلی": "Back",
+ "قبلی": "Back", "جای آهنگ": "Position in the song", "۱۰ ثانیه عقب": "Back 10 seconds", "۱۰ ثانیه جلو": "Forward 10 seconds", "برو به این‌جای آهنگ": "Go to this point of the song", "بات موزیک: عقب و جلو بردن آهنگ": "Music bot: move back and forth in a song", "عقب و جلو بردن آهنگ": "Moving around in a song", "آهنگ رو ببر جلو یا عقب": "Move to any point of the song", "خط زیر اسم آهنگ رو بکش. دکمه‌های کنارش ۱۰ ثانیه می‌برن عقب و جلو.": "Drag the line under its name. The buttons beside the time move it by 10 seconds.",
  "قطع صدای بقیه": "Silence everyone",
  "قوی": "Strong",
  "لیزر": "Laser",

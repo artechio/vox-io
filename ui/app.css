@@ -216,6 +216,8 @@ body[data-panel=chat] #pChat,body[data-panel=fx] #pFx,body[data-panel=music] #pM
 #now{margin:2px 14px 12px;padding:18px;background:var(--hatch),var(--cell2)}
 #now b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:19px;font-weight:500;line-height:1.4;overflow:hidden;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:var(--al)}
 #now small{color:var(--dim);display:block}
+/* A song runs from left to right in both languages, like the buttons below it. */
+#mbar{direction:ltr;--to:to right;--bar:#fff;display:block;margin:12px 0 2px;background:linear-gradient(90deg,var(--bar) var(--v,0%),#80808052 0) center/100% 6px no-repeat}.at{display:flex;direction:ltr;align-items:center;justify-content:space-between;min-height:30px}.at small{direction:rtl;flex:1;text-align:center}[dir=ltr] .at small{direction:ltr}.at small:only-child{text-align:var(--al)}.at button{width:36px;height:30px;display:grid;place-items:center;color:var(--dim);background:none}.at button:hover{color:var(--text);background:var(--cell3)}.at svg{width:15px;fill:currentColor}
 .prog{height:6px;margin:16px 0 7px;overflow:hidden;background:#ffffff1f;mask:linear-gradient(90deg,#000 1px,#0000 1px) 0 0/4px 100%}.prog i{display:block;height:100%;background:#fff;transform-origin:var(--al);transform:scaleX(var(--p,0))}
 .ctl{display:flex;gap:6px;padding:0 14px 6px;direction:ltr}
 .ctl button{flex:1;height:48px;background:var(--cell2);display:grid;place-items:center}.ctl button:hover{background:var(--cell3)}

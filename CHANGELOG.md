@@ -2,6 +2,7 @@
 
 ## 0.20.1
 - Soundboard: you choose the group a sound goes into
+- Music bot: move back and forth in a song
 
 ## 0.20.0
 - Invite links that bring a friend straight into your channel

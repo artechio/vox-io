@@ -27,7 +27,7 @@
 
   .msg p{color:#2a3038}:is(.msg a,.note a,#chatTabs button.new,.ctl button[aria-pressed=true],#dlg li .text){color:#2159ab}
   .pad{background:linear-gradient(170deg,#fafbfc,#eceef1);box-shadow:var(--rim)}.pad:hover{background:#dfe2e7}.pad.on{background:radial-gradient(120% 100% at 50% 110%,#8db1e6,var(--blue2))}
-  .prog,.gate i,.bar{background:#0e131a26}.prog i{background:#14181e}.q.cur{color:#12325f;background:linear-gradient(var(--to),var(--blue2),#c9dbf500)}
+  #mbar{--bar:#14181e}.prog,.gate i,.bar{background:#0e131a26}.prog i{background:#14181e}.q.cur{color:#12325f;background:linear-gradient(var(--to),var(--blue2),#c9dbf500)}
 
   :is(.toast,#tip){color:#f4f5f7}#tip .text{color:#cfd3d9}#tip .text:hover{background:#2b313a}#tip .go{background:#f4f5f7;color:#14181e}
   #pop,#back{background:#fcfcfd;box-shadow:0 0 0 1px #0e131a26,0 24px 60px -14px #0e131a80}
