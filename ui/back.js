@@ -4,7 +4,7 @@ const AWAY = 5 * 60000, KEPT = 600;
 /** { t, what, uid, name, k } — what: poke, pm, call (your name in the chat), chat, come, go, on (a contact), moved, cut. */
 let happened = [], chatted = [], spokeAt = 0, heardAt = 0, talked = 0, seenAt = 0, leftAt = 0, backFrom = 0, shownFrom = 0, waiting = null;
 /** Plain messages are only counted, so that a busy chat pushes nothing out. */
-function mark(what, o = {}) { if (what === 'chat') { chatted.push(Date.now()); if (chatted.length > 5000) chatted.shift(); return; } happened.push({ t: Date.now(), what, ...o }); if (happened.length > KEPT) happened.shift(); }
+function mark(what, o = {}) { if (what === 'cut') tell('cut'); if (what === 'moved') tell('moved', { text: o.name }); if (what === 'chat') { chatted.push(Date.now()); if (chatted.length > 5000) chatted.shift(); return; } happened.push({ t: Date.now(), what, ...o }); if (happened.length > KEPT) happened.shift(); }
 /** Five seconds of talk, without a minute of silence in between, mean being there. A cough, or "I'm back" after a long silence, does not. */
 function spoke() { const n = Date.now(), d = n - heardAt; heardAt = n; if (d < 2000) talked += d; else if (d > 60000) talked = 0; if (talked >= 5000) spokeAt = n; }
 /** Is your name in it, as a word of its own? */
@@ -41,10 +41,11 @@ function sumUp(l, plain) {
   const n = plain + l.filter(h => h.what === 'call').length; if (n) rows.push({ icon: 'chat', text: n === 1 ? tr('یه پیام توی کانال') : tr('{0} پیام توی کانال', fa(n)), k: 'channel' });
   return rows;
 }
+/** Numbers are lent anew: the person is looked for, then the conversation, and never somebody else who has the number now. */
+const talkWith = r => typeof r.k === 'string' ? r.k : (r.uid && ([...peers.values()].find(p => p.uid === r.uid)?.id ?? [...chatUid].find(([, u]) => u === r.uid)?.[0])) ?? (r.k == null || peers.has(r.k) ? null : r.k);
 function showBack(rows, from) {
   const b = $('#back'), go = r => {
-    // Numbers are lent anew: the person is looked for, then the conversation, and never somebody else who has the number now.
-    const at = typeof r.k !== 'number' ? r.k : [...peers.values()].find(p => p.uid === r.uid)?.id ?? [...chatUid].find(([, u]) => u === r.uid)?.[0] ?? (peers.has(r.k) ? null : r.k);
+    const at = talkWith(r);
     closeBack(); if (small) setMini(false); if (at != null) openChat(at);
   }, clock = t => fa(new Date(t).toTimeString().slice(0, 5));
   b.replaceChildren(el('header', {}, el('h2', { id: 'backT' }, tr('وقتی نبودی')), el('small', {}, tr('از ساعت {0}', clock(from))), el('button.text', { type: 'button', ariaLabel: tr('بستن'), title: tr('بستن'), onclick: closeBack }, '✕')),

@@ -16,6 +16,7 @@
   <span id="barTitle" data-tauri-drag-region>Vox I/O</span>
   <span id="net" data-tauri-drag-region></span>
   <button id="newsBtn" type="button">تازه‌ها</button>
+  <button id="bellBtn" type="button"></button>
   <button id="update" hidden></button>
   <div id="winbtns" dir="ltr">
     <button id="toMini" aria-label="پنجره‌ی کوچیک" title="پنجره‌ی کوچیک"><svg viewBox="0 0 12 12"><path d="M1.500 2.500h9v7h-9z M6 6h4.500v3.500H6z"/></svg></button>
@@ -87,6 +88,7 @@
 <dialog id="guide"></dialog>
 <div id="coach" popover="manual" hidden><div id="hole"></div><div id="tip" role="dialog" aria-labelledby="tipT" aria-describedby="tipP"></div></div>
 <section id="back" popover="manual" role="status" aria-labelledby="backT"></section>
+<div id="bell" popover="auto" role="dialog" aria-labelledby="bellT"></div>
 <div id="toasts" role="status" popover="manual"></div>
 <div id="pop" popover></div>
 <dialog id="dlg"></dialog>
@@ -110,6 +112,7 @@
 <script src="stats.js"></script>
 <script src="invite.js"></script>
 <script src="back.js"></script>
+<script src="bell.js"></script>
 <script src="keep.js"></script>
 <script src="app.js"></script>
 </body>

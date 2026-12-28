@@ -24,7 +24,7 @@ body:
     attributes:
       label: Version of Vox I/O
       description: It stands at the bottom of the settings.
-      placeholder: 0.20.1
+      placeholder: 0.20.2
     validations:
       required: true
   - type: textarea

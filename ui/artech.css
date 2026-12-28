@@ -176,4 +176,4 @@
 @media(max-width:1040px){[data-theme=artech] #support strong{font-size:21px}}
 [data-theme=artech]{.shot,#tray{border-radius:12px}#big img{border-radius:10px}.who .weak,#pop p.weak,.tile .st .bad,.tile.on .st .bad{color:#e9b36a}.shot span{border-radius:12px}}
 @media(max-width:960px){[data-theme=artech]{.ctl{gap:2px;padding-inline:6px}.ctl button{flex:0 1 40px;width:auto;min-width:0}.ctl .main,.ctl .main:hover{flex:none;width:48px;height:48px}}}
-[data-theme=artech]{#back{border:1px solid #2a332f;border-radius:18px;background:#0b100e;box-shadow:0 24px 60px -10px #000}#back h2{font-weight:500}#back li>*{border-radius:12px}}
+[data-theme=artech]{:is(#back,#bell){border:1px solid #2a332f;border-radius:18px;background:#0b100e;box-shadow:0 24px 60px -10px #000}:is(#back,#bell) h2{font-weight:500}:is(#back,#bell) li>*{border-radius:12px}}

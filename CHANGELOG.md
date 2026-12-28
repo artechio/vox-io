@@ -1,5 +1,8 @@
 # What is new
 
+## 0.20.2
+- Notifications beside What’s new: no message gets lost
+
 ## 0.20.1
 - Soundboard: you choose the group a sound goes into
 - Music bot: move back and forth in a song

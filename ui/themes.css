@@ -68,4 +68,4 @@
   .pad:hover,.mini button:hover,.fxw button:hover{background:#e2dccd}.sw:checked{background:#15130f;border-color:#15130f}.sw:checked::after{background:#f8f5ee}.cmd.has small,.show .led{color:#b8280f}.bar i{background:#b8280f}.cmd.live,.lang[aria-pressed=true]{background:var(--hatch),#e2dccd}.cmd.live small{color:#15130f}
   .theme[aria-pressed=true] i{outline-color:#b8280f}:is(.toast,#tip){background:#15130f}dialog,#pop{background:#f8f5ee;box-shadow:0 0 0 2px #15130f,8px 8px 0 #15130f40}
 }
-[data-theme=amber] #back{background:#120c04;box-shadow:0 0 0 1px #ffb00080,0 30px 80px #000}[data-theme=blueprint] #back{background:#0c3373;box-shadow:0 0 0 1px #fff,0 40px 90px #021638}[data-theme=ink] #back{background:#f8f5ee;box-shadow:0 0 0 2px #15130f,8px 8px 0 #15130f40}
+[data-theme=amber] :is(#back,#bell){background:#120c04;box-shadow:0 0 0 1px #ffb00080,0 30px 80px #000}[data-theme=blueprint] :is(#back,#bell){background:#0c3373;box-shadow:0 0 0 1px #fff,0 40px 90px #021638}[data-theme=ink] :is(#back,#bell){background:#f8f5ee;box-shadow:0 0 0 2px #15130f,8px 8px 0 #15130f40}

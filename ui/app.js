@@ -14,7 +14,7 @@ const svg = d => { const s = document.createElementNS('http://www.w3.org/2000/sv
 const I = {
   people: ['M8 4.500a2.700 2.700 0 1 0 0 5.400a2.700 2.700 0 0 0 0-5.400z', 'M3 16v-.8c0-2 2.200-3.200 5-3.200s5 1.200 5 3.200v.8', 'M15.500 7.500v5M13 10h5'],
   mic: ['M10 2.5a2.5 2.5 0 0 1 2.5 2.5v4.5a2.5 2.5 0 0 1-5 0V5A2.5 2.5 0 0 1 10 2.5z', 'M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5'], ear: ['M3 12.5V10a7 7 0 0 1 14 0v2.5', 'M3 12.5h2.5V17H5a2 2 0 0 1-2-2zM17 12.5h-2.5V17h.5a2 2 0 0 0 2-2z'], off: 'M3 3l14 14',
-  come: ['M11 3.5h4.500v13H11', 'M3 10h8.500M8 6.500l3.5 3.5L8 13.500'], go: ['M8.500 3.5H4.500v13h4', 'M8.500 10H17M13.500 6.500L17 10l-3.5 3.500'], move: 'M3 10h13.500M11.500 5l5 5-5 5', plug: ['M10 3v6', 'M6 5.500a6 6 0 1 0 8 0'], ban: ['M10 3a7 7 0 1 0 0 14a7 7 0 0 0 0-14z', 'M5.200 5.200l9.6 9.600'],
+  bell: ['M5 13.500V9a5 5 0 0 1 10 0v4.500l1.500 1.500h-13z', 'M8.500 17.500h3'], come: ['M11 3.5h4.500v13H11', 'M3 10h8.500M8 6.500l3.5 3.5L8 13.500'], go: ['M8.500 3.5H4.500v13h4', 'M8.500 10H17M13.500 6.500L17 10l-3.5 3.500'], move: 'M3 10h13.500M11.500 5l5 5-5 5', plug: ['M10 3v6', 'M6 5.500a6 6 0 1 0 8 0'], ban: ['M10 3a7 7 0 1 0 0 14a7 7 0 0 0 0-14z', 'M5.200 5.200l9.6 9.600'],
   pin: ['M7 3h6l-.8 5.500 2.800 3H5l2.800-3z', 'M10 11.500V17'], grow: ['M11.500 3.500h5v5M16.500 3.500l-6 6', 'M8.500 16.500h-5v-5M3.500 16.500l6-6'], x: 'M5 5l10 10M15 5L5 15',
   prev: 'M4 4h2.2v12H4zM16.5 4v12L7 10z', rew: 'M10 5v10l-7-5zM17 5v10l-7-5z', fwd: 'M10 5v10l7-5zM3 5v10l7-5z', next: 'M13.8 4H16v12h-2.2zM3.5 4v12L13 10z', play: 'M5.5 3.5v13L16.5 10z', pause: 'M5 4h3.6v12H5zM11.4 4H15v12h-3.6z', chat: 'M4 4.500h12a1.5 1.5 0 0 1 1.5 1.500v7a1.5 1.5 0 0 1-1.5 1.500H9l-4 3v-3H4A1.5 1.5 0 0 1 2.5 13V6A1.5 1.5 0 0 1 4 4.500z', fx: ['M3.5 3.500h5v5h-5zM11.5 3.500h5v5h-5zM3.5 11.500h5v5h-5z', 'M14 11.500v5M11.5 14h5'], music: ['M7.5 15V4.500L16 3v10', 'M5.3 17a2.2 2 0 1 0 0-4 2.2 2 0 0 0 0 4zM13.8 15a2.2 2 0 1 0 0-4 2.2 2 0 0 0 0 4z'], cfg: ['M3 6h7M14 6h3M3 14h3M10 14h7', 'M12 4v4M8 12v4'], out: ['M8 3.500H4.500v13H8', 'M12 6.500l3.5 3.5-3.5 3.500M15 10H8'], mix: ['M3 6h3.500l7 8H17M3 14h3.500l2-2.300M11.500 8.300l2-2.300H17', 'M15 4l2 2-2 2M15 12l2 2-2 2'], weak: ['M4 13v3M8 10v6M12 7v9', 'M15 5l3 3M18 5l-3 3'], rep: 'M4 9V7.5A2.5 2.5 0 0 1 6.5 5H15l-2.5-2.500M16 11v1.500a2.5 2.5 0 0 1-2.5 2.500H5l2.5 2.5', plus: 'M10 4v12M4 10h12', spk: ['M3 8v4h3l4 3.500V4.500L6 8z', 'M13 7.500a3.5 3.5 0 0 1 0 5M15.300 5a7 7 0 0 1 0 10'], lock: ['M5 9h10v7H5z', 'M7 9V6.500a3 3 0 0 1 6 0V9'],
 };
@@ -388,6 +388,7 @@ function onChat(m) {
   if (m.kind === 'poke') { ring('poke', tr('{0} سیخونک زد', m.name), plain(m.text || ''), m.peer); toast(tr('{0} سیخونک زد', m.name) + (m.text ? ': ' + m.text : '')); log(m.peer, m); }
   const k = m.kind === 'private' || m.kind === 'poke' ? m.peer : m.kind; if (k === 'channel' && voteSay(m)) return;
   if (!m.mine && !m.system && !m.bot && k !== 'server') mark(m.kind === 'poke' ? 'poke' : m.kind === 'private' ? 'pm' : names(plain(m.text)) ? 'call' : 'chat', { uid: m.uid, name: m.name, k: m.peer });
+  if (!m.mine && !m.system && !m.bot) tellChat(k, m);
   if (m.kind !== 'poke') log(k, m); if (m.kind === 'channel' && !m.mine && !m.system) overSay('chat', null, m.name, m.text);
   if (!m.mine && !m.system && m.kind === 'private') ring('pm', tr('پیام از {0}', m.name), plain(m.text), k); else if (!m.mine && !m.system && m.kind === 'channel') ring('chat', tr('پیام تازه توی کانال'), `${m.name}: ${plain(m.text)}`, k);
   const seen = !small && tab === k && body.dataset.panel === 'chat' && !body.classList.contains('noside');
@@ -435,7 +436,7 @@ function line(m, cont, time) {
 /** New lines are added at the end and the old ones stay as they are, so a selection survives while others write. */
 let drawn = null;
 function drawChat() {
-  if (!small && body.dataset.panel === 'chat' && !body.classList.contains('noside')) fresh.delete(tab);
+  if (!small && body.dataset.panel === 'chat' && !body.classList.contains('noside')) fresh.delete(tab); readTalk();
   drawTabs(); const l = chats.get(tab) || [], box = $('#log'), end = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   const same = drawn && drawn.tab === tab && drawn.lang === lang, had = new Map(); if (!same) box.replaceChildren();
   const rows = rowsOf(l, tab), want = new Set(rows.map(r => r[0])); for (const e of [...box.children]) if (e.key && want.has(e.key)) had.set(e.key, e); else e.remove();
@@ -818,7 +819,7 @@ addEventListener('input', e => { if (e.target.type === 'range') fill(e.target); 
 
 /* ---------- new versions ---------- */
 let newer = null, fetching = false;
-function drawUpdate() { const b = $('#update'); const n = $('#newsBtn'), on = unread(); n.classList.toggle('new', on); n.textContent = on ? tr('تازه‌های {0}', fa(version)) : tr('تازه‌ها'); b.hidden = !newer; if (newer) b.textContent = fetching ? tr('داره دانلود می‌شه…') : tr('به‌روزرسانی به {0}', fa(newer)); b.disabled = fetching; }
+function drawUpdate() { drawBell(); const b = $('#update'); const n = $('#newsBtn'), on = unread(); n.classList.toggle('new', on); n.textContent = on ? tr('تازه‌های {0}', fa(version)) : tr('تازه‌ها'); b.hidden = !newer; if (newer) b.textContent = fetching ? tr('داره دانلود می‌شه…') : tr('به‌روزرسانی به {0}', fa(newer)); b.disabled = fetching; }
 $('#newsBtn').onclick = () => showNews(); $('#app').addEventListener('transitionend', aim);
 $('#update').onclick = async () => {
   if (!newer) return;

@@ -4,7 +4,7 @@
 const EACH = 60000, SOON = 5 * 60000, QUIET = 30 * 60000, GAP = 1500;
 /** address → { list: who is there, or null, had: the last answer, again: when to ask next } */
 const online = new Map(); let looking = false;
-function friendCame(uid, name, where) { if (!uid || !kept(uid) || prefs.notify.off.includes('friend')) return; const t = tr('{0} آنلاین شد', nameFor(uid, name)); ring('friend', t, where); toast(where ? `${t} · ${where}` : t); }
+function friendCame(uid, name, where) { if (!uid || !kept(uid) || prefs.notify.off.includes('friend')) return; const t = tr('{0} آنلاین شد', nameFor(uid, name)); tell('friend', { uid, name: nameFor(uid, name), text: where }); ring('friend', t, where); toast(where ? `${t} · ${where}` : t); }
 async function lookAround() {
   if (looking || !prefs.look || body.dataset.view !== 'hello' || $('#goBtn').disabled) return; looking = true; let before; const host = a => a.replace(/:\d+$/, '').toLowerCase();
   for (const address of new Set(prefs.servers.map(s => s.address.trim()))) {
