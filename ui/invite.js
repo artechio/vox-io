@@ -39,14 +39,16 @@ let going = null;
 function openInvite(link, retry) {
   const v = readInvite(link); if (!v) return toast(tr('این لینک دعوت درست نیست'));
   // The first steps come first, everything else makes room.
-  const busy = document.querySelector('dialog[open]'); if (busy) { busy.addEventListener('close', () => openInvite(link), { once: true }); if (busy.id !== 'guide') busy.close(); return; }
+  const busy = document.querySelector('dialog[open]'); if (busy) { busy.addEventListener('close', () => openInvite(link, retry), { once: true }); if (busy.id !== 'guide') busy.close(); return; }
   endWalk(); $('#pop').hidePopover?.(); const at = placeOf(v.address), here = !!state && placeOf(current?.address) === at, old = here ? current : prefs.servers.find(s => placeOf(s.address) === at), room = here && state.channels.find(c => c.id === v.channel);
   if (here && (!v.channel || mine()?.channel === v.channel)) return toast(tr('همین الان اون‌جایی')); if (here && !room) return toast(tr('اون کانال دیگه نیست'));
   // The server knows better what its channel is called than the link does.
   if (room) { v.room = roomTitle(room); if (!room.locked) v.wants = ''; else if (!v.key) v.wants += 'r'; }
-  const d = $('#dlg'), f = (name, t, p) => el('label.fl', {}, t, el('input', { name, ...p })), title = v.room || v.server || old?.title || v.address, known = v.channel && (roomPass.get(v.channel) || old?.rooms?.[v.channel]);
+  const d = $('#dlg'), f = (name, t, p) => el('label.fl', {}, t, el('input', { name, ...p })), title = v.room || v.server || old?.title || v.address, known = v.channel && (here && roomPass.get(v.channel) || old?.rooms?.[v.channel]);
   d.classList.remove('own'); d.onclose = null; d.replaceChildren(el('form', { onsubmit: async e => {
-    e.preventDefault(); const q = Object.fromEntries(new FormData(e.target)), shut = async t => t ? await call('protect', { text: t }) || t : ''; d.close(); const key = v.key || q.key || '', typed = q.password || v.password || '';
+    e.preventDefault(); const q = Object.fromEntries(new FormData(e.target)), shut = async t => t ? await call('protect', { text: t }) || t : ''; const closed = new Promise(r => d.addEventListener('close', r, { once: true })); d.close();
+    // The next question uses the same dialog, so this one has to be gone. After a refusal the password of the link is not tried again.
+    await closed; const key = v.key || q.key || '', typed = q.password || (retry ? '' : v.password) || '';
     const name = q.nickname?.trim(), password = await shut(typed); if (name) prefs.nickname = name;
     // While the question stood there, we may have come or gone.
     const here = !!state && placeOf(current?.address) === at, old = here ? current : prefs.servers.find(s => placeOf(s.address) === at);
@@ -62,11 +64,12 @@ function openInvite(link, retry) {
 }
 /** Into the channel, with what the link or the user said about its password. */
 async function walkIn(id, key) {
+  key ||= roomPass.get(id);
   const c = state?.channels.find(c => c.id === id); if (!c) return toast(tr('اون کانال دیگه نیست')); if (!c.locked || !key) return enter(c);
   trying = { c, key, set: prefs.keepRooms ? await call('protect', { text: key }) : '' }; net({ op: 'join', channel: Number(id), password: key });
 }
 /** The server has let us in: only now the new password is kept. */
-function landed() { if (!going?.old || placeOf(current?.address) !== going.at) return; const { old, password } = going; going.old = null; if (prefs.servers.includes(old)) { old.password = password; current = old; } }
+function landed() { if (!going?.old || placeOf(current?.address) !== going.at) return; const { old, password } = going; going.old = null; if (old.gone) current.gone = true; else { old.password = password; current = old; } }
 /** With the first state: on to the channel. True while there is still a way to go. */
 function onward() { const g = going; going = null; if (!g?.channel || placeOf(current?.address) !== g.at || mine()?.channel === g.channel) return false; void walkIn(g.channel, g.key); return state.channels.some(c => c.id === g.channel); }
 /** The server turned us away: with a wrong password the question comes back, so nothing has to be typed again. */

@@ -680,7 +680,7 @@ const modeSeg = () => seg(prefs.audio.mode, [['voice', tr('وقتی حرف می�
 const seg = (cur, opts, f) => { const s = el('.seg', { role: 'group' }, opts.map(([v, t]) => el('button', { type: 'button', ariaPressed: String(v === cur), onclick: e => { for (const b of s.children) b.ariaPressed = String(b === e.currentTarget); f(v); } }, t))); return s; };
 const field = (t, ...c) => el('label.f', {}, el('span', {}, t), ...c), group = (t, ...c) => el('fieldset', {}, el('h3', {}, t), ...c);
 function onMic(m) {
-  if (m.tx !== mic.tx) tally(); if (m.tx && prefs.audio.mode !== 'open') spoke(); mic = m; drawDock(); state ? paint() : wake(); if ($('#guide').open) wake(); const g = $('#gate');
+  if (m.tx !== mic.tx) tally(); if (m.tx && !m.latch && prefs.audio.mode !== 'open' && mine()?.away == null) spoke(); mic = m; drawDock(); state ? paint() : wake(); if ($('#guide').open) wake(); const g = $('#gate');
   if (g) { g.style.setProperty('--m', lvl2(m.db)); g.style.setProperty('--c', m.db > prefs.audio.threshold ? 'var(--lit)' : 'var(--line)'); }
 }
 const lvl2 = db => Math.max(0, Math.min(1, (db + 70) / 65)).toFixed(3);

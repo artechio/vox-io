@@ -2,28 +2,30 @@
 /* While you were away: what happened since you last touched the computer or spoke (`back` comes from watch_game in main.rs), or since you said "I'm away". Only in memory. */
 const AWAY = 5 * 60000, KEPT = 600;
 /** { t, what, uid, name, k } — what: poke, pm, call (your name in the chat), chat, come, go, on (a contact), moved, cut. */
-let happened = [], chatted = [], spokeAt = 0, quietAt = 0, wokeAt = 0, seenAt = 0, leftAt = 0, backFrom = 0, shownFrom = 0;
+let happened = [], chatted = [], spokeAt = 0, heardAt = 0, talked = 0, seenAt = 0, leftAt = 0, backFrom = 0, shownFrom = 0, waiting = null;
 /** Plain messages are only counted, so that a busy chat pushes nothing out. */
 function mark(what, o = {}) { if (what === 'chat') { chatted.push(Date.now()); if (chatted.length > 5000) chatted.shift(); return; } happened.push({ t: Date.now(), what, ...o }); if (happened.length > KEPT) happened.shift(); }
-/** Talking means being there. A cough, or "I'm back" after a long silence, does not. */
-function spoke() { const n = Date.now(); if (n - spokeAt >= AWAY) { quietAt = spokeAt; wokeAt = n; } spokeAt = n; }
+/** Five seconds of talk, without a minute of silence in between, mean being there. A cough, or "I'm back" after a long silence, does not. */
+function spoke() { const n = Date.now(), d = n - heardAt; heardAt = n; if (d < 2000) talked += d; else if (d > 60000) talked = 0; if (talked >= 5000) spokeAt = n; }
 /** Is your name in it, as a word of its own? */
 function names(text) { const n = (mine()?.name || '').trim(); return n.length > 1 && new RegExp('(?<![\\p{L}\\p{N}_])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}_])', 'iu').test(text); }
-function forgetAway() { happened = []; chatted = []; leftAt = 0; closeBack(); }
+function forgetAway() { happened = []; chatted = []; leftAt = 0; waiting = null; closeBack(); }
 const closeBack = () => { if (backOpen()) $('#back').hidePopover(); };
 const backOpen = () => $('#back').matches(':popover-open');
 addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented && backOpen() && !document.querySelector('dialog[open]') && !$('#pop').matches(':popover-open')) closeBack(); });
 /** `from`: when the user was last here; `playing`: a game is in front, so nothing pops up over it. */
 function cameBack(from, least = AWAY, playing) {
-  const now = Date.now(); from = Math.max(from, spokeAt - wokeAt < 60000 ? quietAt : spokeAt); if (!prefs.notify.back || !state || now - from < least) return;
+  const now = Date.now(); from = Math.max(from, spokeAt); if (!prefs.notify.back || !state || now - from < least) return;
   // What still stands there unread stays in the list, and is said again only with something new.
-  const last = seenAt, open = backOpen(), since = open ? backFrom : Math.max(from, last), fresh = t => t > since; seenAt = now;
+  const last = seenAt, open = !!waiting || backOpen(), since = open ? backFrom : Math.max(from, last), fresh = t => t > since; seenAt = now;
   if (open && !happened.some(h => h.t > last) && !chatted.some(t => t > last)) return;
   const rows = sumUp(happened.filter(h => fresh(h.t)), chatted.filter(fresh).length); if (!rows.length) return; backFrom = since; if (!open) shownFrom = from;
   // Beside an open dialog it could be seen, but not used.
-  const server = current, show = () => { const d = document.querySelector('dialog[open]'); if (current !== server || !state) return; if (d) d.addEventListener('close', () => setTimeout(show), { once: true }); else showBack(rows, shownFrom); }; show();
-  if (!playing && prefs.notify.win && !document.hasFocus()) winNote(tr('وقتی نبودی'), rows.slice(0, 3).map(r => [r.name, r.text].filter(Boolean).join(': ')).join('\n'), null);
+  const first = !waiting; waiting = rows; if (first) whenFree(); if (small) toast(tr('وقتی نبودی') + '\n' + short(rows));
+  if (!playing && prefs.notify.win && !document.hasFocus()) winNote(tr('وقتی نبودی'), short(rows), null);
 }
+const short = rows => rows.slice(0, 3).map(r => [r.name, r.text].filter(Boolean).join(': ')).join('\n');
+function whenFree() { if (!waiting) return; const d = document.querySelector('dialog[open]'); if (d) return d.addEventListener('close', () => setTimeout(whenFree), { once: true }); const rows = waiting; waiting = null; showBack(rows, shownFrom); }
 /** Whoever called first, then who came and went; everybody once. */
 function sumUp(l, plain) {
   const by = new Map(), calls = new Map(), rows = [], list = a => a.slice(0, 5).map(x => iso(x)).join(tr('، ')) + (a.length > 5 ? ' ' + tr('و {0} نفر دیگه', fa(a.length - 5)) : '');
