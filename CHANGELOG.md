@@ -1,5 +1,9 @@
 # What is new
 
+## 0.20.0
+- Invite links that bring a friend straight into your channel
+- While you were away: who came, who left and who called you
+
 ## 0.19.0
 - Whose fault a broken voice is: theirs, yours or the server’s
 - Pictures in the channel chat, with Ctrl+V

@@ -8,14 +8,14 @@ mod toast;
 use voxio_core::{voicecmd::{Job, Voice}, audio::{self, AudioCfg}, music::MusicCmd, net::{ConnectReq, NetCmd}, update, find, game, ids::Ids, report, apps, Emit, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{fs, path::PathBuf, sync::{atomic::{AtomicBool, Ordering::Relaxed}, Arc, Mutex}, time::Duration};
+use std::{fs, path::PathBuf, sync::{atomic::{AtomicBool, Ordering::Relaxed}, Arc, Mutex}, time::{Duration, SystemTime}};
 use tauri::{Emitter, Manager, State, Window};
 use tauri_plugin_dialog::DialogExt;
 
 #[derive(Clone, Deserialize, PartialEq)]
 struct Key { action: String, vk: i32, #[serde(default)] ctrl: bool, #[serde(default)] alt: bool, #[serde(default)] shift: bool }
 
-struct App { eng: Arc<Engine>, dir: PathBuf, keys: Arc<Mutex<Vec<Key>>>, show_game: Arc<AtomicBool>, ids: Mutex<Ids>, over: Arc<overlay::Overlay>, /** The close button hides the window. */ hide: AtomicBool, mini: mini::Mini }
+struct App { eng: Arc<Engine>, dir: PathBuf, keys: Arc<Mutex<Vec<Key>>>, show_game: Arc<AtomicBool>, ids: Mutex<Ids>, over: Arc<overlay::Overlay>, /** The close button hides the window. */ hide: AtomicBool, mini: mini::Mini, /** The invite link we were opened with, until the page takes it. */ invite: Mutex<String> }
 
 /// Write beside, then swap, so a crash never leaves half a file.
 fn save(p: PathBuf, s: &str) -> Result<(), String> {
@@ -50,6 +50,11 @@ fn mic_windows() { let _ = open::that_detached("ms-settings:sound"); }
 fn set_audio(a: State<App>, cfg: AudioCfg) { a.eng.set_cfg(cfg) }
 #[tauri::command]
 fn protect(text: String) -> String { sys::protect(&text) }
+/// A saved password in plain words, for an invite link the user wants to have it in.
+#[tauri::command(async)]
+fn reveal(text: String) -> String { sys::unprotect(&text) }
+#[tauri::command]
+fn take_invite(a: State<App>) -> String { std::mem::take(&mut *a.invite.lock().unwrap()) }
 #[tauri::command(async)]
 fn connect(a: State<App>, mut req: ConnectReq, id: Option<String>) -> Result<(), String> {
     req.password = sys::unprotect(&req.password);
@@ -222,6 +227,10 @@ fn wake(app: &tauri::AppHandle) { if let Some(w) = app.get_webview_window("main"
 /// We are on our way out; and somebody has started us again meanwhile.
 static LEAVING: AtomicBool = AtomicBool::new(false);
 static AGAIN: AtomicBool = AtomicBool::new(false);
+/// Windows starts us with the link as an argument (`voxio://join?…`). It is only handed to the page, which reads it with care and asks.
+fn invited(args: impl IntoIterator<Item = String>) -> Option<String> { args.into_iter().skip(1).find(|a| a.len() <= 4096 && a.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("voxio:"))) }
+/// The link of the run that follows this one; also when there is none, since a restart repeats our own arguments.
+const NEXT: &str = "VOXIO_INVITE";
 /// Says goodbye properly, otherwise a ghost of us stays on the server for a while.
 fn leave(app: &tauri::AppHandle) {
     if LEAVING.swap(true, Relaxed) { return; }
@@ -318,14 +327,21 @@ fn watch(eng: Arc<Engine>, keys: Arc<Mutex<Vec<Key>>>, emit: Emit, dir: PathBuf)
     });
 }
 
+/// Nothing touched for this long: nobody is at the computer. The page has the same number (`AWAY` in back.js).
+const GONE: Duration = Duration::from_secs(300);
 /// Is the program in front a game? Looks when another one comes to the front, and every five seconds. It counts until it is closed, also while you are in another window.
 fn watch_game(eng: Arc<Engine>, show: Arc<AtomicBool>, emit: Emit, over: Arc<overlay::Overlay>, app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let mut cur: Option<(u32, String, game::Game)> = None;
-        let (mut told, mut last) = (None, 0);
+        let (mut told, mut last, mut gone) = (None, 0, None);
         for n in 0u32.. {
             std::thread::sleep(Duration::from_millis(500));
+            // Back after a while: the page sums up what happened since then.
+            let idle = Duration::from_millis(sys::idle() as u64);
+            if idle >= GONE { gone.get_or_insert_with(|| SystemTime::now() - idle); }
             let pid = sys::front();
+            // A gamepad does not count as input, so with a game in front the page says it more quietly.
+            if idle < GONE { if let Some(t) = gone.take() { emit("back", json!({ "from": t.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis() as u64, "playing": cur.as_ref().is_some_and(|c| c.0 == pid) })); } }
             // Between two windows there is none for a moment.
             if pid != 0 { over.front(&app, overlay::Front { game: cur.is_some(), playing: cur.as_ref().is_some_and(|c| c.0 == pid), own: pid == std::process::id() }); }
             if n % 10 != 0 && (pid == last || pid == 0) { continue; }
@@ -346,7 +362,12 @@ fn main() {
     #[cfg(windows)]
     let b = {
         if sys::runs_as_admin("com.artechio.voxio-sim") { return; }
-        b.plugin(tauri_plugin_single_instance::init(|app, _, _| if LEAVING.load(Relaxed) { AGAIN.store(true, Relaxed) } else { wake(app) }))
+        b.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            let link = invited(args);
+            if LEAVING.load(Relaxed) { std::env::set_var(NEXT, link.unwrap_or_default()); AGAIN.store(true, Relaxed); return; }
+            wake(app);
+            if let (Some(l), Some(a)) = (link, app.try_state::<App>()) { *a.invite.lock().unwrap() = l; let _ = app.emit("invite", ()); }
+        }))
     };
     b.plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -379,7 +400,8 @@ fn main() {
             let over = Arc::new(overlay::Overlay::default());
             watch_game(eng.clone(), show_game.clone(), emit, over.clone(), app.handle().clone());
             let ids = load_ids(&dir);
-            let app_ = App { eng, dir, keys, show_game, ids: Mutex::new(ids), over, hide: AtomicBool::new(false), mini: Default::default() };
+            let app_ = App { eng, dir, keys, show_game, ids: Mutex::new(ids), over, hide: AtomicBool::new(false), mini: Default::default(), invite: Mutex::new(std::env::var(NEXT).ok().or_else(|| invited(std::env::args())).unwrap_or_default()) };
+            std::env::remove_var(NEXT);
             { let i = app_.ids.lock().unwrap(); if let Err(e) = save_ids(&app_, &i) { tracing::warn!("identities not saved: {e}"); } }
             app.manage(app_);
             if let Err(e) = tray::setup(app.handle()) { tracing::warn!("tray: {e}"); }
@@ -393,9 +415,20 @@ fn main() {
             let h = w.app_handle();
             if h.state::<App>().hide.load(Relaxed) && tray::there(h) { let _ = w.hide(); } else { leave(h); }
         })
-        .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, set_audio, protect, connect, disconnect, net, mutes, monitor, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
+        .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, set_audio, protect, connect, disconnect, net, mutes, monitor, reveal, take_invite, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
             bot_start, bot_stop, bot, pick, pick_folder, save_picture, set_keys, again, whisper_to, who_is_on, open_link, win,
             voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, support, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray])
         .run(tauri::generate_context!())
         .expect("could not start");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_our_links_come_in() {
+        let f = |l: &[&str]| super::invited(l.iter().map(|s| s.to_string()));
+        assert_eq!(f(&["VoxIO.exe", "voxio://join?a=x"]).as_deref(), Some("voxio://join?a=x"));
+        assert_eq!(f(&["VoxIO.exe", "--flag", "VOXIO:join?a=x"]).as_deref(), Some("VOXIO:join?a=x"));
+        assert!(f(&["voxio:exe"]).is_none() && f(&["x", "https://a"]).is_none() && f(&["x", "سلام"]).is_none() && f(&["x", &("voxio:".to_string() + &"a".repeat(5000))]).is_none());
+    }
 }

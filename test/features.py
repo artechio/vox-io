@@ -556,7 +556,7 @@ async def stats(b):
     # time counts only with others in the channel, by what was true before; bots do not count
     g = await page(b); await join(g); await g.evaluate("""()=>{window.now=Date.now();Date.now=()=>now;lastTally=now;fire('game',{name:'Dota 2'});fire('talk',{2:.2});now+=60000;fire('talk',{});now+=30000;tally();now+=3600000;tally()}""")
     d = await g.evaluate("()=>prefs.stats.days[dayKey()]"); r = lambda v: round(v); u = await g.evaluate("()=>peers.get(2).uid"); assert r(d['on']) == 90 and r(d['near'][u]) == 90 and r(d['talk'][u]) == 60 and r(d['games']['Dota 2']) == 90, d
-    await g.click('#panels [data-panel=people]'); await g.locator('#pPeople .phead .text').click(); t = await g.inner_text('#dlg'); assert 'with friends' in t and 'Arman_x' in t and 'Dota 2' in t and await g.locator('.cols span').count() == 7
+    await g.click('#panels [data-panel=people]'); await g.locator('#pPeople .phead .text', has_text='Stats').click(); t = await g.inner_text('#dlg'); assert 'with friends' in t and 'Arman_x' in t and 'Dota 2' in t and await g.locator('.cols span').count() == 7
     await g.locator('#dlg .seg button', has_text='30').click(); assert await g.locator('.cols span').count() == 30; await g.click('#dlg .sw'); await g.evaluate("()=>{now+=50000;tally()}"); assert round(await g.evaluate("()=>prefs.stats.days[dayKey()].on")) == 90
     e = g.locator('#dlg .del'); await e.click(); await e.click(); assert 'Counting is off' in await g.inner_text('.stats'); return g
 async def desk(b):
@@ -577,6 +577,71 @@ async def desk(b):
     # asking to talk
     await g.evaluate("()=>{const s=structuredClone(demoState);s.channels.find(c=>c.id==='3').talkPower=50;fire('state',s)}"); await g.locator('#micText button').click(); assert await g.evaluate("()=>net_().op==='beg'&&net_().on"); await g.evaluate("()=>{const s=structuredClone(demoState);s.channels.find(c=>c.id==='3').talkPower=50;s.clients.find(c=>c.id===2).begs='pls';fire('state',s)}")
     assert 'asks to talk' in await g.evaluate("()=>chats.get('channel').at(-1).text"); await ctx(g, '.who[data-id="2"]'); await g.locator('#pop .text', has_text='Let them talk').click(); assert await g.evaluate("()=>net_().op==='grant'&&net_().on&&net_().id===2"); return g
+async def invite(b):
+    # a link brings somebody into a channel: made here, read here, and never without asking
+    g = await page(b); L = 'https://artechio.github.io/vox-io/#'; op = "l=>openInvite(l)"; clip = "()=>navigator.clipboard.readText()"
+    bad = ['', 'https://example.com/#a=x', L, L + 'a=<b>', L + 'a=x&c=1;2', L + 'a=x%20%20y', L + 'a=' + 'x' * 300, L + 'a=x&s=' + 'y' * 5000, 'voxio://run?a=x']; assert await g.evaluate("l=>l.map(readInvite).every(v=>v===null)", bad)
+    v = await g.evaluate("l=>readInvite(l)", L + 'a=play.example.net%3A9988&s=A%E2%80%AEB%0AC&c=3&r=' + 'z' * 200); assert v['address'] == 'play.example.net:9988' and '\u202e' not in v['server'] and '\n' not in v['server'] and len(v['room']) == 80
+    # opened with a link: it asks, says where, and connects only after a yes. The server is new, so it wants a name; a word from the link is never markup
+    await g.evaluate("()=>{prefs.nickname=''}"); await g.evaluate("l=>{window.demoInvite=l;fire('invite')}", 'voxio://join?a=play.example.net&s=%3Cimg%20src%3Dx%3E&c=1&r=Room&k=key'); await until(g, "()=>$('#dlg').open"); assert not await g.evaluate("()=>calls.some(c=>c[0]==='connect')") and 'play.example.net' in await g.inner_text('#dlg') and await g.locator('#dlg img').count() == 0
+    await g.locator('#dlg .go').click(); assert await g.evaluate("()=>$('#dlg').open"); await g.fill('#dlg [name=nickname]', 'Newbie'); await g.locator('#dlg .go').click(); await until(g, "()=>calls.some(c=>c[0]==='connect')")
+    r = await g.evaluate("()=>calls.filter(c=>c[0]==='connect').pop()[1].req"); assert r['address'] == 'play.example.net' and r['nickname'] == 'Newbie', r
+    await until(g, "()=>calls.some(c=>c[0]==='net'&&c[1].cmd.op==='join'&&c[1].cmd.channel===1)"); assert await g.evaluate("()=>going===null&&prefs.servers.length===3")
+    # already there: no new connection; the same place written differently; a channel that is gone
+    await g.evaluate("()=>{calls.length=0}"); await g.evaluate(op, L + 'a=PLAY.example.net:9987&c=99'); assert not await g.evaluate("()=>$('#dlg').open"); await g.evaluate(op, L + 'a=PLAY.example.net:9987&c=4&r=x'); await g.locator('#dlg .go').click(); await until(g, "()=>calls.some(c=>c[0]==='net'&&c[1].cmd.op==='join'&&c[1].cmd.channel===4)"); assert not await g.evaluate("()=>calls.some(c=>c[0]==='connect')")
+    # a saved server keeps its name and password; it says what is left behind; saying no does nothing
+    await g.evaluate("()=>{prefs.servers[0].password='dpapi:11'}"); await g.evaluate(op, L + 'a=a&w=s'); assert await g.locator('#dlg input').count() == 0 and 'You will leave' in await g.inner_text('#dlg'); await g.locator('#dlg .acts .text').click(); assert await g.evaluate("()=>going===null&&current.address==='play.example.net'")
+    # a password from the link replaces the saved one only once it has let us in
+    await g.evaluate(op, L + 'a=a&p=new'); await g.locator('#dlg .go').click(); await until(g, "()=>calls.some(c=>c[0]==='connect')"); assert await g.evaluate("()=>calls.filter(c=>c[0]==='connect').pop()[1].req.password==='dpapi:00'"); await until(g, "()=>prefs.servers[0].password==='dpapi:00'")
+    await g.evaluate("()=>{prefs.servers[1].password='dpapi:11'}"); await g.evaluate(op, L + 'a=b&p=bad'); await g.evaluate("()=>{const o=join;$('#dlg form').requestSubmit()}"); await g.evaluate("()=>new Promise(r=>setTimeout(r,20))"); await g.evaluate("()=>fire('status',{state:'off',reason:'x'})"); await g.wait_for_timeout(20); assert await g.evaluate("()=>going===null")
+    await g.wait_for_timeout(300)
+    # turned away for a wrong password: the question comes back. Joining somewhere else by hand forgets the invitation
+    f = await page(b); await f.evaluate("()=>{const c=window.__TAURI__.core,o=c.invoke;c.invoke=(n,a)=>n==='connect'?(calls.push([n,a]),Promise.resolve()):o(n,a)}")
+    await f.evaluate(op, L + 'a=new.net&w=s&c=4&r=Dota'); await f.fill('#dlg [name=nickname]', 'Newbie'); await f.fill('#dlg [name=password]', 'wrong'); await f.locator('#dlg .go').click(); await until(f, "()=>going?.link"); await f.evaluate("()=>fire('status',{state:'off',code:'ServerInvalidPassword'})"); assert await f.evaluate("()=>$('#dlg').open&&$('#dlg [name=nickname]').value==='Newbie'&&!!$('#dlg [name=password]')"); await f.evaluate("()=>$('#dlg').close()")
+    await f.evaluate("()=>{prefs.servers[0].password='dpapi:GOOD'}"); await f.evaluate(op, L + 'a=a&p=bad'); await f.locator('#dlg .go').click(); await until(f, "()=>going?.old"); await f.evaluate("()=>join(prefs.servers[0])"); assert await f.evaluate("()=>going===null&&prefs.servers[0].password==='dpapi:GOOD'")
+    # a key in a link that is out of date gives way to the saved one; the real name of a channel stands in the question; the half-space stays
+    await f.evaluate("()=>{fire('status',{state:'on'});fire('state',demoState)}"); await f.wait_for_timeout(100); k = await f.evaluate("()=>{const c=state.channels.find(c=>c.locked).id;current.rooms={[c]:'dpapi:good'};return c}"); await f.evaluate(op, L + f'a=a&c={k}&k=old&r=Totally+Safe'); assert 'Totally' not in await f.inner_text('#dlg'); await f.locator('#dlg .go').click(); await until(f, "()=>calls.some(c=>c[0]==='net'&&c[1].cmd.password==='old')")
+    await f.evaluate("()=>fire('error',{code:'ChannelInvalidPassword'})"); await until(f, "()=>calls.some(c=>c[0]==='net'&&c[1].cmd.password==='dpapi:good')"); assert await f.evaluate("k=>!roomPass.has(k)&&!$('#dlg').open", k); assert await f.evaluate("()=>oneLine('گیم\u200cنت',9)==='گیم\u200cنت'") and not f.errs, f.errs
+    # making one: no password, one click; with one it asks, and leaves it out unless told
+    g2 = await page(b); await join(g2); await ctx(g2, '.ch-row >> nth=0') if await g2.locator('.ch-row').count() else await g2.evaluate("()=>share(current,state.channels[0])"); await g2.evaluate("()=>$('#pop').hidePopover?.()"); await g2.evaluate("()=>{current.password='';share(current,state.channels[2])}")
+    await g2.wait_for_timeout(80); l = await g2.evaluate(clip); assert l.startswith(L + 'a=a&s='), l; assert await g2.evaluate("l=>{const v=readInvite(l);return v.address==='a'&&v.channel==='3'&&v.room===roomTitle(state.channels[2])&&!v.password}", l)
+    await g2.evaluate("()=>{current.password='dpapi:1';share(current,state.channels[2])}"); await g2.locator('#dlg .go').click(); await g2.wait_for_timeout(50); l = await g2.evaluate(clip); assert 'w=s' in l and 'p=' not in l, l
+    await g2.evaluate("()=>share(current,state.channels[2])"); await g2.locator('#dlg .sw').check(); await g2.locator('#dlg .go').click(); await g2.wait_for_timeout(50); l = await g2.evaluate(clip); assert 'p=open+sesame' in l and 'w=' not in l, l
+    await g2.evaluate("()=>{current.address='127.0.0.1:9987';share(current)}"); assert not await g2.evaluate("()=>$('#dlg').open") and await g2.evaluate(clip) == l
+    # ours in the chat never leaves the app; other links do
+    await g2.evaluate("l=>fire('chat',{kind:'channel',from:2,name:'A',text:l+' https://example.com/'})", L + 'a=x.net&r=Den&c=9'); await g2.locator('.msg a').first.click(); assert await g2.evaluate("()=>$('#dlg').open&&!calls.some(c=>c[0]==='open_link')") and 'Invite to' in await g2.locator('.msg a').first.inner_text(); await g2.evaluate("()=>$('#dlg').close()")
+    # pasted where the address belongs
+    n = await page(b); await n.evaluate("l=>{const i=document.querySelector('[name=address]');i.value=l;i.dispatchEvent(new Event('input',{bubbles:true}))}", L + 'a=x.net'); assert await n.evaluate("()=>$('#dlg').open&&document.querySelector('#connect [name=address]').value===''"); assert not n.errs and not g2.errs, (n.errs, g2.errs)
+    # the page behind the link: it reads the same, offers the app, and shows a broken link as such
+    c = await b.new_context(user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140', locale='en-US'); w = await c.new_page(); u = f'file://{R}/docs/index.html'
+    await w.goto(u + '#a=x.net%3A9988&s=N&c=3&r=%3Cb%3EDen&p=s%20p'); t = await w.evaluate("()=>[title.textContent.replace(/[\u2068\u2069]/g,''),join.href,other.firstChild.href,get.hidden]"); assert t[0] == 'Join <b>Den' and t[2] == 'ts3server://x.net?port=9988&cid=3&password=s%20p' and not t[3], t; assert await g2.evaluate(f"l=>JSON.stringify(readInvite(l))===JSON.stringify(readInvite('{L}'+'a=x.net%3A9988&s=N&c=3&r=%3Cb%3EDen&p=s%20p'))", t[1])
+    await w.goto('about:blank'); await w.goto(u + '#a=<x>'); assert await w.evaluate("()=>join.hidden&&!get.hidden") and 'broken' in await w.inner_text('h1'); await w.goto('about:blank'); await w.goto(u); assert await w.evaluate("()=>join.hidden") and 'Hear your team' in await w.inner_text('h1'); return g
+async def back(b):
+    # while you were away: five minutes without a key or a word, then it says who came, who left and who called, once
+    g = await page(b); await join(g); text = lambda: g.evaluate("()=>$('#back').innerText.replace(/[\u2068\u2069]/g,'')"); shown = "()=>$('#back').matches(':popover-open')"; await g.evaluate("()=>{window.ago=m=>Date.now()-m*60000;for(const h of happened)h.t=0}")
+    await g.evaluate("()=>fire('back',{from:ago(10)})"); assert not await g.evaluate(shown), 'nothing happened'
+    await g.evaluate("""()=>{const me=mine();for(const [w,u,n] of [['come','u1','Juno'],['go','u1','Juno'],['come','u2','Pixel'],['come','u2','Pixel']])mark(w,{uid:u,name:n});
+      fire('chat',{kind:'channel',from:2,uid:'x',name:'Arman_x',text:'hey '+me.name+', where are you?'});fire('chat',{kind:'channel',from:2,uid:'x',name:'Arman_x',text:'hm'+me.name+'x'});fire('chat',{kind:'private',from:5,peer:5,uid:'u5KianBoy',name:'KianBoy',text:'psst'});fire('chat',{kind:'poke',from:5,peer:5,uid:'u5KianBoy',name:'KianBoy',text:'wake up'})}""")
+    await g.evaluate("()=>fire('back',{from:ago(2)})"); assert not await g.evaluate(shown), 'two minutes are not away'
+    await g.evaluate("()=>{prefs.notify.back=false;fire('back',{from:ago(10)});prefs.notify.back=true}"); assert not await g.evaluate(shown); await g.evaluate("()=>{seenAt=0;fire('back',{from:ago(10)})}"); t = await text()
+    assert all(x in t for x in ('KianBoy poked you, sent you a message', 'Arman_x called you in the chat', 'Came: Pixel', 'Came and left: Juno', '2 messages in the channel')), t
+    # still open when we go again: the old lines stay. A row leads to the conversation; closed means read
+    await g.evaluate("()=>{mark('go',{uid:'u3',name:'Otis'});fire('back',{from:ago(6)})}"); t = await text(); assert 'Otis' in t and 'Juno' in t; await g.locator('#back li button', has_text='KianBoy').click(); assert not await g.evaluate(shown) and await g.evaluate("()=>tab===5")
+    await g.evaluate("()=>fire('back',{from:ago(10)})"); assert not await g.evaluate(shown), 'the same twice'
+    # who spoke was here; "I'm away" counts too; leaving the server forgets it all
+    await g.evaluate("()=>{seenAt=0;spokeAt=Date.now();fire('back',{from:ago(10)})}"); assert not await g.evaluate(shown); await g.evaluate("()=>{spokeAt=0;happened=[];const s=w=>{const t=structuredClone(demoState);t.clients.find(c=>c.id===t.me).away=w;fire('state',t)};s('');leftAt=ago(3);mark('come',{uid:'u9',name:'Milo'});happened.at(-1).t=ago(1);s(null)}"); assert 'Came: Milo' in await text()
+    # what a review found: a cough does not count as being there, a talk does; a busy chat pushes nothing out; votes and bots do not count
+    reset = "()=>{closeBack();happened=[];chatted=[];seenAt=spokeAt=quietAt=wokeAt=0;prefs.notify.win=true}"; await g.evaluate(reset)
+    await g.evaluate("()=>{mark('poke',{uid:'u5KianBoy',name:'KianBoy',k:5});for(let i=0;i<700;i++)mark('chat');mark('cut');mark('cut');spoke();fire('back',{from:ago(10)})}"); t = await text(); assert 'KianBoy poked you' in t and '700 messages' in t and 'dropped 2 times' in t, t
+    # still open and nothing new: neither a second notification nor another time in the heading
+    n = "()=>calls.filter(c=>c[0]==='toast').length"; a, h = await g.evaluate(n), await g.inner_text('#back header small'); await g.evaluate("()=>new Promise(r=>setTimeout(r,5))"); await g.evaluate("()=>fire('back',{from:ago(6)})"); assert await g.evaluate(n) == a and await g.inner_text('#back header small') == h
+    # the number belongs to somebody else by now: no conversation with a stranger
+    await g.evaluate("()=>{const s=structuredClone(demoState);Object.assign(s.clients.find(c=>c.id===5),{uid:'stranger',name:'Stranger'});tab='channel';fire('state',s)}"); await g.locator('#back li button', has_text='KianBoy').click(); assert await g.evaluate("()=>tab!==5")
+    await g.evaluate(reset); await g.evaluate("()=>{spokeAt=ago(4);wokeAt=ago(9);mark('cut');fire('back',{from:ago(10)})}"); assert not await g.evaluate(shown), 'they were talking'
+    await g.evaluate(reset); ch = await g.evaluate("()=>mine().channel"); await g.evaluate("c=>{fire('people',{what:'joined',id:80,uid:'bb',name:'DJ',bot:true,channel:c});fire('chat',{kind:'channel',from:2,uid:'x',name:'A',text:'📊 q\\n1) a\\n2) b'});fire('chat',{kind:'channel',from:3,uid:'y',name:'B',text:'1'});fire('back',{from:ago(10)})}", ch); t = await text(); assert 'DJ' not in t and '1 message in the channel' in t, t
+    # an open dialog comes first; Escape closes it
+    await g.evaluate(reset); await g.evaluate("()=>{endVote();openSettings()}"); await until(g, "()=>$('#cfg').open"); await g.evaluate("()=>{mark('cut');fire('back',{from:ago(10)})}"); assert not await g.evaluate(shown); await g.evaluate("()=>$('#cfg').close()"); await until(g, shown); await g.keyboard.press('Escape'); assert not await g.evaluate(shown)
+    await g.evaluate("()=>wipe()"); assert await g.evaluate("()=>!happened.length&&!$('#back').matches(':popover-open')"); return g
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files'])
@@ -584,5 +649,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, show, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, friends, whisper, vote, teams, fits, news, default, blame, shots, music, stats, desk, repairs) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, show, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, friends, whisper, vote, teams, fits, news, default, blame, shots, music, stats, desk, invite, back, repairs) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
 if __name__ == "__main__": asyncio.run(main())

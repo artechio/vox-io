@@ -1,8 +1,10 @@
 //! Windows bits: key state, the program in front, and per-user encryption for saved passwords.
 #[cfg(windows)]
 mod imp {
-    use windows_sys::Win32::{Foundation::{CloseHandle, GetLastError, LocalFree, ERROR_ACCESS_DENIED, RECT}, Security::Cryptography::*, System::Threading::*, UI::{Input::KeyboardAndMouse::GetAsyncKeyState, WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, CreateIcon, DestroyIcon, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW, WM_SETICON}}};
+    use windows_sys::Win32::{Foundation::{CloseHandle, GetLastError, LocalFree, ERROR_ACCESS_DENIED, RECT}, Security::Cryptography::*, System::{SystemInformation::GetTickCount, Threading::*}, UI::{Input::KeyboardAndMouse::{GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO}, WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, CreateIcon, DestroyIcon, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW, WM_SETICON}}};
     pub fn down(vk: i32) -> bool { vk > 0 && unsafe { GetAsyncKeyState(vk) } < 0 }
+    /// How long nobody has touched keyboard or mouse, in milliseconds.
+    pub fn idle() -> u32 { let mut i = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 }; unsafe { if GetLastInputInfo(&mut i) == 0 { 0 } else { GetTickCount().wrapping_sub(i.dwTime) } } }
     pub fn front() -> u32 { let mut p = 0; unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut p); } p }
     /// Middle of the window in front, to find the screen it is on.
     pub fn front_middle() -> Option<(i32, i32)> {
@@ -73,6 +75,7 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     pub fn down(_: i32) -> bool { false }
+    pub fn idle() -> u32 { 0 }
     pub fn front() -> u32 { 0 }
     pub fn front_middle() -> Option<(i32, i32)> { None }
     pub fn path(_: u32) -> Option<String> { None }
@@ -84,7 +87,7 @@ mod imp {
 pub use imp::icon;
 #[cfg(windows)]
 pub use imp::{no_switching, runs_as_admin, show_above};
-pub use imp::{down, front, front_middle, path};
+pub use imp::{down, idle, front, front_middle, path};
 const TAG: &str = "dpapi:";
 /// Empty when it can't be encrypted: better to ask again than to store it readable.
 pub fn protect(s: &str) -> String {

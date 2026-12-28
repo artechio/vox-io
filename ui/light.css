@@ -30,7 +30,7 @@
   .prog,.gate i,.bar{background:#0e131a26}.prog i{background:#14181e}.q.cur{color:#12325f;background:linear-gradient(var(--to),var(--blue2),#c9dbf500)}
 
   :is(.toast,#tip){color:#f4f5f7}#tip .text{color:#cfd3d9}#tip .text:hover{background:#2b313a}#tip .go{background:#f4f5f7;color:#14181e}
-  #pop{background:#fcfcfd;box-shadow:0 0 0 1px #0e131a26,0 24px 60px -14px #0e131a80}
+  #pop,#back{background:#fcfcfd;box-shadow:0 0 0 1px #0e131a26,0 24px 60px -14px #0e131a80}
   dialog{background:linear-gradient(170deg,#fafbfc,#eff1f3);box-shadow:0 40px 100px -20px #0e131a99}dialog::backdrop{background:#2b313a80}#hole{box-shadow:0 0 0 200vmax #2b313a99}
   fieldset{background:linear-gradient(170deg,#fff,#ffffff80)}.seg button[aria-pressed=true]{color:#f7f8f9}
   .sw{border-color:#0e131a59}.sw:checked{border-color:#137a5099}.sw:checked::after{background:#137a50}

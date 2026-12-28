@@ -106,7 +106,7 @@ function drawServers() {
 function serverMenu(s, at) {
   const p = $('#pop'), close = () => p.hidePopover(), b = (t, f, c = '') => el('button.text' + c, { onclick: () => { close(); f(); } }, t);
   p.replaceChildren(el('h2', { dir: 'auto' }, s.title || s.address), el('p', { dir: 'ltr' }, s.address),
-    s === current && state ? b(tr('مدیریت سرور'), manage) : '', s === current && state ? b(tr('قطع اتصال'), () => $('#leave').click()) : b(tr('وصل شو'), () => join(s)), b(tr('ویرایش'), () => serverForm(s)), b(tr('کپی آدرس'), () => copy(s.address)), b(tr('پاک کردن از لیست'), () => dropServer(s), '.del'));
+    s === current && state ? b(tr('مدیریت سرور'), manage) : '', s === current && state ? b(tr('قطع اتصال'), () => $('#leave').click()) : b(tr('وصل شو'), () => join(s)), b(tr('ویرایش'), () => serverForm(s)), b(tr('لینک دعوت'), () => share(s)), b(tr('کپی آدرس'), () => copy(s.address)), b(tr('پاک کردن از لیست'), () => dropServer(s), '.del'));
   place(p, at);
 }
 function dropServer(s) { s.gone = true; prefs.servers = prefs.servers.filter(x => x !== s); save(); drawSaved(); drawServers(); }
@@ -124,13 +124,14 @@ function serverForm(s) {
 function enterServer(s) { prefs.nickname = s.nickname; const old = prefs.servers.find(x => x.address === s.address); join(old ? Object.assign(old, s) : s); }
 /** Everything that belonged to the server we were on. */
 function wipe() {
-  if (state) endWalk();
+  if (state) endWalk(); forgetAway();
   tally(); watchStats(false); troubles.clear(); netNow = null; upLoss = 0; shots.clear(); roomPass.clear(); pending = null; for (const no of [...asked2.keys()]) onAdmin({ no, code: 'lost' }); $('#big').close(); if ($('#dlg').querySelector('.desk,.wideform,.read2')) $('#dlg').close();
   for (const e of cells.values()) e.remove(); cells.clear(); $('#lines').replaceChildren(); guides.m = null; hero = null; state = null; talk = {}; overLines = []; overlay(); drawMini(); $('#net').textContent = ''; $('#barTitle').textContent = 'Vox I/O';
   chatUid.clear(); drawn = null; for (const k of [...chats.keys()]) if (k === 'channel') chats.set(k, []); else if (k !== 'server') chats.delete(k);
   fresh.clear(); peers.clear(); echoing = whispering = new Set(); toSig = ''; endVote(); moving = null; online.clear(); tab = 'channel'; $('#pop').hidePopover?.(); drawChat(); drawPeople(); drawSaved();
 }
 function join(s) {
+  going = null; // an invite sets it again
   if (body.dataset.view === 'app') { if (state) note('server', tr('اتصال قطع شد'), 'plug'); wipe(); $('#rooms').replaceChildren(); for (const q of ['#roomName', '#roomTopic']) $(q).textContent = ''; $('#net').textContent = tr('داره وصل می‌شه…'); }
   current = s; drawServers(); drawDock(); hello(tr('داره وصل می‌شه…'), true); call('connect', { req: { address: s.address, nickname: s.nickname, password: s.password || '', channel: '' }, id: s.identity || null }).catch(e => hello(String(e))); }
 function hello(t, ok) { $('#helloMsg').textContent = t || ''; $('#helloMsg').className = ok ? 'ok' : ''; $('#goBtn').disabled = !!ok; drawMini(); }
@@ -142,15 +143,15 @@ $('#connect').onsubmit = async e => {
 function onStatus(s) {
   tally(); lost = s.state === 'reconnecting';
   if (s.state === 'on') {
-    hello(''); body.dataset.view = 'app';
+    hello(''); body.dataset.view = 'app'; landed();
     if (current && !current.gone && !prefs.servers.includes(current)) { prefs.servers = [...prefs.servers.filter(x => x.address !== current.address), current]; if (current.password && !current.password.startsWith('dpapi:')) current.password = ''; }
     if (current?.password && !current.password.startsWith('dpapi:')) current.password = '';
     save(); $('#net').textContent = ''; drawServers(); ring('on', tr('وصل شدی'));
-  } else if (s.state === 'reconnecting') { toSig = ''; moving = null; ring('off', tr('اتصال قطع شد')); note('server', tr('اتصال قطع شد؛ دوباره وصل می‌شه'), 'plug'); $('#net').textContent = tr('اتصال قطع شد؛ داره دوباره وصل می‌شه…'); talk = {}; paint(); keepUids(); peers.clear(); }
+  } else if (s.state === 'reconnecting') { toSig = ''; moving = null; mark('cut'); ring('off', tr('اتصال قطع شد')); note('server', tr('اتصال قطع شد؛ دوباره وصل می‌شه'), 'plug'); $('#net').textContent = tr('اتصال قطع شد؛ داره دوباره وصل می‌شه…'); talk = {}; paint(); keepUids(); peers.clear(); }
   else if (s.state === 'identity') { const t = tr('سرور سطح امنیت {0} می‌خواد؛ چند دقیقه طول می‌کشه…', fa(s.level)); hello(t, true); $('#net').textContent = t; }
   else if (s.state === 'off') { if (state) { note('server', tr('اتصال قطع شد'), 'plug'); if (!leaving) ring('off', tr('اتصال قطع شد')); }
     body.dataset.view = 'hello'; wipe(); drawServers(); drawSupport(); setTimeout(lookAround, 3000);
-    hello(leaving || !s.code || s.code === 'None' ? '' : errText(s) + (s.by ? ` (${nameFor(s.byUid, s.by)})` : '')); leaving = false;
+    hello(leaving || !s.code || s.code === 'None' ? '' : errText(s) + (s.by ? ` (${nameFor(s.byUid, s.by)})` : '')); leaving = false; turnedAway(s.code);
   }
   drawMini();
 }
@@ -172,7 +173,7 @@ function onLine(l) {
 function drawNet() { if (!netNow || !state || lost) return; $('#net').textContent = tr('پینگ {0}', fa(Math.round(netNow.ping))) + (netNow.loss > .5 ? tr('، {0} صدا گم می‌شه', pct(netNow.loss.toFixed(0))) : '') + (upLoss ? tr('، صدات ناقص می‌رسه؛ نتت ضعیفه') : ''); }
 function onState(s) {
   tally(); if (state) for (const c of s.clients) if (c.begs != null && c.id !== s.me && c.channel === mine()?.channel && peers.has(c.id) && peers.get(c.id).begs == null) note('channel', tr('{0} اجازه‌ی حرف زدن می‌خواد', iso(nameFor(c.uid, c.name))), 'mic');
-  const before = mine()?.channel, first = !state; state = s; meetPeople(s); drawDock(); if (first) drawServers();
+  const before = mine()?.channel, first = !state, gone = mine()?.away; state = s; if (!first) awayNow(gone, mine()?.away); meetPeople(s); drawDock(); if (first) drawServers();
   for (const c of s.clients) if (c.uid && prefs.volumes[c.uid] != null && !peers.has(c.id)) net({ op: 'volume', id: c.id, volume: prefs.volumes[c.uid] });
   for (const c of s.clients) if (c.uid && prefs.clean[c.uid] != null && !peers.has(c.id)) net({ op: 'clean', id: c.id, on: prefs.clean[c.uid] });
   for (const c of s.clients) if (c.uid && prefs.undo[c.uid] != null && !peers.has(c.id)) net({ op: 'undo', id: c.id, on: prefs.undo[c.uid] });
@@ -185,7 +186,7 @@ function onState(s) {
   $('#barTitle').textContent = s.server;
   const me = mine(), ch = s.channels.find(c => c.id === me?.channel);
   if (me && !before) note('server', tr('وصل شدی به {0}', iso(s.server)), 'plug');
-  if (me && before !== me.channel) { endVote(); entered(me.channel); arrive(me.channel); if (before) note('channel', tr('رفتی به {0}', iso(ch?.name || '')), 'move'); }
+  if (me && before !== me.channel) { endVote(); entered(me.channel); if (before || !onward()) arrive(me.channel); if (before) note('channel', tr('رفتی به {0}', iso(ch?.name || '')), 'move'); }
   $('#roomName').textContent = ch?.name || ''; $('#roomTopic').textContent = ch?.topic || ''; $('#roomTopic').hidden = !ch?.topic;
   drawRooms(); drawTiles(); drawMusic(); drawTabs(); drawPeople(); overlay(); drawMini(); watchStats(true);
   if (!before && me && (!prefs.toured || showNext)) setTimeout(arrived, 500); aim();
@@ -211,9 +212,9 @@ async function enter(c, again) {
   if (password && password !== kept) roomPass.set(c.id, password); net({ op: 'join', channel: Number(c.id), password });
 }
 /** A channel password is kept once it has worked, and forgotten once it has not. */
-function entered(ch) { if (trying?.set && trying.c.id === ch) { (current.rooms ??= {})[ch] = trying.set; save(); } if (trying?.c.id === ch) trying = null; }
+function entered(ch) { if (trying?.key && trying.c.id === ch) roomPass.set(ch, trying.key); if (trying?.set && trying.c.id === ch) { (current.rooms ??= {})[ch] = trying.set; save(); } if (trying?.c.id === ch) trying = null; }
 function onError(e) {
-  if (e.code === 'ChannelInvalidPassword' && trying) { const { c, set, carry: who } = trying; trying = null; if (!set) { delete current?.rooms?.[c.id]; save(); return who != null ? carry(who, c, true) : enter(c, true); } }
+  if (e.code === 'ChannelInvalidPassword' && trying) { const { c, set, key, carry: who } = trying; trying = null; if (key) return enter(c); if (!set) { delete current?.rooms?.[c.id]; save(); return who != null ? carry(who, c, true) : enter(c, true); } }
   if (moving && moveError(e)) return; toast(errText(e));
 }
 /* The stage is a bento: whoever is talking gets the big cell, the rest pack around them.
@@ -385,6 +386,7 @@ function onChat(m) {
   m.uid ??= peers.get(m.from)?.uid; m.bot = peers.get(m.from)?.bot; if (m.name && !m.mine && !m.system) known(m); // numbers are lent anew after a reconnect
   if (m.kind === 'poke') { ring('poke', tr('{0} سیخونک زد', m.name), plain(m.text || ''), m.peer); toast(tr('{0} سیخونک زد', m.name) + (m.text ? ': ' + m.text : '')); log(m.peer, m); }
   const k = m.kind === 'private' || m.kind === 'poke' ? m.peer : m.kind; if (k === 'channel' && voteSay(m)) return;
+  if (!m.mine && !m.system && !m.bot && k !== 'server') mark(m.kind === 'poke' ? 'poke' : m.kind === 'private' ? 'pm' : names(plain(m.text)) ? 'call' : 'chat', { uid: m.uid, name: m.name, k: m.peer });
   if (m.kind !== 'poke') log(k, m); if (m.kind === 'channel' && !m.mine && !m.system) overSay('chat', null, m.name, m.text);
   if (!m.mine && !m.system && m.kind === 'private') ring('pm', tr('پیام از {0}', m.name), plain(m.text), k); else if (!m.mine && !m.system && m.kind === 'channel') ring('chat', tr('پیام تازه توی کانال'), `${m.name}: ${plain(m.text)}`, k);
   const seen = !small && tab === k && body.dataset.panel === 'chat' && !body.classList.contains('noside');
@@ -392,7 +394,7 @@ function onChat(m) {
   tab === k ? drawChat() : drawTabs();
 }
 const plain = t => t.replace(SHOTS, (all, l, n) => shotOf(l) ? tr('عکس') : n).replace(/\[url=([^\]]*)\]([\s\S]*?)\[\/url\]/gi, (_, u, x) => x === u ? u : `${x} ${u}`).replace(/\[\/?(url|b|i|u|s|color|size|center|left|right|img|list|hr|\*)(=[^\]]*)?\]/gi, '');
-const rich = t => plain(t).split(/((?:https?:\/\/|steam:\/\/(?:run|joinlobby)\/)[^\s<>"']+)/).map((p, i) => i % 2 ? p.startsWith('steam:') ? el('button.play', { type: 'button', title: p, onclick: () => call('open_link', { url: p }) }, p.includes('joinlobby') ? tr('برو توی بازی') : tr('بازی رو باز کن')) : el('a', { href: '#', dir: 'ltr', onclick: e => { e.preventDefault(); call('open_link', { url: p }); } }, p) : p);
+const rich = t => plain(t).split(/((?:https?:\/\/|steam:\/\/(?:run|joinlobby)\/)[^\s<>"']+)/).map((p, i) => i % 2 ? p.startsWith('steam:') ? el('button.play', { type: 'button', title: p, onclick: () => call('open_link', { url: p }) }, p.includes('joinlobby') ? tr('برو توی بازی') : tr('بازی رو باز کن')) : el('a', { href: '#', dir: 'ltr', onclick: e => { e.preventDefault(); openUrl(p); } }, LINK.test(p) ? inviteText(p) : p) : p);
 const chatName = k => k === 'channel' ? tr('کانال') : k === 'server' ? tr('سرور') : peers.get(k)?.name || chats.get(k)?.find(m => m.from === k || m.name && !m.mine)?.name || tr('رفته');
 function drawTabs() {
   const own = [...chats.keys()].filter(k => typeof k === 'number');
@@ -454,9 +456,9 @@ $('#say').onsubmit = e => {
   all.forEach((t, i) => setTimeout(() => net({ op: 'say', target: priv ? 'private' : to, id: priv ? to : 0, text: t }), i * 350)); $('#sayIn').value = ''; $('#log').scrollTop = 1e9;
 };
 $('#sayIn').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#say').requestSubmit(); } };
-async function copy(t) {
+async function copy(t, said) {
   try { await navigator.clipboard.writeText(t); } catch { const a = el('textarea', { value: t, style: 'position:fixed;opacity:0' }), host = document.querySelector('dialog[open]') || body; host.append(a); a.select(); document.execCommand('copy'); a.remove(); }
-  toast(tr('کپی شد'));
+  toast(said || tr('کپی شد'));
 }
 /** Fields keep the menu of Windows (cut, copy, paste). In the chat there is a small one of our own. */
 addEventListener('contextmenu', e => {
@@ -473,10 +475,12 @@ function onPeople(p) {
   const here = mine()?.channel, nm = iso(p.name), by = p.by ? ` (${iso(p.by)})` : '', left = { KickServer: tr('رو از سرور انداختن بیرون'), KickServerBan: tr('رو بن کردن'), LostConnection: tr('اتصالش قطع شد') }[p.why];
   // The server tab keeps the whole log; the channel tab only what happens around you.
   note('server', p.what === 'joined' ? tr('{0} وصل شد', nm) : p.what === 'left' ? `${nm} ${left || tr('از سرور رفت')}${by}` : tr('{0} رفت به {1}', nm, iso(roomName(p.channel))) + (p.by && p.by !== p.name ? by : ''), p.what === 'joined' ? 'come' : p.what === 'moved' ? 'move' : /^Kick/.test(p.why || '') ? 'ban' : 'go');
+  if (p.id === state?.me && p.what === 'moved' && p.by && !self) mark('moved', { name: roomName(p.channel) });
   if (!here || p.id === state.me) return; const pal = p.what === 'joined' && kept(p.uid) && !prefs.notify.off.includes('friend');
   // A moment later the game is known, and the channel they really went to.
+  if (pal) mark('on', { uid: p.uid, name: p.name }); const bot = p.bot || isBot(p) || peers.get(p.id)?.bot;
   if (pal) setTimeout(() => { const c = peers.get(p.id); if (c) friendCame(p.uid, p.name, [roomName(c.channel), c.game && tr('توی {0}', c.game)].filter(Boolean).join(' · ')); }, 600);
-  if (p.what !== 'left' && p.channel === here) { note('channel', tr('{0} اومد', nm), 'come'); if (!isBot(p)) overSay('come', 'come', '', tr('{0} اومد', nm)); if (!pal) ring('join', tr('{0} اومد', p.name)); } else if ((p.what === 'moved' && p.from === here) || (p.what === 'left' && p.channel === here)) { note('channel', tr('{0} رفت', nm), 'go'); if (!isBot(p)) overSay('come', 'go', '', tr('{0} رفت', nm)); ring('leave', tr('{0} رفت', p.name)); }
+  if (p.what !== 'left' && p.channel === here) { note('channel', tr('{0} اومد', nm), 'come'); if (!bot) mark('come', { uid: p.uid, name: p.name }); if (!isBot(p)) overSay('come', 'come', '', tr('{0} اومد', nm)); if (!pal) ring('join', tr('{0} اومد', p.name)); } else if ((p.what === 'moved' && p.from === here) || (p.what === 'left' && p.channel === here)) { note('channel', tr('{0} رفت', nm), 'go'); if (!bot) mark('go', { uid: p.uid, name: p.name }); if (!isBot(p)) overSay('come', 'go', '', tr('{0} رفت', nm)); ring('leave', tr('{0} رفت', p.name)); }
 }
 
 /* ---------- soundboard ---------- */
@@ -676,7 +680,7 @@ const modeSeg = () => seg(prefs.audio.mode, [['voice', tr('وقتی حرف می�
 const seg = (cur, opts, f) => { const s = el('.seg', { role: 'group' }, opts.map(([v, t]) => el('button', { type: 'button', ariaPressed: String(v === cur), onclick: e => { for (const b of s.children) b.ariaPressed = String(b === e.currentTarget); f(v); } }, t))); return s; };
 const field = (t, ...c) => el('label.f', {}, el('span', {}, t), ...c), group = (t, ...c) => el('fieldset', {}, el('h3', {}, t), ...c);
 function onMic(m) {
-  if (m.tx !== mic.tx) tally(); mic = m; drawDock(); state ? paint() : wake(); if ($('#guide').open) wake(); const g = $('#gate');
+  if (m.tx !== mic.tx) tally(); if (m.tx && prefs.audio.mode !== 'open') spoke(); mic = m; drawDock(); state ? paint() : wake(); if ($('#guide').open) wake(); const g = $('#gate');
   if (g) { g.style.setProperty('--m', lvl2(m.db)); g.style.setProperty('--c', m.db > prefs.audio.threshold ? 'var(--lit)' : 'var(--line)'); }
 }
 const lvl2 = db => Math.max(0, Math.min(1, (db + 70) / 65)).toFixed(3);
@@ -817,7 +821,7 @@ $('#ownBtn').onclick = () => {
 async function appear() { void body.offsetHeight; await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 600))]); body.classList.add('on'); }
 (async () => {
   const b = await call('boot'), p = b.prefs || {};
-  const known = !!p.lang; prefs = { theme: 'artech', servers: [], rail: 'right', nickname: '', volumes: {}, clean: {}, boards: {}, undo: {}, bright: {}, people: {}, whisper: {}, seen: [], look: true, game: true, face: '', faceSum: '', faceGone: [], keepRooms: true, panel: 'chat', botName: 'بات موزیک', botVolume: .5, ...p, botRules: { songs: true, links: false, folder: '', ...p.botRules }, stats: { on: true, days: {}, names: {}, ...p.stats }, notify: { mode: 'sound', volume: .6, voice: '', deaf: false, win: p.notify?.mode !== 'off', off: ['chat'], ...p.notify }, morph: MORPHS[p.morph] ? p.morph : 'robot', enter: p.enter || '', keys: { ptt: null, mute: null, deaf: null, whisper: null, again: null, morph: null, over: null, ...p.keys }, over: { ...OVER, ...p.over }, shut: p.shut === 'tray' ? 'tray' : 'quit', mini: { pin: true, at: null, ...p.mini }, pads: p.pads || structuredClone(PADS), audio: { duck: true, ...b.audio, ...p.audio, morph: '' } };
+  const known = !!p.lang; prefs = { theme: 'artech', servers: [], rail: 'right', nickname: '', volumes: {}, clean: {}, boards: {}, undo: {}, bright: {}, people: {}, whisper: {}, seen: [], look: true, game: true, face: '', faceSum: '', faceGone: [], keepRooms: true, panel: 'chat', botName: 'بات موزیک', botVolume: .5, ...p, botRules: { songs: true, links: false, folder: '', ...p.botRules }, stats: { on: true, days: {}, names: {}, ...p.stats }, notify: { mode: 'sound', volume: .6, voice: '', deaf: false, win: p.notify?.mode !== 'off', back: true, off: ['chat'], ...p.notify }, morph: MORPHS[p.morph] ? p.morph : 'robot', enter: p.enter || '', keys: { ptt: null, mute: null, deaf: null, whisper: null, again: null, morph: null, over: null, ...p.keys }, over: { ...OVER, ...p.over }, shut: p.shut === 'tray' ? 'tray' : 'quit', mini: { pin: true, at: null, ...p.mini }, pads: p.pads || structuredClone(PADS), audio: { duck: true, ...b.audio, ...p.audio, morph: '' } };
   // Sounds that came later join once; what the user took out stays out.
   version = b.version || ''; if (!known) prefs.news = version; const since = { 4: PADS.length, 3: PADS.length, 2: 30 }[prefs.padSet] ?? 6;
   if (p.pads && !(prefs.padSet > 3)) for (const x of p.pads) for (const k of since < PADS.length ? ['meme', 'mood', 'own'] : ['own']) if (x.kind === KINDS[k] || x.kind === EN[KINDS[k]]) x.kind = k; // a group of the user that is one of ours now
@@ -836,6 +840,9 @@ async function appear() { void body.offsetHeight; await Promise.race([document.f
   on('whispers', onWhispers); on('echoes', v => { echoing = new Set(v); }); on('echo_told', onEchoTold);
   on('talk', t => { tally(); talk = t; paint(); if (state) follow(); if (small) drawMini(); }); on('error', onError);
   on('net', n => { netNow = n; drawNet(); }); on('line', onLine); on('admin', onAdmin); on('shot', onShot); on('shot_sent', onShotSent); wireShots();
-  new ResizeObserver(() => drawTiles(false)).observe($('#tiles')); addEventListener('resize', () => wake(400)); wake(); if (!prefs.guided || !known) guide(); else if (unread()) showNews();
+  new ResizeObserver(() => drawTiles(false)).observe($('#tiles')); addEventListener('resize', () => wake(400)); wake(); on('back', b => cameBack(b.from, AWAY, b.playing));
+  // The first steps come before an invitation, so that it is read in the language chosen there.
+  if (!prefs.guided || !known) { await guide().catch(() => {}); takeInvite(); } else if (!await takeInvite() && unread()) showNews();
+  on('invite', takeInvite); takeInvite();
   call('set_face', { data: prefs.face, gone: prefs.faceGone }).catch(() => {}); call('show_game', { on: prefs.game }); lookForSupport(); lookForUpdate(); setInterval(lookForUpdate, 6 * 36e5); lookAround(); setInterval(lookAround, EACH);
 })();

@@ -438,17 +438,17 @@ fn on_event(con: &Connection, e: Event, sh: &Shared, emit: &Emit, bye: &mut Opti
             emit("chat", json!({ "kind": kind, "peer": peer, "from": invoker.id.0, "name": invoker.name, "uid": invoker.uid.as_ref().map(|u| u.to_string()), "mine": invoker.id == me, "text": message }));
         }
         Event::PropertyAdded { id: PropertyId::Client(id), extra, .. } if id != me && extra.reason.is_none() => {
-            if let Some(c) = s.clients.get(&id).filter(|c| matches!(c.client_type, ClientType::Normal)) { emit("people", json!({ "what": "joined", "id": id.0, "uid": uid(c), "name": c.name, "channel": c.channel.0.to_string() })); }
+            if let Some(c) = s.clients.get(&id).filter(|c| matches!(c.client_type, ClientType::Normal)) { emit("people", json!({ "what": "joined", "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(c), "name": c.name, "channel": c.channel.0.to_string() })); }
         }
         Event::PropertyRemoved { id: PropertyId::Client(id), old, invoker, extra } => {
             let mut m = sh.mix.lock().unwrap();
             m.volumes.remove(&id); m.levels.remove(&id); m.clean.forget(&id); m.handler.get_mut_queues().remove(&id);
             if id == me {
                 *bye = Some(json!({ "state": "off", "code": format!("{:?}", extra.reason), "byUid": by(&invoker), "by": invoker.map(|i| i.name) }));
-            } else if let PropertyValue::Client(c) = old { emit("people", json!({ "what": "left", "why": extra.reason.map(|r| format!("{r:?}")), "id": id.0, "uid": uid(&c), "name": c.name, "byUid": by(&invoker), "by": invoker.map(|i| i.name), "channel": c.channel.0.to_string() })); }
+            } else if let PropertyValue::Client(c) = old { emit("people", json!({ "what": "left", "why": extra.reason.map(|r| format!("{r:?}")), "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(&c), "name": c.name, "byUid": by(&invoker), "by": invoker.map(|i| i.name), "channel": c.channel.0.to_string() })); }
         }
         Event::PropertyChanged { id: PropertyId::ClientChannel(id), old: PropertyValue::ChannelId(from), invoker, .. } => {
-            if let Some(c) = s.clients.get(&id) { emit("people", json!({ "what": "moved", "id": id.0, "uid": uid(c), "byUid": by(&invoker), "name": c.name, "from": from.0.to_string(), "channel": c.channel.0.to_string(), "by": invoker.map(|i| i.name) })); }
+            if let Some(c) = s.clients.get(&id) { emit("people", json!({ "what": "moved", "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(c), "byUid": by(&invoker), "name": c.name, "from": from.0.to_string(), "channel": c.channel.0.to_string(), "by": invoker.map(|i| i.name) })); }
         }
         _ => {}
     }

@@ -1,6 +1,6 @@
 [package]
 name = "voxio"
-version = "0.19.0"
+version = "0.20.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 [build-dependencies]
@@ -17,7 +17,7 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 [target.'cfg(windows)'.dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications", "Win32_System_Registry"] }
 [features]
 custom-protocol = ["tauri/custom-protocol"]

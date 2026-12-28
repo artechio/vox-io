@@ -4,7 +4,7 @@ Unicode true
 Name "Vox I/O"
 OutFile "..\dist\VoxIO-Setup.exe"
 ; Who made this and what it is, in the properties of the file. Virus scanners distrust an installer that says nothing.
-!define VER "0.19.0"
+!define VER "0.20.0"
 VIProductVersion "${VER}.0"
 VIFileVersion "${VER}.0"
 VIAddVersionKey "ProductName" "Vox I/O"
@@ -25,6 +25,7 @@ BrandingText "Sponsored by Artech I/O Studio  -  artechio.com"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 !define UN "Software\Microsoft\Windows\CurrentVersion\Uninstall\VoxIO"
+!define LINK "Software\Classes\voxio"
 !define WV "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 !define OLD "$LOCALAPPDATA\Programs\Hamseda"
 Section
@@ -69,6 +70,11 @@ Section
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Vox IO.lnk" "$INSTDIR\VoxIO.exe"
   CreateShortcut "$DESKTOP\Vox IO.lnk" "$INSTDIR\VoxIO.exe"
+  ; Invite links: voxio://join?...
+  WriteRegStr HKCU "${LINK}" "" "URL:Vox I/O invitation"
+  WriteRegStr HKCU "${LINK}" "URL Protocol" ""
+  WriteRegStr HKCU "${LINK}\DefaultIcon" "" "$INSTDIR\VoxIO.exe,0"
+  WriteRegStr HKCU "${LINK}\shell\open\command" "" '"$INSTDIR\VoxIO.exe" "%1"'
   WriteRegStr HKCU "${UN}" DisplayName "Vox I/O"
   WriteRegStr HKCU "${UN}" Publisher "Artech I/O Studio"
   WriteRegStr HKCU "${UN}" DisplayIcon "$INSTDIR\VoxIO.exe"
@@ -101,5 +107,6 @@ Section Uninstall
   Delete "$SMPROGRAMS\Vox IO.lnk"
   Delete "$DESKTOP\Vox IO.lnk"
   DeleteRegKey HKCU "${UN}"
+  DeleteRegKey HKCU "${LINK}"
   DeleteRegKey HKCU "Software\Classes\AppUserModelId\ArtechIO.VoxIO"
 SectionEnd
