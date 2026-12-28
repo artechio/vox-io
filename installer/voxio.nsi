@@ -58,8 +58,11 @@ Section
     Quit
   free:
   ; Up to 0.7 the app was called Hamseda. Its uninstaller leaves the settings, which the app picks up itself.
-  IfFileExists "${OLD}\uninstall.exe" 0 +2
+  ; $4 is 1 when the shortcuts are left alone: after an update they still point to the right place, and one the user removed stays away.
+  StrCpy $4 $2
+  IfFileExists "${OLD}\uninstall.exe" 0 +3
   ExecWait '"${OLD}\uninstall.exe" /S _?=${OLD}'
+  StrCpy $4 0
   Delete "${OLD}\uninstall.exe"
   RMDir "${OLD}"
   SetOutPath $INSTDIR
@@ -68,8 +71,10 @@ Section
   File ..\LICENSES.txt
   File ..\LICENSE
   WriteUninstaller "$INSTDIR\uninstall.exe"
+  StrCmp $4 1 linked
   CreateShortcut "$SMPROGRAMS\Vox IO.lnk" "$INSTDIR\VoxIO.exe"
   CreateShortcut "$DESKTOP\Vox IO.lnk" "$INSTDIR\VoxIO.exe"
+  linked:
   ; Invite links: voxio://join?...
   WriteRegStr HKCU "${LINK}" "" "URL:Vox I/O invitation"
   WriteRegStr HKCU "${LINK}" "URL Protocol" ""

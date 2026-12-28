@@ -2,6 +2,9 @@
 
 ## 0.20.2
 - Notifications beside What’s new: no message gets lost
+- The display over the game stays as long as you see the game
+- A short network gap no longer throws you off the server
+- When your headset comes back, the sound goes back to it
 
 ## 0.20.1
 - Soundboard: you choose the group a sound goes into

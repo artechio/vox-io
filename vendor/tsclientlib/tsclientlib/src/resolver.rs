@@ -124,7 +124,14 @@ pub fn resolve(address: String) -> impl Stream<Item = Result<SocketAddr>> {
 			let resolver = create_resolver()?;
 
 			// Try to get the address by an SRV record
-			Result::<_>::Ok(resolve_srv(resolver, format!("{DNS_PREFIX_UDP}{addr2}.")))
+			Result::<_>::Ok(resolve_srv(resolver, format!("{DNS_PREFIX_UDP}{addr2}.")).map_ok(
+				move |mut addr| {
+					if let Some(port) = port {
+						addr.set_port(port);
+					}
+					addr
+				},
+			))
 		})
 		.try_flatten(),
 	);

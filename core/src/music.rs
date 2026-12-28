@@ -101,6 +101,7 @@ fn loud(f: &[f32]) -> bool { f.iter().any(|v| v.abs() > 1e-3) }
 
 /// `from`: where it was the last time, or where somebody wants it (`hard`). A link has to be read up to there first.
 /// The length of a song can be a guess and some files know no places: then it is listened through up to there, and it may turn out to be over.
+/// A link that breaks off (a server lets go of whoever is paused for long) is asked for again and goes on there.
 fn decode(loc: String, care: bool, from: Option<f32>, hard: bool, stop: Arc<AtomicBool>) -> Receiver<Msg> {
     if let Some((pid, n)) = apps::parse(&loc) { return listen(pid, n.into(), from.is_some(), stop); }
     let (tx, rx) = sync_channel(75); // 1.5 s ahead
@@ -109,13 +110,32 @@ fn decode(loc: String, care: bool, from: Option<f32>, hard: bool, stop: Arc<Atom
         let s = open().and_then(|mut s| match from.filter(|f| *f > 0.0) { Some(f) => match s.seek(f) { Some(a) => { at = a; Ok(s) } None => { if hard { at = f; past = (f * 48000.0) as usize * 2; } open() } }, None => Ok(s) });
         let mut s = match s { Ok(s) => s, Err(e) => { let _ = tx.send(Msg::Fail(e.to_string())); return; } };
         let _ = tx.send(Msg::Meta(s.duration, at));
-        let mut b = Vec::new();
+        let mut b = Vec::new(); let (mut sent, mut fresh, mut tries) = (0usize, 0usize, 0); let mut way = (std::time::Instant::now(), 0usize);
         loop {
-            let more = s.next(&mut b);
-            if past > 0 { let n = past.min(b.len()); b.drain(..n); past -= n; }
+            let (had, long) = (b.len(), s.duration); let more = s.next(&mut b);
+            if past > 0 { let n = past.min(b.len() - had); b.drain(had..had + n); past -= n; }
+            fresh += b.len() - had; if fresh > 96000 * 10 { tries = 0; }
+            // A radio that does not say so sends no faster than it plays: the way back would take as long as it was on.
+            if past > 0 && s.loose && way.1 > 0 && way.0.elapsed().as_secs() > 20 && ((way.1 - past) as u64) < way.0.elapsed().as_secs() * 96000 * 3 { let _ = tx.send(Msg::End); return; }
+            if long.is_some() && s.duration.is_none() { let _ = tx.send(Msg::Meta(None, at + sent as f32 / 96000.0)); } // another piece began, so the length is not known
+            // At the same place again, without a length or a size: some servers end every song like that.
+            let over = s.loose && s.duration.is_none() && tries > 0 && past < 48000 && fresh < 48000;
+            if !more && s.broke() && !over {
+                // As far as it was heard, with what is still in `b`.
+                let to = at + (sent + b.len()) as f32 / 96000.0; if !s.live && s.duration.is_some_and(|d| to >= d - 0.5) { let _ = tx.send(Msg::End); return; }
+                let on = loop {
+                    let Some(w) = [0, 1, 3, 6].get(tries) else { break None }; tries += 1; fresh = 0; tracing::warn!("a link broke off, again");
+                    for _ in 0..w * 5 { if stop.load(Relaxed) { return; } std::thread::sleep(Duration::from_millis(200)); }
+                    let Ok(mut n) = open() else { continue }; if s.live { break Some((n, 0.0)); }
+                    if s.loose { break Some((n, to)); }
+                    match n.seek(to) { Some(a) => break Some((n, to - a)), None => if let Ok(n) = open() { break Some((n, to)); } }
+                };
+                let Some((mut n, skip)) = on else { let _ = tx.send(Msg::Fail("the link broke off".into())); return; };
+                n.live = s.live; if s.duration.is_none() { n.duration = None; } s = n; past = (skip.max(0.0) * 48000.0) as usize * 2; way = (std::time::Instant::now(), past); continue;
+            }
             if !more && !b.is_empty() { let n = b.len().div_ceil(1920) * 1920; b.resize(n, 0.0); }
             let n = b.len() / 1920 * 1920;
-            for c in b[..n].chunks(1920) { if stop.load(Relaxed) || tx.send(Msg::Pcm(c.to_vec())).is_err() { return; } }
+            for c in b[..n].chunks(1920) { if stop.load(Relaxed) || tx.send(Msg::Pcm(c.to_vec())).is_err() { return; } sent += 1920; }
             b.drain(..n);
             if !more { let _ = tx.send(Msg::End); return; }
         }
@@ -160,11 +180,13 @@ pub struct Player {
     theirs: bool,
     /// What was played the last time, until the bot is there: which one, from where, and whether it was running.
     later: Option<(usize, f32, bool)>,
+    /// It would play, but the bot is not yet in the channel it was called to.
+    held: bool,
 }
 
 impl Player {
     pub fn new(volume: f32) -> Self {
-        Self { queue: vec![], cur: None, playing: false, repeat: false, volume, pos: 0.0, dur: None, rx: None, stop: Default::default(), fails: 0, waiting: false, opening: false, early: None, still: 0, dirty: true, error: None, theirs: false, later: None, votes: HashSet::new(), rules: Rules::default(), seed: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) | 1 }
+        Self { queue: vec![], cur: None, playing: false, repeat: false, volume, pos: 0.0, dur: None, rx: None, stop: Default::default(), fails: 0, waiting: false, opening: false, early: None, still: 0, dirty: true, error: None, theirs: false, later: None, held: false, votes: HashSet::new(), rules: Rules::default(), seed: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) | 1 }
     }
     /// The queue of the last time. It does not play before `wake`.
     pub fn recall(&mut self, k: Kept) {
@@ -173,7 +195,10 @@ impl Player {
         if self.later.is_some_and(|l| self.queue[l.0].ask) { self.later = None; }
     }
     pub fn wake(&mut self) { if let (Some((i, pos, on)), None) = (self.later.take(), self.cur) { let link = is_url(&self.queue[i].loc); self.begin(i, (!link).then_some(if pos > 1.0 { pos } else { 0.0 }), false); if !link { self.pos = pos; } /* a link begins anew */ self.playing = on; } }
-    pub fn kept(&self) -> Kept { Kept { queue: self.queue.clone(), cur: self.cur, pos: self.pos, playing: self.playing, repeat: self.repeat } }
+    /// In another channel than the wanted one nobody asked for the music: it waits until the bot gets there, or somebody presses play.
+    pub fn hold(&mut self) { self.held = std::mem::take(&mut self.playing); self.dirty = true; }
+    pub fn arrived(&mut self) { if std::mem::take(&mut self.held) && self.cur.is_some() { self.playing = true; self.dirty = true; } }
+    pub fn kept(&self) -> Kept { Kept { queue: self.queue.clone(), cur: self.cur, pos: self.pos, playing: self.playing || self.held, repeat: self.repeat } }
     /// From here, past what only the owner may start.
     pub fn start(&mut self, mut i: usize) { while self.queue.get(i).is_some_and(|s| s.ask) { i += 1; } self.begin(i, None, false) }
     /// The same from the owner's own window: the song it leads to may be a program of an earlier day.
@@ -183,7 +208,7 @@ impl Player {
     }
     fn begin(&mut self, i: usize, from: Option<f32>, hard: bool) {
         self.stop.store(true, Relaxed);
-        self.rx = None; self.early = None; self.opening = false; self.waiting = false; self.still = 0; self.pos = 0.0; self.dur = None; self.dirty = true; self.votes.clear();
+        self.rx = None; self.early = None; self.held = false; self.opening = false; self.waiting = false; self.still = 0; self.pos = 0.0; self.dur = None; self.dirty = true; self.votes.clear();
         if i >= self.queue.len() { self.cur = None; self.playing = false; return; }
         self.stop = Default::default();
         self.rx = Some(decode(self.queue[i].loc.clone(), self.queue[i].care, from, hard, self.stop.clone()));
@@ -192,7 +217,7 @@ impl Player {
     /// Only where the length is known: not in a program or a radio. Paused stays paused, and who voted for the next song still did.
     fn seek(&mut self, to: f32) {
         let (Some(i), Some(d), true) = (self.cur, self.dur, to.is_finite()) else { return }; let to = to.clamp(0.0, (d - 0.5).max(0.0));
-        let (on, votes) = (self.playing, std::mem::take(&mut self.votes)); self.begin(i, Some(to), true); (self.playing, self.votes, self.pos, self.dur) = (on, votes, to, Some(d));
+        let (on, held, votes) = (self.playing, self.held, std::mem::take(&mut self.votes)); self.begin(i, Some(to), true); (self.playing, self.held, self.votes, self.pos, self.dur) = (on, held, votes, to, Some(d));
     }
     pub fn skip(&mut self) {
         let n = self.cur.map_or(0, |c| c + 1);
@@ -207,7 +232,7 @@ impl Player {
                 let i = match i { Some(i) => { self.queue[i].loc = loc; self.queue[i].ask = false; i } None => { self.queue.push(Song { loc, ..Default::default() }); self.queue.len() - 1 } };
                 self.fails = 0; self.start(i);
             }
-            MusicCmd::Toggle => if self.cur.is_none() { self.fails = 0; self.start(0) } else { self.playing = !self.playing },
+            MusicCmd::Toggle => if self.cur.is_none() { self.fails = 0; self.start(0) } else { self.playing = !self.playing; self.held = false; },
             MusicCmd::Next => { self.fails = 0; self.skip() }
             MusicCmd::Prev => { self.fails = 0; let c = self.cur.unwrap_or(0); self.start(if self.pos > 3.0 { c } else { c.saturating_sub(1) }) }
             MusicCmd::Seek { pos } => self.seek(pos),
@@ -215,7 +240,9 @@ impl Player {
             MusicCmd::Jump { index } => { self.fails = 0; self.start(index) }
             MusicCmd::Remove { index } => if index < self.queue.len() {
                 self.queue.remove(index);
-                match self.cur { Some(c) if c == index => self.start(index), Some(c) if c > index => self.cur = Some(c - 1), _ => {} }
+                match self.cur { // Paused stays paused, and with repeat the first one follows the last.
+                    Some(c) if c == index => { let (on, held) = (self.playing, self.held); self.start(if index >= self.queue.len() && self.repeat { 0 } else { index }); let any = self.cur.is_some(); (self.playing, self.held) = (on && any, held && any); }
+                    Some(c) if c > index => self.cur = Some(c - 1), _ => {} }
             },
             MusicCmd::Clear => { self.queue.clear(); self.start(0) }
             MusicCmd::Volume { volume } => self.volume = volume.clamp(0.0, 1.0),
@@ -313,7 +340,7 @@ impl Player {
                         self.apply(MusicCmd::Seek { pos: to }); Say::Nothing
                     } None => Say::Text(self.t("Where to? For example !seek 1:30 or !seek +10", "کجا؟ مثلاً ‎!seek 1:30 یا ‎!seek +10")) }
             }
-            "!pause" | "!stop" | "!بسه" => { self.playing = false; self.dirty = true; Say::Nothing }
+            "!pause" | "!stop" | "!بسه" => { self.playing = false; self.held = false; self.dirty = true; Say::Nothing }
             "!resume" | "!ادامه" => { if !self.playing { self.apply(MusicCmd::Toggle); } Say::Nothing }
             "!vol" | "!volume" | "!صدا" => match number(&rest) { Some(v) => { self.apply(MusicCmd::Volume { volume: v.min(100) as f32 / 100.0 }); Say::Nothing } None => Say::Text(format!("{:.0}%", self.volume * 100.0)) },
             "!loop" | "!repeat" | "!تکرار" => { self.repeat = !self.repeat; self.dirty = true; Say::Text(if self.repeat { self.t("🔁 The queue repeats.", "🔁 صف تکرار می‌شه.") } else { self.t("The queue plays once.", "صف یه بار پخش می‌شه.") }) }
@@ -347,12 +374,13 @@ impl Breath { fn take(&mut self) -> bool { self.left = (self.left + self.at.elap
 
 impl Drop for Player { fn drop(&mut self) { self.stop.store(true, Relaxed); } }
 
-pub async fn run(req: ConnectReq, id: Identity, channel: Option<u64>, volume: f32, keep: Arc<Keep>, emit: Emit, mut rx: mpsc::UnboundedReceiver<MusicCmd>) {
+pub async fn run(req: ConnectReq, id: Identity, channel: Option<u64>, volume: f32, keep: Arc<Keep>, emit: Emit, mut rx: mpsc::UnboundedReceiver<MusicCmd>, password: Option<String>) {
     let mut p = Player::new(volume); let (me, last) = keep.take(); p.recall(last); let mut woken = false;
     emit("music", p.view("connecting", None));
     // Not output-muted: the server drops everything a muted client sends, in either direction.
     let mut o = net::options(&req, id).metadata("vox-io-bot"); // not a person: its music can be hushed apart from soundboards
-    if let Some(c) = channel { o = o.channel_id(ChannelId(c)); }
+    if let Some(c) = channel { o = o.channel_id(ChannelId(c)); } if let Some(w) = password.filter(|w| !w.is_empty()) { o = o.channel_password(w); }
+    let mut want = channel;
     let fail = |e: &tsclientlib::Error| { let (code, detail) = err_code(e); json!({ "state": "off", "code": code, "detail": detail }) };
     let mut con = match o.connect() { Ok(c) => c, Err(e) => { emit("music", fail(&e)); return; } };
     let mut enc = opus(Channels::Stereo, Application::Audio, 128_000);
@@ -376,7 +404,10 @@ pub async fn run(req: ConnectReq, id: Identity, channel: Option<u64>, volume: f3
                 None => break,
                 Some(Err(e)) => { end = fail(&e); break; }
                 Some(Ok(StreamItem::BookEvents(evs))) => {
-                    if !up { up = true; } if !woken { woken = true; p.wake(); }
+                    if !up { up = true; }
+                    if let Some(at) = con.get_state().ok().and_then(|s| s.clients.get(&s.own_client).map(|c| c.channel.0)) {
+                        let there = want.is_none_or(|w| w == at); if !woken { woken = true; p.wake(); if !there { p.hold(); } } else if there { p.arrived(); }
+                    }
                     p.dirty = true;
                     for e in evs {
                         if let Event::Message { target: MessageTarget::Channel, invoker, message } = e {
@@ -403,7 +434,7 @@ pub async fn run(req: ConnectReq, id: Identity, channel: Option<u64>, volume: f3
             },
             c = rx.recv() => match c {
                 None | Some(MusicCmd::Quit) => { if woken { keep.put(me, p.kept()); } net::say_goodbye(&mut con).await; break; }
-                Some(MusicCmd::Come { channel, password }) => { let _ = net::move_to(&mut con, ChannelId(channel), &password); }
+                Some(MusicCmd::Come { channel, password }) => { want = Some(channel); let _ = net::move_to(&mut con, ChannelId(channel), &password); }
                 Some(c) => p.order(c),
             },
             Some((words, file, who)) = wrx.recv() => { looking -= 1; let t = p.found(&words, file, &who); tell(&mut con, &t); }
@@ -512,6 +543,42 @@ mod tests {
         let f = std::fs::read(wav("hs_link.wav", 150.0)).unwrap(); let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); let a = l.local_addr().unwrap();
         std::thread::spawn(move || for s in l.incoming() { use std::io::{Read, Write}; let mut s = s.unwrap(); let _ = s.read(&mut [0; 1024]); let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {}\r\n\r\n", f.len()).as_bytes()); let _ = s.write_all(&f); });
         let mut p = Player::new(1.0); p.apply(MusicCmd::Add { items: vec![format!("http://{a}/a.wav")] }); pull(&mut p, 3); for t in [140.0, 2.0] { /* 140 s are 27 MB */ p.apply(MusicCmd::Seek { pos: t }); assert_eq!(pull(&mut p, 1), 1); assert!((p.pos - t).abs() < 0.06, "{} {t}", p.pos); }
+    }
+    /// A server that lets go in the middle is asked again, and nothing is heard twice or left out.
+    #[test]
+    fn a_link_that_breaks_off_goes_on() {
+        let x: Vec<f32> = (0..48000 * 6).flat_map(|i| [i as f32 / 600000.0; 2]).collect(); let p = std::env::temp_dir().join("hs_broke.wav"); crate::decode::write_wav(&p, &x, 2).unwrap(); let f = std::fs::read(&p).unwrap(); // louder and louder, so every place is known
+        let serve = |head: String, cut: [usize; 3], f: Vec<u8>| { let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); let a = l.local_addr().unwrap(); std::thread::spawn(move || for (n, s) in l.incoming().enumerate() { use std::io::{Read, Write}; let mut s = s.unwrap(); let _ = s.read(&mut [0; 1024]); let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\n{head}\r\n").as_bytes()); let _ = s.write_all(&f[..cut[n.min(2)]]); }); format!("http://{a}/a.wav") };
+        let all = f.len(); let mut p = Player::new(1.0); p.apply(MusicCmd::Add { items: vec![serve(format!("Content-Length: {all}\r\n"), [all / 3, all / 2, all], f.clone())] });
+        let mut got = vec![]; for _ in 0..9000 { if let Some(f) = p.frame() { got.push(f[0]); } else { std::thread::sleep(Duration::from_millis(1)); if p.cur.is_none() { break; } } }
+        assert!(p.error.is_none(), "{:?}", p.error); assert!((299..=301).contains(&got.len()), "{}", got.len()); for w in got.windows(2) { assert!((w[1] - w[0] - 0.0016).abs() < 0.0006, "{w:?}"); }
+        // A radio has no length and no end: it is asked for again and goes on with what it sends then.
+        let mut p = Player::new(1.0); p.apply(MusicCmd::Add { items: vec![serve("icy-name: x\r\n".into(), [44 + 192000, 44 + 192000, 44 + 192000], f)] }); assert_eq!(pull(&mut p, 95), 95); assert_eq!((p.cur, pull(&mut p, 5)), (Some(0), 5));
+    }
+    /// Neither a size nor a length, as many sites send a song: it is no radio, so it goes on where it was, or ends there.
+    #[test]
+    fn a_song_without_a_size_never_starts_over() {
+        let mut f = vec![0u8; 417]; f[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0]); let song = f.repeat(500); // 13 s of silence
+        let serve = |cut: [usize; 2]| { let (l, song) = (std::net::TcpListener::bind("127.0.0.1:0").unwrap(), song.clone()); let a = l.local_addr().unwrap(); std::thread::spawn(move || for (n, s) in l.incoming().enumerate() { use std::io::{Read, Write}; let mut s = s.unwrap(); let _ = s.read(&mut [0; 1024]); let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nTransfer-Encoding: chunked\r\n\r\n"); let to = cut[n.min(1)]; for c in song[..to].chunks(4096) { let _ = s.write_all(format!("{:x}\r\n", c.len()).as_bytes()); let _ = s.write_all(c); let _ = s.write_all(b"\r\n"); } if to == song.len() { let _ = s.write_all(b"0\r\n\r\n"); } }); format!("http://{a}/a.mp3") };
+        let all = song.len(); for (cut, secs) in [([all, all], 13.06), ([all / 5 * 4, all], 13.06), ([all / 5 * 4; 2], 10.45)] { // the last one is always cut there, after more than 10 s
+            let mut p = Player::new(1.0); p.apply(MusicCmd::Add { items: vec![serve(cut)] }); let mut n = 0; for _ in 0..9000 { if p.frame().is_some() { n += 1; } else { std::thread::sleep(Duration::from_millis(1)); if p.cur.is_none() { break; } } }
+            assert!(p.cur.is_none() && p.error.is_none(), "{cut:?} {n} {:?}", p.error); assert!((n as f32 * 0.02 - secs).abs() < 0.2, "{cut:?} {n}");
+        }
+    }
+    #[test]
+    fn it_waits_until_it_is_where_it_was_called() {
+        let k = Kept { queue: vec![Song { loc: wav("hs_hold.wav", 3.0), ..Default::default() }], cur: Some(0), pos: 0.0, playing: true, repeat: false };
+        let at = |k: &Kept| { let mut p = Player::new(1.0); p.recall(k.clone()); p.wake(); p.hold(); assert!(!p.playing && p.frame().is_none()); p };
+        let mut p = at(&k); assert!(p.kept().playing); p.arrived(); assert_eq!(pull(&mut p, 5), 5); p.apply(MusicCmd::Toggle); p.arrived(); assert!(!p.playing);
+        let mut p = at(&k); p.apply(MusicCmd::Toggle); assert!(p.playing); p.apply(MusicCmd::Toggle); p.arrived(); assert!(!p.playing); // the owner decided meanwhile
+        let mut p = at(&Kept { playing: false, ..k }); p.arrived(); assert!(!p.playing); let mut p = Player::new(1.0); p.hold(); p.arrived(); assert!(!p.playing);
+    }
+    #[test]
+    fn taking_the_song_away_that_is_on() {
+        let l = || vec![wav("hs_r1.wav", 1.0), wav("hs_r2.wav", 1.0), wav("hs_r3.wav", 1.0)]; let mut p = Player::new(1.0); p.apply(MusicCmd::Add { items: l() }); p.apply(MusicCmd::Toggle);
+        p.apply(MusicCmd::Remove { index: 0 }); assert!(p.cur == Some(0) && !p.playing && p.frame().is_none()); p.apply(MusicCmd::Toggle); assert_eq!(pull(&mut p, 5), 5);
+        p.apply(MusicCmd::Remove { index: 0 }); assert!(p.cur == Some(0) && p.playing); p.apply(MusicCmd::Remove { index: 0 }); assert!(p.cur.is_none() && !p.playing);
+        let mut p = Player::new(1.0); p.repeat = true; p.apply(MusicCmd::Add { items: l() }); p.apply(MusicCmd::Jump { index: 2 }); p.apply(MusicCmd::Remove { index: 2 }); assert!(p.cur == Some(0) && p.playing);
     }
     #[test]
     fn a_program_is_waited_for_only_if_it_was_playing() {

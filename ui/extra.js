@@ -85,7 +85,7 @@ function arrive(ch) {
 async function invite(c) {
   const u = await ask(tr('دعوت به {0}', game.name), { dir: 'ltr', placeholder: 'steam://joinlobby/…', ok: tr('بفرست'), hint: tr('اگه لینک لابی استیم داری بذار. خالی باشه، دعوت فقط بازی رو باز می‌کنه.') }); if (u == null) return;
   const lobby = u.trim(); if (lobby && !/^steam:\/\/joinlobby\/\d+\/\d+\/\d+$/.test(lobby)) return toast(tr('این لینک لابی نیست'));
-  net({ op: 'say', target: c ? 'private' : 'channel', id: c?.id || 0, text: tr('بیا {0}:', game.name) + ' ' + (lobby || 'steam://run/' + game.app) }); if (c) openChat(c.id);
+  const to = c && stillHere(c); if (c && !to) return; net({ op: 'say', target: c ? 'private' : 'channel', id: to?.id || 0, text: tr('بیا {0}:', game.name) + ' ' + (lobby || 'steam://run/' + game.app) }); if (to) openChat(to.id);
 }
 
 /* ---------- sound of a program, through the bot ---------- */
@@ -109,21 +109,22 @@ let infoOf = null;
 /** What the server knows about someone, and what an admin can do. Who may do what is up to the server. */
 function moderate(c, at) {
   const p = $('#pop'), id = c.id, close = () => p.hidePopover(), b = (t, f, k = '') => el('button.text' + k, { onclick: f }, t), S = state;
+  const send = cmd => { const now = stillHere(c); if (now) net({ op: cmd.op, id: now.id, ...cmd }); }; // whoever that is by now
   const why = async (t, ok) => ask(t, { ok, placeholder: tr('دلیل، اگه خواستی') });
   const groups = (title, list, on, f) => { p.replaceChildren(el('h2', { dir: 'auto' }, c.name), el('p', {}, title), el('.groups', {}, list.map(g => el('label.row', {}, el('span', { dir: 'auto' }, g.name), el('input.sw', { type: 'checkbox', checked: on(g), onchange: e => f(g, e.target.checked, e.target) }))))); place(p, at); };
   infoOf = id; net({ op: 'info', id });
   p.replaceChildren(...[el('h2', { dir: 'auto' }, c.name), c.desc && el('p', { dir: 'auto' }, c.desc), el('p', { id: 'cinfo' }, c.country || ''),
     c.begs != null && el('p', { dir: 'auto' }, tr('اجازه‌ی حرف زدن می‌خواد') + (c.begs ? ': ' + c.begs : '')),
-    c.channel !== mine()?.channel && b(tr('بیارش پیش من'), () => { close(); net({ op: 'move', id, channel: Number(mine().channel) }); }),
-    b(tr('ببرش به کانال…'), () => { p.replaceChildren(el('h2', { dir: 'auto' }, tr('{0} بره کجا؟', c.name)), el('.groups', {}, S.channels.filter(x => x.id !== c.channel && !(x.depth === 0 && spacer(x.name))).map(x => b(x.name, () => { close(); carry(id, x); })))); place(p, at); }),
-    b(c.granted ? tr('اجازه‌ی حرف زدنش رو بگیر') : tr('اجازه‌ی حرف زدن بده'), () => { close(); net({ op: 'grant', id, on: !c.granted }); }),
-    b(tr('گروه سرور…'), () => groups(tr('گروه سرور'), S.sgroups || [], g => (peers.get(id)?.gids || []).includes(g.id), (g, on) => net({ op: 'group', id, group: g.id, on }))),
-    b(tr('گروه کانال…'), () => groups(tr('گروه کانال'), S.cgroups || [], g => peers.get(id)?.cg === g.id, (g, on, box) => { for (const x of p.querySelectorAll('.sw')) x.checked = x === box; net({ op: 'channelGroup', id, group: g.id }); })),
-    b(tr('توضیح کنار اسمش'), async () => { close(); const t = await ask(tr('توضیح {0}', c.name), { value: c.desc || '', ok: tr('ذخیره') }); if (t != null) net({ op: 'describe', id, text: t.trim() }); }),
-    b(tr('شکایت'), async () => { close(); const t = await ask(tr('شکایت از {0}', c.name), { ok: tr('بفرست'), placeholder: tr('چی شده؟') }); if (t?.trim()) net({ op: 'complain', id, text: t.trim() }); }),
-    b(tr('بیرون از کانال'), async () => { close(); const t = await why(tr('{0} از کانال بره بیرون؟', c.name), tr('بندازش بیرون')); if (t != null) net({ op: 'kick', id, server: false, text: t.trim() }); }, '.del'),
-    b(tr('بیرون از سرور'), async () => { close(); const t = await why(tr('{0} از سرور بره بیرون؟', c.name), tr('بندازش بیرون')); if (t != null) net({ op: 'kick', id, server: true, text: t.trim() }); }, '.del'),
-    b(tr('بن…'), () => { p.replaceChildren(el('h2', { dir: 'auto' }, tr('بن کردن {0}', c.name)), ...BANS.map(([t, secs]) => b(tr(t), async () => { close(); const r = await why(tr('{0} بن شه؟', c.name) + ' ' + tr(t), tr('بنش کن')); if (r != null) net({ op: 'ban', id, secs, text: r.trim() }); }, '.del'))); place(p, at); }, '.del')].filter(Boolean));
+    c.channel !== mine()?.channel && b(tr('بیارش پیش من'), () => { close(); send({ op: 'move', channel: Number(mine().channel) }); }),
+    b(tr('ببرش به کانال…'), () => { p.replaceChildren(el('h2', { dir: 'auto' }, tr('{0} بره کجا؟', c.name)), el('.groups', {}, S.channels.filter(x => x.id !== c.channel && !(x.depth === 0 && spacer(x.name))).map(x => b(x.name, () => { close(); const now = stillHere(c); if (now) carry(now.id, x); })))); place(p, at); }),
+    b(c.granted ? tr('اجازه‌ی حرف زدنش رو بگیر') : tr('اجازه‌ی حرف زدن بده'), () => { close(); send({ op: 'grant', on: !c.granted }); }),
+    b(tr('گروه سرور…'), () => groups(tr('گروه سرور'), S.sgroups || [], g => (peers.get(id)?.gids || []).includes(g.id), (g, on) => send({ op: 'group', group: g.id, on }))),
+    b(tr('گروه کانال…'), () => groups(tr('گروه کانال'), S.cgroups || [], g => peers.get(id)?.cg === g.id, (g, on, box) => { for (const x of p.querySelectorAll('.sw')) x.checked = x === box; send({ op: 'channelGroup', group: g.id }); })),
+    b(tr('توضیح کنار اسمش'), async () => { close(); const t = await ask(tr('توضیح {0}', c.name), { value: c.desc || '', ok: tr('ذخیره') }); if (t != null) send({ op: 'describe', text: t.trim() }); }),
+    b(tr('شکایت'), async () => { close(); const t = await ask(tr('شکایت از {0}', c.name), { ok: tr('بفرست'), placeholder: tr('چی شده؟') }); if (t?.trim()) send({ op: 'complain', text: t.trim() }); }),
+    b(tr('بیرون از کانال'), async () => { close(); const t = await why(tr('{0} از کانال بره بیرون؟', c.name), tr('بندازش بیرون')); if (t != null) send({ op: 'kick', server: false, text: t.trim() }); }, '.del'),
+    b(tr('بیرون از سرور'), async () => { close(); const t = await why(tr('{0} از سرور بره بیرون؟', c.name), tr('بندازش بیرون')); if (t != null) send({ op: 'kick', server: true, text: t.trim() }); }, '.del'),
+    b(tr('بن…'), () => { p.replaceChildren(el('h2', { dir: 'auto' }, tr('بن کردن {0}', c.name)), ...BANS.map(([t, secs]) => b(tr(t), async () => { close(); const r = await why(tr('{0} بن شه؟', c.name) + ' ' + tr(t), tr('بنش کن')); if (r != null) send({ op: 'ban', secs, text: r.trim() }); }, '.del'))); place(p, at); }, '.del')].filter(Boolean));
   place(p, at);
 }
 /** Somebody else into another channel, by menu or by dragging the name. The server decides whether you may. */
@@ -131,11 +132,11 @@ async function carry(id, ch, again) {
   const c = peers.get(id); if (!c || c.channel === ch.id) return; if (id === state.me) return enter(ch);
   let password = ch.locked && !again && current?.rooms?.[ch.id] || ''; trying = password ? { c: ch, carry: id } : null;
   if (ch.locked && !password) { password = await ask(again ? tr('رمز {0} عوض شده', ch.name) : tr('رمز {0}', ch.name), { type: 'password', ok: tr('ببرش') }); if (password == null) return; }
-  net({ op: 'move', id, channel: Number(ch.id), password });
+  const now = stillHere(c); if (!now) return; net({ op: 'move', id: now.id, channel: Number(ch.id), password });
 }
 let dragged = null;
 /** The list waits with a change while somebody is being dragged out of it. */
-function undrag() { dragged = null; if (roomsLate) { roomsLate = false; if (state) drawRooms(); } }
+function undrag() { dragged = null; if (roomsLate && state) drawRooms(); }
 function dropOn(e, ch) {
   const mark = on => e.classList.toggle('drop', on);
   e.ondragover = v => { if (dragged != null) { v.preventDefault(); mark(true); } }; e.ondragleave = () => mark(false);

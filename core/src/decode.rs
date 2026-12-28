@@ -14,12 +14,14 @@ use symphonia::core::{
 /// this much without any sound (pictures in front of a song are large).
 const DRY: u64 = 16 << 20;
 #[derive(Clone, Default)]
-struct Leash { stop: Arc<AtomicBool>, dry: Arc<AtomicU64>, /** On the way to a place in the song: a lot goes by without a sound. */ far: Arc<AtomicBool> }
-struct HttpSource(Mutex<Box<dyn Read + Send + Sync>>, Leash);
+struct Leash { stop: Arc<AtomicBool>, dry: Arc<AtomicU64>, /** On the way to a place in the song: a lot goes by without a sound. */ far: Arc<AtomicBool>, /** The line broke off: this is not the end of the song. */ broke: Arc<AtomicBool> }
+/// The last one: a radio, which has no end of its own.
+struct HttpSource(Mutex<Box<dyn Read + Send + Sync>>, Leash, bool);
 impl Read for HttpSource {
     fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
         if self.1.stop.load(Relaxed) || self.1.dry.load(Relaxed) > DRY * if self.1.far.load(Relaxed) { 32 } else { 1 } { return Err(std::io::Error::other("enough")); }
-        let n = self.0.get_mut().unwrap().read(b)?; self.1.dry.fetch_add(n as u64, Relaxed); Ok(n)
+        let r = self.0.get_mut().unwrap().read(b); if matches!(&r, Err(e) if e.kind() != std::io::ErrorKind::Interrupted) || (self.2 && matches!(r, Ok(0)) && !b.is_empty()) { self.1.broke.store(true, Relaxed); }
+        let n = r?; self.1.dry.fetch_add(n as u64, Relaxed); Ok(n)
     }
 }
 impl Seek for HttpSource {
@@ -37,6 +39,20 @@ pub struct Source {
     rs: Option<(u32, Resampler)>,
     leash: Leash,
     pub duration: Option<f32>,
+    /// A radio: it goes on where it is now, and nobody can wind it.
+    pub live: bool,
+    /// A link without its size: most likely a song, but a radio that does not say so looks the same.
+    pub loose: bool,
+    /// New beginnings within the file since the last sound.
+    anew: u32,
+}
+/// The track that can be heard, how long it is, and what decodes it.
+fn sound(fmt: &dyn FormatReader) -> Result<(u32, Option<f32>, Box<dyn Decoder>)> {
+    let t = fmt.tracks().iter().find(|t| t.codec_params.codec != CODEC_TYPE_NULL && t.codec_params.sample_rate.is_some())
+        .ok_or_else(|| anyhow!("not-audio"))?;
+    let duration = match (t.codec_params.n_frames, t.codec_params.sample_rate) {
+        (Some(n), Some(r)) => Some(n as f32 / r as f32).filter(|d| *d > 0.0), _ => None };
+    Ok((t.id, duration, symphonia::default::get_codecs().make(&t.codec_params, &Default::default())?))
 }
 
 pub fn is_url(s: &str) -> bool { s.starts_with("http://") || s.starts_with("https://") }
@@ -50,7 +66,7 @@ impl Source {
     /// outside, too; that one cannot be known here.)
     fn stranger(loc: &str, l: Leash) -> Result<Self> { if !is_url(loc) { bail!("not a link"); } Self::probe(loc, &mp3(), Some(outside), l) }
     fn probe(loc: &str, probe: &symphonia::core::probe::Probe, who: Option<fn(&str) -> std::io::Result<Vec<SocketAddr>>>, leash: Leash) -> Result<Self> {
-        let mut hint = Hint::new();
+        let mut hint = Hint::new(); let (mut radio, mut sized) = (false, true);
         let src: Box<dyn MediaSource> = if is_url(loc) {
             let b = ureq::AgentBuilder::new().timeout_connect(std::time::Duration::from_secs(8)).timeout_read(std::time::Duration::from_secs(15));
             let agent = match who { Some(f) => b.resolver(f), None => b }.build(); // asked again for every place it is sent on to
@@ -62,19 +78,23 @@ impl Source {
                 t if t.starts_with("text/") => bail!("not-audio"),
                 _ => {}
             }
-            Box::new(HttpSource(Mutex::new(r.into_reader()), leash.clone()))
+            radio = r.headers_names().iter().any(|h| h.starts_with("icy-")); sized = r.header("content-length").is_some(); radio &= !sized;
+            Box::new(HttpSource(Mutex::new(r.into_reader()), leash.clone(), radio))
         } else {
             if let Some(e) = Path::new(loc).extension().and_then(|e| e.to_str()) { hint.with_extension(e); }
             Box::new(std::fs::File::open(loc)?)
         };
         let mss = MediaSourceStream::new(src, Default::default());
         let fmt = probe.format(&hint, mss, &Default::default(), &MetadataOptions::default())?.format;
-        let t = fmt.tracks().iter().find(|t| t.codec_params.codec != CODEC_TYPE_NULL && t.codec_params.sample_rate.is_some())
-            .ok_or_else(|| anyhow!("not-audio"))?;
-        let duration = match (t.codec_params.n_frames, t.codec_params.sample_rate) {
-            (Some(n), Some(r)) => Some(n as f32 / r as f32).filter(|d| *d > 0.0), _ => None };
-        let dec = symphonia::default::get_codecs().make(&t.codec_params, &Default::default())?;
-        Ok(Self { track: t.id, dec, fmt, rs: None, leash, duration })
+        let (track, duration, dec) = sound(&*fmt)?;
+        Ok(Self { track, dec, fmt, rs: None, leash, duration, live: radio, loose: !sized && !radio, anew: 0 })
+    }
+    /// Whether `next` said no because the line broke off.
+    pub fn broke(&self) -> bool { self.leash.broke.load(Relaxed) && !self.leash.stop.load(Relaxed) }
+    /// Another piece begins within the file, as a radio in Ogg does with every song. The length was only that of the first.
+    fn again(&mut self) -> bool {
+        self.anew += 1; if self.anew > 8 { return false; }
+        let Ok((track, _, dec)) = sound(&*self.fmt) else { return false }; (self.track, self.dec, self.rs, self.duration) = (track, dec, None, None); true
     }
 
     /// Goes on from there, or says that it cannot; then it has to be opened again. Where it is now, in seconds.
@@ -88,9 +108,9 @@ impl Source {
     pub fn next(&mut self, out: &mut Vec<f32>) -> bool {
         loop {
             if self.leash.stop.load(Relaxed) { return false; }
-            let p = match self.fmt.next_packet() { Ok(p) => p, Err(_) => return false };
+            let p = match self.fmt.next_packet() { Ok(p) => p, Err(SErr::ResetRequired) if self.again() => continue, Err(_) => return false };
             if p.track_id() != self.track { continue; }
-            let a = match self.dec.decode(&p) { Ok(a) => a, Err(SErr::DecodeError(_)) => continue, Err(_) => return false };
+            let a = match self.dec.decode(&p) { Ok(a) => a, Err(SErr::DecodeError(_)) => continue, Err(SErr::ResetRequired) => if self.again() { continue } else { return false }, Err(_) => return false };
             let spec = *a.spec();
             let ch = spec.channels.count().max(1);
             let mut sb = SampleBuffer::<f32>::new(a.capacity() as u64, spec);
@@ -100,7 +120,7 @@ impl Source {
                 _ => sb.samples().chunks_exact(ch).flat_map(|c| [c[0], c[1]]).collect(),
             };
             if self.rs.as_ref().map(|r| r.0) != Some(spec.rate) { self.rs = Some((spec.rate, Resampler::new(spec.rate, 48000, 2))); }
-            self.rs.as_mut().unwrap().1.push(&st, out); if !st.is_empty() { self.leash.dry.store(0, Relaxed); }
+            self.rs.as_mut().unwrap().1.push(&st, out); if !st.is_empty() { self.leash.dry.store(0, Relaxed); self.anew = 0; }
             return true;
         }
     }
@@ -173,6 +193,24 @@ mod tests {
         let url = endless(); let mut out = vec![];
         let mut s = Source::song(&url, false, Default::default()).unwrap(); let t = std::time::Instant::now(); while s.next(&mut out) { assert!(out.len() < 48000); } assert!(t.elapsed().as_secs() < 20);
         let stop = Arc::new(AtomicBool::new(false)); let mut s = Source::song(&url, false, stop.clone()).unwrap(); stop.store(true, Relaxed); assert!(!s.next(&mut out));
+    }
+    /// Frames of AAC with nothing but zeros after the head: sections of length 0, more than there is room for.
+    #[test]
+    fn a_gap_of_zeros_does_not_end_the_app() {
+        let n = 200usize; let mut f = vec![0u8; n]; f[..7].copy_from_slice(&[0xff, 0xf1, 0x50, 0x40 | (n >> 11) as u8, (n >> 3) as u8, ((n & 7) << 5) as u8 | 0x1f, 0xfc]);
+        f[9] = 0x01; f[10] = 0x80; // some bands, or there would be no sections at all (bits 19 to 24)
+        let p = std::env::temp_dir().join("voxio_gap.aac"); std::fs::write(&p, f.repeat(20)).unwrap(); let mut s = Source::open(p.to_str().unwrap()).unwrap(); let mut out = vec![]; while s.next(&mut out) {}
+    }
+    /// Two Ogg files in one, as a radio sends them.
+    #[test]
+    fn a_new_piece_in_the_same_file_goes_on() {
+        let one = include_bytes!("../model/tone.ogg"); let p = std::env::temp_dir().join("voxio_two.ogg"); let mut two = one.to_vec();
+        // The second needs a number of its own, or it would be the same piece twice; every page has a sum over all of it.
+        let (mut b, mut i) = (one.to_vec(), 0); while i < b.len() {
+            let head = 27 + b[i + 26] as usize; let end = i + head + b[i + 27..i + head].iter().map(|v| *v as usize).sum::<usize>(); b[i + 14] ^= 1; b[i + 22..i + 26].fill(0);
+            let c = b[i..end].iter().fold(0u32, |c, v| (0..8).fold(c ^ ((*v as u32) << 24), |c, _| if c >> 31 == 1 { (c << 1) ^ 0x04c1_1db7 } else { c << 1 })); b[i + 22..i + 26].copy_from_slice(&c.to_le_bytes()); i = end;
+        }
+        let all = |x: &[u8]| { std::fs::write(&p, x).unwrap(); load_clip(p.to_str().unwrap(), 60).unwrap().len() }; let n = all(one); two.extend(b); let m = all(&two); assert!(n > 40000 && m > n * 19 / 10, "{n} {m}");
     }
     #[test]
     fn wav_roundtrip() {

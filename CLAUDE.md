@@ -16,7 +16,7 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - The in-app downloads of the chat block .exe files, so hand over an installer as a zip.
 
 ## Checks (local)
-- `cargo test -p voxio-core --lib` (115 tests), `cargo test -p voxio` (5), and `cargo check -p voxio --target x86_64-pc-windows-gnu` for the Windows code (needs mingw-w64)
+- `cargo test -p voxio-core --lib` (129 tests), `cargo test -p voxio` (10), and `cargo check -p voxio --target x86_64-pc-windows-gnu` for the Windows code (needs mingw-w64)
 - `python3 test/shots.py` runs the interface flows, `python3 test/shots.py themes` takes all themes in both languages. Needs Playwright; writes to /tmp/shots.
 - `python3 test/features.py [names]` checks single features (pictures, chat, server rail, channel passwords, moderation, settings).
 - `echo_eval` in `core/examples` shows what echo removal does to real speech; compare with PESQ. Others there: gate_eval, cmd_eval, worker_eval, spk_eval need sample recordings; parse feeds odd server messages to the library.
@@ -86,6 +86,11 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - Steam: number and name come from `appmanifest_*.acf`. `open_link` opens only `steam://run/<n>` and `steam://joinlobby/<n>/<n>/<n>`.
 - Game beside the name: `core/src/game.rs` judges the foreground program by its path, `watch_game` in `main.rs` looks every 5 s. It travels in the client metadata (`vox-io app=… game=…`) through `clientupdate`, an attribute added to the vendored declarations. **Not confirmed that a real server passes the change on.**
 - Game overlay: `src-tauri/src/overlay.rs` is a second window (`overlay`: click-through, never focused, made only while a game runs or it is set to "always"), `ui/overlay.html` + `overlay.js` its page, `ui/over.js` its settings and what is sent to it. Nothing is injected into the game, so exclusive fullscreen covers it. Show and hide it only through `sys::show_above`; tauri's own `show` may take the focus from the game. **Not tried on Windows yet.**
+  - It stays while the game can be seen (`overlay.rs`), whichever window is in front: a second monitor or Steam above it no longer hides it. Before 0.20.2 any other window in front did, and so did a lost connection. **That this is what the tester saw is a guess; no log yet.**
+- Lost connection (0.20.2): a socket error on a running line counts as a lost packet, only the 30 s timeout brings `reconnecting`, and that goes on until the server refuses us or the user leaves (`worth_retrying` in the vendored `tsclientlib`). **Simulated only.**
+- Device away (0.20.2): the default of Windows stands in, and the chosen one is taken back when it returns (`device_thread`). **Not tried on Windows.**
+- Settings are written with a flush and a copy (`.bak`); a file that cannot be read is put aside as `.bad` and the copy is used.
+- `vendor/symphonia-codec-aac` has one added bounds check: damaged AAC ended the app.
 - Mini player: the same window made small (`src-tauri/src/mini.rs`, `ui/mini.js`, `mini.css`); any `showModal` brings the big one back. Icon next to the clock: `tray.rs`, Windows only, kept in step by `drawTray`. The close button quits unless `prefs.shut` is `tray`. A second start brings the first one forward (single-instance plugin), so two copies cannot run side by side. **Neither tried on Windows yet.**
 - Lines in the log about people: `note(tab, text, icon)`; the icon names are keys of `I`.
 - Server icons: the server's own icon is fetched after connecting (`icon` event, stored small in the settings); without one `badge` in `app.js` makes a 5×5 lamp sign from the address, the same for everybody.

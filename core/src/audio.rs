@@ -353,7 +353,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
             Err(RecvTimeoutError::Timeout) => {
                 // One that is only late still delivers everything; silence put in between would stay in the voice.
                 let wait = Duration::from_millis(if sh.in_ok.load(Relaxed) { 500 } else { 60 });
-                while clock.elapsed() > wait { fifo.extend([0f32; FRAME]); clock += Duration::from_millis(10); }
+                fill(&mut fifo, &mut clock, wait);
             }
             Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -590,15 +590,23 @@ pub fn devices(input: bool) -> Vec<Dev> {
     else { h.output_devices().map(|i| i.filter_map(f).collect()).unwrap_or_default() }
 }
 
+/// Silence for a microphone that says nothing, piece by piece. The clock goes on while the computer sleeps: a whole night of it would fill the memory.
+fn fill(fifo: &mut Vec<f32>, clock: &mut Instant, wait: Duration) {
+    if clock.elapsed() > wait + Duration::from_millis(200) { *clock = Instant::now().checked_sub(wait).unwrap_or_else(Instant::now); fifo.extend([0f32; FRAME]); }
+    while clock.elapsed() > wait { fifo.extend([0f32; FRAME]); *clock += Duration::from_millis(10); }
+}
+
 /// Id, name, whether it belongs to a headset, and whether it sounds like a telephone, as far as its rate tells.
 pub(crate) fn microphones() -> Vec<(String, String, bool, bool)> {
     let f = |d: cpal::Device| { let n = d.description().ok()?; Some((d.id().ok()?.to_string(), n.name().to_string(), n.device_type() == cpal::DeviceType::Headset, d.default_input_config().is_ok_and(|c| c.sample_rate() <= 16000))) };
     cpal::default_host().input_devices().map(|i| i.filter_map(f).collect()).unwrap_or_default()
 }
 
+/// The one from the settings, if it is there now.
+fn chosen(id: &Option<String>) -> Option<cpal::Device> { cpal::default_host().device_by_id(&id.as_ref()?.parse().ok()?) }
 pub(crate) fn pick(id: &Option<String>, input: bool) -> Result<cpal::Device> {
+    if let Some(d) = chosen(id) { return Ok(d); }
     let h = cpal::default_host();
-    if let Some(d) = id.as_ref().and_then(|i| i.parse().ok()).and_then(|i| h.device_by_id(&i)) { return Ok(d); }
     if input { h.default_input_device() } else { h.default_output_device() }.ok_or_else(|| anyhow!("no device"))
 }
 
@@ -617,7 +625,7 @@ impl Loudest {
     }
 }
 
-fn open_in<T: SizedSample + Send + 'static>(d: &cpal::Device, c: cpal::StreamConfig, tx: SyncSender<Vec<f32>>, bad: Arc<AtomicBool>, sh: Arc<Shared>) -> Result<cpal::Stream>
+fn open_in<T: SizedSample + Send + 'static>(d: &cpal::Device, c: cpal::StreamConfig, tx: SyncSender<Vec<f32>>, bad: Arc<AtomicBool>, sh: Arc<Shared>, got: Arc<AtomicU32>) -> Result<cpal::Stream>
 where f32: FromSample<T> {
     let ch = c.channels as usize;
     let mut rs = Resampler::new(c.sample_rate, 48000, 1);
@@ -626,6 +634,7 @@ where f32: FromSample<T> {
     let mut c = c; if cfg!(windows) { c.buffer_size = cpal::BufferSize::Fixed(c.sample_rate / 10); }
     let s2 = sh.clone();
     let s = d.build_input_stream(c, move |x: &[T], _| {
+        got.fetch_add(1, Relaxed);
         let all: Vec<f32> = x.iter().map(|v| f32::from_sample_(*v)).collect();
         let mono = one.take(&all);
         let top = mono.iter().fold(0f32, |m, v| m.max(v.abs()));
@@ -697,12 +706,45 @@ fn on_err(e: cpal::Error, bad: &AtomicBool, sh: &Shared) {
     if !matches!(e.kind(), cpal::ErrorKind::Xrun | cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied) { bad.store(true, Relaxed); }
 }
 
-/// Owns the streams; reopens them when settings change or a device disappears.
+fn start_in(d: &cpal::Device, tx: &SyncSender<Vec<f32>>, bad: &Arc<AtomicBool>, sh: &Arc<Shared>, got: &Arc<AtomicU32>) -> Result<cpal::Stream> {
+    let c = d.default_input_config()?; tell("mic", d, &c);
+    match c.sample_format() {
+        SampleFormat::F32 => open_in::<f32>(d, c.config(), tx.clone(), bad.clone(), sh.clone(), got.clone()),
+        SampleFormat::I16 => open_in::<i16>(d, c.config(), tx.clone(), bad.clone(), sh.clone(), got.clone()),
+        SampleFormat::I32 => open_in::<i32>(d, c.config(), tx.clone(), bad.clone(), sh.clone(), got.clone()),
+        f => Err(anyhow!("format {f}")) }
+}
+/// The stream, and whether it plays into headphones.
+fn start_out(d: &cpal::Device, bad: &Arc<AtomicBool>, sh: &Arc<Shared>) -> Result<(cpal::Stream, bool)> {
+    let ears = d.description().is_ok_and(|d| matches!(d.device_type(), cpal::DeviceType::Headphones | cpal::DeviceType::Headset)); let c = d.default_output_config()?; tell("speaker", d, &c);
+    Ok((match c.sample_format() {
+        SampleFormat::F32 => open_out::<f32>(d, c.config(), sh.clone(), bad.clone())?,
+        SampleFormat::I16 => open_out::<i16>(d, c.config(), sh.clone(), bad.clone())?,
+        SampleFormat::I32 => open_out::<i32>(d, c.config(), sh.clone(), bad.clone())?,
+        f => return Err(anyhow!("format {f}")) }, ears))
+}
+
+/// Tells when an open microphone has delivered nothing for about six seconds: nobody else watches that. Counted in looks and not by the clock,
+/// which goes on while the computer sleeps. After three times in vain it is left alone, until it has worked for half a minute.
+#[derive(Default)]
+struct Watch { seen: u32, still: u32, well: u32, tries: u32 }
+impl Watch {
+    fn dead(&mut self, got: u32) -> bool {
+        if got != self.seen { self.seen = got; self.still = 0; self.well += 1; if self.well > 200 { self.tries = 0; } return false; }
+        self.still += 1; if self.still < 40 || self.tries >= 3 { return false; }
+        self.still = 0; self.well = 0; self.tries += 1; true
+    }
+}
+
+/// Owns the streams; reopens them when settings change or a device disappears. While the chosen one is away the default of Windows stands in.
 pub fn device_thread(sh: Arc<Shared>, tx: SyncSender<Vec<f32>>) {
     let (mut si, mut so): (Option<cpal::Stream>, Option<cpal::Stream>) = (None, None);
     let (mut wi, mut wo) = (None, None);
     let (bi, bo) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
     let mut next_try = Instant::now();
+    // Whether another one stands in for the chosen microphone or speaker, and when to look for that again.
+    let (mut fi, mut fo, mut look) = (false, false, Instant::now());
+    let (got, mut watch) = (Arc::new(AtomicU32::new(0)), Watch::default());
     // A missing device is tried every two seconds; the log needs to hear about it once.
     let (mut li, mut lo) = (String::new(), String::new());
     let say = |last: &mut String, now: String| if *last != now { tracing::warn!("{now}"); *last = now; };
@@ -713,25 +755,27 @@ pub fn device_thread(sh: Arc<Shared>, tx: SyncSender<Vec<f32>>) {
         if (si.is_none() || so.is_none()) && Instant::now() >= next_try {
             next_try = Instant::now() + Duration::from_secs(2);
             if si.is_none() {
-                si = (|| { let d = pick(&ci, true)?; let c = d.default_input_config()?; tell("mic", &d, &c);
-                    match c.sample_format() {
-                        SampleFormat::F32 => open_in::<f32>(&d, c.config(), tx.clone(), bi.clone(), sh.clone()),
-                        SampleFormat::I16 => open_in::<i16>(&d, c.config(), tx.clone(), bi.clone(), sh.clone()),
-                        SampleFormat::I32 => open_in::<i32>(&d, c.config(), tx.clone(), bi.clone(), sh.clone()),
-                        f => Err(anyhow!("format {f}")) } })().map_err(|e| say(&mut li, format!("mic: {e:#}"))).ok();
-                if si.is_some() { rerouted(&sh, sh.route.load(Relaxed) & 1 == 1); say(&mut li, "mic: open".into()); }
+                let own = chosen(&ci); fi = ci.is_some() && own.is_none();
+                si = own.map_or_else(|| pick(&None, true), Ok).and_then(|d| start_in(&d, &tx, &bi, &sh, &got)).map_err(|e| say(&mut li, format!("mic: {e:#}"))).ok();
+                if si.is_some() { rerouted(&sh, sh.route.load(Relaxed) & 1 == 1); say(&mut li, if fi { "mic: the chosen one is not there, the default is open" } else { "mic: open" }.into()); }
             }
             if so.is_none() {
-                let mut ears = false;
-                so = (|| { let d = pick(&co, false)?; ears = d.description().is_ok_and(|d| matches!(d.device_type(), cpal::DeviceType::Headphones | cpal::DeviceType::Headset)); let c = d.default_output_config()?; tell("speaker", &d, &c);
-                    match c.sample_format() {
-                        SampleFormat::F32 => open_out::<f32>(&d, c.config(), sh.clone(), bo.clone()),
-                        SampleFormat::I16 => open_out::<i16>(&d, c.config(), sh.clone(), bo.clone()),
-                        SampleFormat::I32 => open_out::<i32>(&d, c.config(), sh.clone(), bo.clone()),
-                        f => Err(anyhow!("format {f}")) } })().map_err(|e| say(&mut lo, format!("speaker: {e:#}"))).ok();
-                if so.is_some() { rerouted(&sh, ears); say(&mut lo, "speaker: open".into()); }
+                let own = chosen(&co); fo = co.is_some() && own.is_none();
+                so = own.map_or_else(|| pick(&None, false), Ok).and_then(|d| start_out(&d, &bo, &sh)).map_err(|e| say(&mut lo, format!("speaker: {e:#}"))).ok()
+                    .map(|(s, ears)| { rerouted(&sh, ears); say(&mut lo, if fo { "speaker: the chosen one is not there, the default is open" } else { "speaker: open" }.into()); s });
             }
         }
+        // The chosen one is back. It is opened before the other is let go: a Bluetooth headset is listed before it is ready.
+        if ((fi && si.is_some()) || (fo && so.is_some())) && look.elapsed() > Duration::from_millis(2500) {
+            look = Instant::now();
+            if let Some(d) = chosen(&ci).filter(|_| fi && si.is_some()) { match start_in(&d, &tx, &bi, &sh, &got) {
+                Ok(s) => { si = Some(s); fi = false; rerouted(&sh, sh.route.load(Relaxed) & 1 == 1); say(&mut li, "mic: the chosen one is back".into()); }
+                Err(e) => say(&mut li, format!("mic: the chosen one is back, but {e:#}")) } }
+            if let Some(d) = chosen(&co).filter(|_| fo && so.is_some()) { match start_out(&d, &bo, &sh) {
+                Ok((s, ears)) => { so = Some(s); fo = false; rerouted(&sh, ears); say(&mut lo, "speaker: the chosen one is back".into()); }
+                Err(e) => say(&mut lo, format!("speaker: the chosen one is back, but {e:#}")) } }
+        }
+        if si.is_some() && watch.dead(got.load(Relaxed)) { tracing::warn!("mic: open, but nothing comes; again"); si = None; next_try = Instant::now(); }
         sh.in_ok.store(si.is_some(), Relaxed);
         sh.out_ok.store(so.is_some(), Relaxed);
         std::thread::sleep(Duration::from_millis(150));
@@ -755,6 +799,18 @@ mod tests {
             let env = ((t * 4.0 * std::f32::consts::PI).sin().max(0.0)).sqrt();
             y * env * 0.06
         }).collect()
+    }
+    #[test]
+    fn a_night_asleep_is_not_made_up_for() {
+        let (mut f, wait) = (vec![], Duration::from_millis(60)); let ago = |ms| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap();
+        let mut c = ago(20_000); fill(&mut f, &mut c, wait); assert!((1..5).contains(&(f.len() / FRAME)), "{}", f.len()); assert!(c.elapsed() <= wait + Duration::from_millis(10));
+        // Late by a little is made up for in full.
+        f.clear(); let mut c = ago(155); fill(&mut f, &mut c, wait); assert!((10..13).contains(&(f.len() / FRAME)), "{}", f.len());
+    }
+    #[test]
+    fn a_dead_microphone_is_reopened_but_not_for_ever() {
+        let mut w = Watch::default(); let mut n = 0; for _ in 0..1000 { n += w.dead(0) as u32; } assert_eq!(n, 3);
+        for i in 1..300 { assert!(!w.dead(i)); } n = 0; for _ in 0..1000 { n += w.dead(299) as u32; } assert_eq!(n, 3);
     }
     fn cfg(noise: &str, echo: bool) -> AudioCfg { AudioCfg { noise: noise.into(), echo, agc: false, ..Default::default() } }
     fn run(c: &mut Cleaner, far: &[f32], near: &[f32]) -> Vec<f32> {

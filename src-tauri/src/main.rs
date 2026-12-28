@@ -8,28 +8,45 @@ mod toast;
 use voxio_core::{voicecmd::{Job, Voice}, audio::{self, AudioCfg}, music::MusicCmd, net::{ConnectReq, NetCmd}, update, find, game, ids::Ids, report, apps, Emit, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{fs, path::PathBuf, sync::{atomic::{AtomicBool, Ordering::Relaxed}, Arc, Mutex}, time::{Duration, SystemTime}};
+use std::{collections::HashMap, fs, io::Write, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering::Relaxed}, Arc, Mutex}, time::{Duration, Instant, SystemTime}};
 use tauri::{Emitter, Manager, State, Window};
 use tauri_plugin_dialog::DialogExt;
 
 #[derive(Clone, Deserialize, PartialEq)]
 struct Key { action: String, vk: i32, #[serde(default)] ctrl: bool, #[serde(default)] alt: bool, #[serde(default)] shift: bool }
 
-struct App { eng: Arc<Engine>, dir: PathBuf, keys: Arc<Mutex<Vec<Key>>>, show_game: Arc<AtomicBool>, ids: Mutex<Ids>, over: Arc<overlay::Overlay>, /** The close button hides the window. */ hide: AtomicBool, mini: mini::Mini, /** The invite link we were opened with, until the page takes it. */ invite: Mutex<String> }
+struct App { eng: Arc<Engine>, lines: Lines, dir: PathBuf, keys: Arc<Mutex<Vec<Key>>>, show_game: Arc<AtomicBool>, ids: Mutex<Ids>, over: Arc<overlay::Overlay>, /** The close button hides the window. */ hide: AtomicBool, mini: mini::Mini, /** The invite link we were opened with, until the page takes it. */ invite: Mutex<String>, /** Settings are saved one after the other, in the order they came. */ turn: tauri::async_runtime::Mutex<()> }
 
-/// Write beside, then swap, so a crash never leaves half a file.
+/// Write beside, then swap, so a crash never leaves half a file. On the disk before the swap, or a power cut leaves an empty one.
+/// The copy is written after it with the same words, so a password that was forgotten is not kept there.
 fn save(p: PathBuf, s: &str) -> Result<(), String> {
     let t = p.with_extension("tmp");
-    fs::write(&t, s).and_then(|_| fs::rename(&t, &p)).map_err(|e| e.to_string())
+    let put = |to: &Path| fs::File::create(&t).and_then(|mut f| { f.write_all(s.as_bytes())?; f.sync_all() }).and_then(|_| fs::rename(&t, to));
+    put(&p).map_err(|e| e.to_string())?;
+    // An old copy must not stay, it may hold what was just taken away.
+    let b = p.with_extension("bak");
+    if let Err(e) = put(&b) { tracing::warn!("copy of a file: {e}"); let _ = fs::remove_file(b); }
+    Ok(())
 }
+/// Reads what `save` wrote. A file that is there but broken is put aside as `.bad`, never written over, and the copy takes its place.
+fn load<T>(p: &Path, read: impl Fn(&str) -> Option<T>) -> Option<T> {
+    let open = |p: &Path| fs::read_to_string(p).ok().and_then(|s| read(&s));
+    if let Some(v) = open(p) { return Some(v); }
+    if !p.exists() { return None; }
+    let _ = fs::rename(p, p.with_extension(format!("bad.{}", p.extension().unwrap_or_default().to_string_lossy())));
+    let b = p.with_extension("bak"); let v = open(&b)?;
+    let _ = fs::copy(b, p);
+    Some(v)
+}
+fn load_prefs(dir: &Path) -> Option<Value> { load(&dir.join("prefs.json"), |s| serde_json::from_str::<Value>(s).ok().filter(Value::is_object)) }
 
 #[tauri::command]
 fn boot(a: State<App>) -> Value {
-    let prefs = fs::read_to_string(a.dir.join("prefs.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(json!({}));
+    let prefs = load_prefs(&a.dir).unwrap_or(json!({}));
     json!({ "prefs": prefs, "version": env!("CARGO_PKG_VERSION"), "songs": a.eng.kept.songs(), "audio": *a.eng.sh.cfg.lock().unwrap() })
 }
 #[tauri::command]
-fn save_prefs(a: State<App>, prefs: Value) -> Result<(), String> { save(a.dir.join("prefs.json"), &serde_json::to_string_pretty(&prefs).unwrap_or_default()) }
+async fn save_prefs(a: State<'_, App>, prefs: Value) -> Result<(), String> { let _turn = a.turn.lock().await; save(a.dir.join("prefs.json"), &serde_json::to_string_pretty(&prefs).unwrap_or_default()) }
 /// Conversations, one file for each server, locked with the account of Windows. The name of the file does not tell the address.
 fn chat_file(a: &App, address: &str) -> PathBuf { a.dir.join("chats").join(voxio_core::face::md5(address.trim().to_lowercase().as_bytes()) + ".dat") }
 #[tauri::command(async)]
@@ -81,12 +98,8 @@ fn save_ids(a: &App, i: &Ids) -> Result<(), String> {
     save(a.dir.join("identities.json"), if p.is_empty() { &s } else { &p })
 }
 fn load_ids(dir: &PathBuf) -> Ids {
-    let read = |n: &str| fs::read_to_string(dir.join(n)).unwrap_or_default();
-    let text = read("identities.json");
-    // A file that is there but cannot be read holds somebody's rights: put it aside, never write over it.
-    let open = sys::unprotect(&text);
-    if !text.is_empty() && serde_json::from_str::<Ids>(&open).is_err() { let _ = fs::rename(dir.join("identities.json"), dir.join("identities.bad.json")); }
-    Ids::load(&open, &read("identity.json"))
+    load(&dir.join("identities.json"), |s| serde_json::from_str::<Ids>(&sys::unprotect(s)).ok().filter(|i| !i.list.is_empty()))
+        .unwrap_or_else(|| Ids::load("", &fs::read_to_string(dir.join("identity.json")).unwrap_or_default()))
 }
 /// act: "list" | "create" | "rename" | "default" | "remove"
 #[tauri::command(async)]
@@ -149,10 +162,10 @@ fn sound_keep(a: State<App>, url: String) -> Result<String, String> { find::fetc
 #[tauri::command(async)]
 fn sound_drop(a: State<App>, path: String) { find::drop(&path, &a.dir.join("sounds")); }
 #[tauri::command(async)]
-fn bot_start(a: State<App>, name: String, volume: f32) -> Result<(), String> {
+fn bot_start(a: State<App>, name: String, volume: f32, password: Option<String>) -> Result<(), String> {
     let p = a.dir.join("bot-identity.json");
-    let old = fs::read_to_string(&p).unwrap_or_default();
-    let id = a.eng.bot_start(name, old.clone(), volume)?;
+    let old = load(&p, |s| (!s.trim_matches(['\0', ' ', '\n']).is_empty()).then(|| s.to_string())).unwrap_or_default();
+    let id = a.eng.bot_start(name, old.clone(), volume, password.map(|p| sys::unprotect(&p)))?;
     if id != old { save(p, &id)?; }
     Ok(())
 }
@@ -161,7 +174,7 @@ fn bot_stop(a: State<App>) { a.eng.bot_stop() }
 #[tauri::command]
 fn bot_forget(a: State<App>) { a.eng.kept.forget() }
 #[tauri::command]
-fn bot(a: State<App>, cmd: MusicCmd) { a.eng.bot(cmd) }
+fn bot(a: State<App>, mut cmd: MusicCmd) { if let MusicCmd::Come { password, .. } = &mut cmd { *password = sys::unprotect(password); } a.eng.bot(cmd) }
 #[tauri::command(async)]
 fn pick(app: tauri::AppHandle, window: Window) -> Vec<String> {
     app.dialog().file().set_parent(&window).add_filter("Audio", &["mp3", "wav", "ogg", "flac", "m4a", "aac"]).blocking_pick_files()
@@ -232,8 +245,8 @@ fn win_mini(a: State<App>, window: tauri::WebviewWindow, on: bool, pin: bool, at
 /// `hide`: the close button leaves us next to the clock.
 #[tauri::command(async)]
 fn tray(a: State<App>, app: tauri::AppHandle, hide: bool, look: tray::Look) { a.hide.store(hide, Relaxed); if let Err(e) = tray::look(&app, look) { tracing::warn!("tray: {e}"); } }
-/// Brings the window back from wherever it is.
-fn wake(app: &tauri::AppHandle) { if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); } }
+/// Brings the window back from wherever it is, unless we are leaving.
+fn wake(app: &tauri::AppHandle) { if LEAVING.load(Relaxed) { return; } if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); } }
 /// We are on our way out; and somebody has started us again meanwhile.
 static LEAVING: AtomicBool = AtomicBool::new(false);
 static AGAIN: AtomicBool = AtomicBool::new(false);
@@ -241,14 +254,26 @@ static AGAIN: AtomicBool = AtomicBool::new(false);
 fn invited(args: impl IntoIterator<Item = String>) -> Option<String> { args.into_iter().skip(1).find(|a| a.len() <= 4096 && a.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("voxio:"))) }
 /// The link of the run that follows this one; also when there is none, since a restart repeats our own arguments.
 const NEXT: &str = "VOXIO_INVITE";
-/// Says goodbye properly, otherwise a ghost of us stays on the server for a while.
-fn leave(app: &tauri::AppHandle) {
-    if LEAVING.swap(true, Relaxed) { return; }
+/// Whether a connection, voice or music, still has something to say to its server: each of them holds the engine's way to the page until it is done.
+struct Lines { way: std::sync::Weak<dyn Fn(&str, Value) + Send + Sync>, /** Those that the engine itself holds. */ own: usize }
+impl Lines {
+    /// Right after the engine was made, from the `Emit` that only it got. Ours ends here, so it does not count.
+    fn new(way: Emit) -> Self { Self { way: Arc::downgrade(&way), own: Arc::strong_count(&way) - 1 } }
+    fn open(&self) -> bool { self.way.strong_count() > self.own }
+    /// A login that is under way takes up to 3 s, the goodbye after it up to 2.
+    fn wait(&self) { let t = Instant::now(); while self.open() && t.elapsed() < Duration::from_millis(5300) { std::thread::sleep(Duration::from_millis(50)); } }
+}
+/// Says goodbye properly, otherwise a ghost of us stays on the server for a while. Then `end`. The window is gone meanwhile.
+fn part(app: &tauri::AppHandle, end: impl FnOnce(&tauri::AppHandle) + Send + 'static) {
     if let Some(w) = app.get_webview_window("main") { let _ = w.hide(); }
     let h = app.clone();
     let _ = h.emit("leaving", ()); // on purpose, so no notification about it
     h.state::<App>().eng.disconnect();
-    std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(700)); toast::clear(); if AGAIN.load(Relaxed) { h.request_restart() } else { h.exit(0) } });
+    std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(700)); h.state::<App>().lines.wait(); toast::clear(); end(&h) });
+}
+fn leave(app: &tauri::AppHandle) {
+    if LEAVING.swap(true, Relaxed) { return; }
+    part(app, |h| if AGAIN.load(Relaxed) { h.request_restart() } else { h.exit(0) });
 }
 
 /// The version waiting to be installed, if any. A copy that was built by hand is left alone.
@@ -271,9 +296,7 @@ fn update_install(a: State<App>, app: tauri::AppHandle) -> Result<(), String> {
     };
     run().map_err(|e| { tracing::warn!("update: {e}"); e })?;
     LEAVING.store(true, Relaxed); // a start from now on is for the installer, which opens the new version
-    let _ = app.emit("leaving", ());
-    a.eng.disconnect();
-    std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(700)); toast::clear(); app.exit(0); });
+    part(&app, |h| h.exit(0));
     Ok(())
 }
 
@@ -304,13 +327,27 @@ fn chirp(a: State<App>, up: bool) { a.eng.chirp(up) }
 
 /// The voice profile is personal, so on disk only this Windows account can read it.
 fn load_voice(dir: &PathBuf) -> Voice {
-    fs::read_to_string(dir.join("voice.dat")).ok().and_then(|s| serde_json::from_str(&sys::unprotect(&s)).ok()).map(|mut v: Voice| { v.cmds.retain(|_, t| t.len() >= 3); v }).unwrap_or_default()
+    load(&dir.join("voice.dat"), |s| serde_json::from_str(&sys::unprotect(s)).ok()).map(|mut v: Voice| { v.cmds.retain(|_, t| t.len() >= 3); v }).unwrap_or_default()
+}
+
+/// These count as long as they are down, whatever else is held: in a game Shift often is.
+fn talks(action: &str) -> bool { action == "ptt" || action == "whisper" }
+/// The actions of the keys that are down. With Shift+F9 only what is bound to that happens, not what F9 alone does.
+/// `won` keeps what was decided when the key went down, or letting go of Shift first would set off F9.
+fn pressed(keys: &[Key], won: &mut HashMap<i32, Vec<String>>, down: impl Fn(i32) -> bool) -> Vec<String> {
+    let on: Vec<&Key> = keys.iter().filter(|k| down(k.vk) && (!k.ctrl || down(0x11)) && (!k.shift || down(0x10)) && (!k.alt || down(0x12))).collect();
+    won.retain(|vk, _| down(*vk));
+    let more = |k: &Key| k.ctrl as u8 + k.shift as u8 + k.alt as u8;
+    let new: Vec<&&Key> = on.iter().filter(|k| !won.contains_key(&k.vk)).collect();
+    for k in &new { if new.iter().all(|o| o.vk != k.vk || more(o) <= more(k)) { won.entry(k.vk).or_default().push(k.action.clone()); } }
+    on.iter().map(|k| &k.action).filter(|a| talks(a)).chain(won.values().flatten().filter(|a| !talks(a))).cloned().collect()
 }
 
 /// Hotkeys are only watched, never swallowed, so the game still gets the key.
 fn watch(eng: Arc<Engine>, keys: Arc<Mutex<Vec<Key>>>, emit: Emit, dir: PathBuf) {
     std::thread::spawn(move || {
         let (mut held, mut had): (Vec<String>, Vec<Key>) = (vec![], vec![]);
+        let mut won = HashMap::new();
         let mut ver = eng.sh.voice_ver.load(Relaxed);
         loop {
             let v = eng.sh.voice_ver.load(Relaxed);
@@ -322,11 +359,8 @@ fn watch(eng: Arc<Engine>, keys: Arc<Mutex<Vec<Key>>>, emit: Emit, dir: PathBuf)
             }
             std::thread::sleep(Duration::from_millis(10));
             let ks = keys.lock().unwrap().clone();
-            let mut now = vec![];
-            for k in &ks {
-                let on = sys::down(k.vk) && (!k.ctrl || sys::down(0x11)) && (!k.shift || sys::down(0x10)) && (!k.alt || sys::down(0x12));
-                if on { now.push(k.action.clone()); }
-            }
+            if ks != had { won.clear(); }
+            let now = pressed(&ks, &mut won, sys::down);
             eng.sh.ptt.store(now.iter().any(|a| a == "ptt"), Relaxed);
             eng.sh.whisper.store(now.iter().any(|a| a == "whisper"), Relaxed);
             // A key that was just picked in the settings is still down; that press was not meant for it.
@@ -345,6 +379,8 @@ fn watch_game(eng: Arc<Engine>, show: Arc<AtomicBool>, emit: Emit, over: Arc<ove
     std::thread::spawn(move || {
         let mut cur: Option<(u32, String, game::Game)> = None;
         let (mut told, mut last, mut gone) = (None, 0, None);
+        // Its window, as it was last in front.
+        let mut win = 0;
         // Programs we were told of already, and since when the one in front is there.
         let (mut high, mut stays) = (std::collections::HashSet::new(), (0, 0u32));
         for n in 0u32.. {
@@ -352,17 +388,18 @@ fn watch_game(eng: Arc<Engine>, show: Arc<AtomicBool>, emit: Emit, over: Arc<ove
             // Back after a while: the page sums up what happened since then.
             let idle = Duration::from_millis(sys::idle() as u64);
             if idle >= GONE { gone.get_or_insert_with(|| SystemTime::now() - idle); }
-            let pid = sys::front();
+            let (top, pid) = sys::front();
+            if cur.as_ref().is_some_and(|c| c.0 == pid) { win = top; }
             // A gamepad does not count as input, so with a game in front the page says it more quietly.
             if idle < GONE { if let Some(t) = gone.take() { emit("back", json!({ "from": t.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis() as u64, "playing": cur.as_ref().is_some_and(|c| c.0 == pid) })); } }
             // Ten seconds, so a question of Windows or a look at the task manager does not count.
             stays = if stays.0 == pid { (pid, stays.1 + 1) } else { (pid, 0) };
             if stays.1 == 20 && pid != std::process::id() && !high.contains(&pid) && sys::above(pid) { high.insert(pid); tracing::warn!("the program in front runs as administrator: no keys"); emit("no_keys", json!({ "name": cur.as_ref().filter(|c| c.0 == pid).map(|c| c.2.name.clone()) })); }
             // Between two windows there is none for a moment.
-            if pid != 0 { over.front(&app, overlay::Front { game: cur.is_some(), playing: cur.as_ref().is_some_and(|c| c.0 == pid), own: pid == std::process::id() }); }
+            if pid != 0 { over.front(&app, overlay::Front { game: cur.is_some(), playing: cur.as_ref().is_some_and(|c| c.0 == pid), own: pid == std::process::id(), top, win, pid: cur.as_ref().map_or(0, |c| c.0) }); }
             if n % 10 != 0 && (pid == last || pid == 0) { continue; }
             last = pid;
-            if cur.as_ref().map(|c| c.0) != Some(pid) { if let Some((p, g)) = sys::path(pid).and_then(|p| game::find(&p).map(|g| (p, g))) { cur = Some((pid, p, g)); } }
+            if cur.as_ref().map(|c| c.0) != Some(pid) { if let Some((p, g)) = sys::path(pid).and_then(|p| game::find(&p).map(|g| (p, g))) { cur = Some((pid, p, g)); win = top; } }
             if let Some((pid, p, _)) = &cur { if sys::path(*pid).as_ref() != Some(p) { cur = None; } }
             let g = cur.as_ref().map(|c| c.2.clone());
             // Our own page always knows, for invitations; the others only if that is switched on.
@@ -396,7 +433,8 @@ fn main() {
             fs::create_dir_all(&dir)?;
             let _ = fs::remove_file(dir.join("update.exe")); // left by the update that just ran
             // Only with settings that can be read: broken ones must not cost the user the sounds.
-            if let Some(v) = fs::read_to_string(dir.join("prefs.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) { if let Some(l) = v["pads"].as_array() { find::sweep(&dir.join("sounds"), &l.iter().filter_map(|p| p["path"].as_str()).collect::<Vec<_>>()); } }
+            let prefs = load_prefs(&dir);
+            if let Some(v) = &prefs { if let Some(l) = v["pads"].as_array() { find::sweep(&dir.join("sounds"), &l.iter().filter_map(|p| p["path"].as_str()).collect::<Vec<_>>()); } }
             // Warnings of this run only; it never holds passwords or chat.
             if let Ok(f) = fs::File::create(dir.join("log.txt")) {
                 let _ = tracing_subscriber::fmt().with_ansi(false).with_max_level(tracing::Level::WARN).with_writer(Mutex::new(report::Short::new(f))).try_init();
@@ -404,19 +442,21 @@ fn main() {
             }
             toast::setup(&dir);
             std::thread::spawn(toast::clear);
-            let mut cfg: AudioCfg = fs::read_to_string(dir.join("prefs.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            let mut cfg: AudioCfg = prefs
                 .and_then(|v| serde_json::from_value(v["audio"].clone()).ok()).unwrap_or_default();
             cfg.morph.clear(); // nobody wants to find out from others that they still sound like a robot
             let h = app.handle().clone();
             let emit: Emit = Arc::new(move |n, v| { let _ = h.emit(n, v); });
-            let eng = Engine::new(cfg, load_voice(&dir), voxio_core::keep::Keep::new(dir.join("music.json")), emit.clone());
+            let way: Emit = { let e = emit.clone(); Arc::new(move |n, v| e(n, v)) };
+            let eng = Engine::new(cfg, load_voice(&dir), voxio_core::keep::Keep::new(dir.join("music.json")), way.clone());
+            let lines = Lines::new(way);
             let keys = Arc::new(Mutex::new(vec![]));
             watch(eng.clone(), keys.clone(), emit.clone(), dir.clone());
             let show_game = Arc::new(AtomicBool::new(false)); // the page switches it on when the settings are read
             let over = Arc::new(overlay::Overlay::default());
             watch_game(eng.clone(), show_game.clone(), emit, over.clone(), app.handle().clone());
             let ids = load_ids(&dir);
-            let app_ = App { eng, dir, keys, show_game, ids: Mutex::new(ids), over, hide: AtomicBool::new(false), mini: Default::default(), invite: Mutex::new(std::env::var(NEXT).ok().or_else(|| invited(std::env::args())).unwrap_or_default()) };
+            let app_ = App { eng, lines, dir, keys, show_game, ids: Mutex::new(ids), over, hide: AtomicBool::new(false), mini: Default::default(), invite: Mutex::new(std::env::var(NEXT).ok().or_else(|| invited(std::env::args())).unwrap_or_default()), turn: Default::default() };
             std::env::remove_var(NEXT);
             { let i = app_.ids.lock().unwrap(); if let Err(e) = save_ids(&app_, &i) { tracing::warn!("identities not saved: {e}"); } }
             app.manage(app_);
@@ -440,6 +480,48 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    #[test]
+    fn a_broken_file_comes_back_from_its_copy() {
+        let dir = std::env::temp_dir().join(format!("voxio-save-{}", std::process::id())); let _ = fs::remove_dir_all(&dir); fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("prefs.json");
+        assert!(load_prefs(&dir).is_none());
+        save(p.clone(), r#"{"a":1}"#).unwrap(); save(p.clone(), r#"{"a":2}"#).unwrap();
+        assert!(!fs::read_to_string(dir.join("prefs.bak")).unwrap().contains('1'), "what was taken away is gone from the copy");
+        for broken in ["", "\0\0\0\0", "{\"a\":"] {
+            fs::write(&p, broken).unwrap();
+            assert_eq!(load_prefs(&dir).unwrap()["a"], 2);
+            assert_eq!(fs::read_to_string(dir.join("prefs.bad.json")).unwrap(), broken);
+            assert_eq!(load_prefs(&dir).unwrap()["a"], 2, "and the next one who asks");
+        }
+        fs::write(&p, "x").unwrap(); fs::write(dir.join("prefs.bak"), "y").unwrap();
+        assert!(load_prefs(&dir).is_none() && dir.join("prefs.bad.json").exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+    #[test]
+    fn one_key_does_one_thing() {
+        let k = |action: &str, vk, shift| Key { action: action.into(), vk, ctrl: false, alt: false, shift };
+        let keys = [k("overlay", 120, false), k("mic", 120, true), k("ptt", 86, false), k("deaf", 86, true)];
+        let mut won = HashMap::new(); let mut hold = |d: &[i32]| { let mut v = pressed(&keys, &mut won, |vk| d.contains(&vk)); v.sort(); v };
+        assert_eq!(hold(&[120]), ["overlay"]); assert!(hold(&[]).is_empty());
+        assert_eq!(hold(&[0x10, 120]), ["mic"]);
+        assert_eq!(hold(&[120]), ["mic"], "Shift was let go first");
+        assert!(hold(&[]).is_empty()); assert_eq!(hold(&[120]), ["overlay"]); assert_eq!(hold(&[0x10, 120]), ["overlay"]);
+        assert_eq!(hold(&[0x10, 86]), ["deaf", "ptt"], "talking works with Shift held");
+        assert_eq!(hold(&[86]), ["deaf", "ptt"]);
+    }
+    #[test]
+    fn nobody_goes_before_the_goodbye() {
+        // A server that never answers: the login is under way all the time.
+        let deaf = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let way: Emit = Arc::new(|_, _| ()); let keep = std::env::temp_dir().join(format!("voxio-lines-{}.json", std::process::id()));
+        let eng = Engine::new(Default::default(), Default::default(), voxio_core::keep::Keep::new(keep), way.clone()); let lines = Lines::new(way);
+        assert!(!lines.open());
+        eng.connect(ConnectReq { address: deaf.local_addr().unwrap().to_string(), nickname: "x".into(), ..Default::default() }); assert!(lines.open());
+        std::thread::sleep(Duration::from_millis(300)); eng.disconnect();
+        std::thread::sleep(Duration::from_millis(700)); assert!(lines.open(), "still waits for the server");
+        lines.wait(); assert!(!lines.open());
+    }
     #[test]
     fn only_our_links_come_in() {
         let f = |l: &[&str]| super::invited(l.iter().map(|s| s.to_string()));

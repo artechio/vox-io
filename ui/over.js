@@ -19,12 +19,12 @@ function overView(o) {
   }
   const theme = THEMES[prefs.theme], hot = logoInk(); // black or white on it, whichever is easier to read
   const lum = [1, 3, 5].map(i => parseInt(hot.slice(i, i + 2), 16)), ink = lum[0] * .3 + lum[1] * .59 + lum[2] * .11 > 120 ? '#04110c' : '#fff';
-  return { lang, people, lines, who: o.who, max: o.max, names: o.show !== 'face', faces: o.show !== 'name', x: o.x, y: o.y, size: o.size, alpha: o.alpha, back: o.back, hot: theme ? hot : '#00c49a', ink, preview: overShown, more: tr('{0} نفر دیگه', '{0}'), icons: { mic: [...I.mic, I.off], ear: [...I.ear, I.off] } };
+  return { lang, people, lines, lost: lost && !overShown ? { icon: I.plug, text: tr('اتصال قطع شد؛ دوباره وصل می‌شه') } : null, who: o.who, max: o.max, names: o.show !== 'face', faces: o.show !== 'name', x: o.x, y: o.y, size: o.size, alpha: o.alpha, back: o.back, hot: theme ? hot : '#00c49a', ink, preview: overShown, more: tr('{0} نفر دیگه', '{0}'), icons: { mic: [...I.mic, I.off], ear: [...I.ear, I.off] } };
 }
 /** One call at a time, the newest state last: a slider sends faster than a window moves. */
 async function overlay() {
   if (!prefs?.over) return; if (overBusy) { overAgain = true; return; }
-  const o = prefs.over, up = o.on && (state || overShown), rows = o.max + 1, lines = (o.come || o.chat) && LINES * 44 + 8;
+  const o = prefs.over, up = o.on && (state || overShown), rows = o.max + 1, lines = (o.come || o.chat ? LINES * 44 + 8 : 0) + (lost ? 44 : 0);
   const place = up ? { w: (o.show === 'face' ? (lines ? 240 : 90) : 240) * o.size, h: (rows * ROW + 16 + (lines || 0)) * o.size, x: o.x, y: o.y, always: o.when === 'always', preview: overShown } : null;
   const view = up ? overView(o) : {}, sig = JSON.stringify([place, view]); if (sig === overSig) return;
   overBusy = true; overSig = sig; try { await call('overlay_set', { place, view }); } catch { overSig = ''; } overBusy = false;

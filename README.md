@@ -112,6 +112,7 @@ You get `dist\VoxIO-Setup.exe`.
 | `ui` | The interface: plain HTML, CSS and JavaScript, no framework, no build step |
 | `docs` | The page behind an invite link |
 | `vendor/tsclientlib` | A patched copy of [tsclientlib](https://github.com/ReSpeak/tsclientlib) |
+| `vendor/symphonia-codec-aac` | A patched copy of the AAC decoder of [Symphonia](https://github.com/pdeljanov/Symphonia) (MPL-2.0) |
 | `test` | Interface checks against a stand-in server |
 | `brand` | The logo as equations, and the pictures on this page |
 

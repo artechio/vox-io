@@ -187,6 +187,9 @@ impl Voice {
 pub async fn next(con: &mut Connection) -> Option<Result<StreamItem, Error>> { con.events().next().await }
 
 pub async fn say_goodbye(con: &mut Connection) {
+    // Still logging in: the server may know us already, and only somebody who is in can leave. Otherwise a ghost would stand there.
+    if con.get_state().is_err() { let _ = tokio::time::timeout(Duration::from_secs(3), async { while con.get_state().is_err() && matches!(con.events().next().await, Some(Ok(_))) {} }).await; }
+    if con.get_state().is_err() { return; }
     if con.disconnect(DisconnectOptions::new()).is_ok() {
         let _ = tokio::time::timeout(Duration::from_secs(2), async { while con.events().next().await.is_some() {} }).await;
     }
@@ -270,6 +273,8 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
         Err(e) => { let (code, detail) = err_code(&e); emit("status", json!({ "state": "off", "code": code, "detail": detail })); return; }
     };
     let (atx, mut arx) = mpsc::channel(32);
+    // When we came in: those who are there already are no news.
+    let mut came = std::time::Instant::now();
     let mut up = false;
     let mut dirty = false;
     let mut bye: Option<Value> = None;
@@ -310,7 +315,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 Some(Ok(StreamItem::BookEvents(evs))) => {
                     dirty = true;
                     if !up {
-                        up = true;
+                        up = true; came = std::time::Instant::now();
                         *sh.sink.lock().unwrap() = Some(atx.clone());
                         if let Ok(s) = con.get_state() {
                             let welcome = s.server.welcome_message.clone();
@@ -329,7 +334,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         Event::PropertyChanged { id: PropertyId::ClientInputMuted(c) | PropertyId::ClientAwayMessage(c), .. } => line.blame.rest(*c),
                         Event::PropertyChanged { id: PropertyId::ClientChannel(c), .. } => if Some(*c) == own { line.blame.clear() } else { line.blame.forget(*c) },
                         _ => {}
-                    } on_event(&con, e, &sh, &emit, &mut bye); }
+                    } on_event(&con, e, &sh, &emit, &mut bye, came.elapsed() > SETTLED); }
                 }
                 Some(Ok(StreamItem::NetworkStatsUpdated)) => { let (all, lost) = con.get_network_stats().map_or((0, 0), |s| s.voice_in()); line.blame.second(all, lost); }
                 // Faces, pictures of the chat and the server's icon are the only files ever asked for.
@@ -430,7 +435,12 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
     emit("status", bye.unwrap_or(json!({ "state": "off" })));
 }
 
-fn on_event(con: &Connection, e: Event, sh: &Shared, emit: &Emit, bye: &mut Option<Value>) {
+/// Whoever turns up this soon after us was there before.
+const SETTLED: Duration = Duration::from_secs(2);
+/// Connected just now. The server gives another reason for people we only begin to see.
+fn joined(why: &Option<Reason>) -> bool { matches!(why, None | Some(Reason::None)) }
+
+fn on_event(con: &Connection, e: Event, sh: &Shared, emit: &Emit, bye: &mut Option<Value>, settled: bool) {
     let Ok(s) = con.get_state() else { return };
     let me = s.own_client;
     let uid = |c: &data::Client| c.uid.as_ref().map(|u| u.to_string());
@@ -444,7 +454,7 @@ fn on_event(con: &Connection, e: Event, sh: &Shared, emit: &Emit, bye: &mut Opti
             };
             emit("chat", json!({ "kind": kind, "peer": peer, "from": invoker.id.0, "name": invoker.name, "uid": invoker.uid.as_ref().map(|u| u.to_string()), "mine": invoker.id == me, "text": message }));
         }
-        Event::PropertyAdded { id: PropertyId::Client(id), extra, .. } if id != me && extra.reason.is_none() => {
+        Event::PropertyAdded { id: PropertyId::Client(id), extra, .. } if id != me && settled && joined(&extra.reason) => {
             if let Some(c) = s.clients.get(&id).filter(|c| matches!(c.client_type, ClientType::Normal)) { emit("people", json!({ "what": "joined", "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(c), "name": c.name, "channel": c.channel.0.to_string() })); }
         }
         Event::PropertyRemoved { id: PropertyId::Client(id), old, invoker, extra } => {
@@ -464,6 +474,7 @@ fn on_event(con: &Connection, e: Event, sh: &Shared, emit: &Emit, bye: &mut Opti
 pub fn move_to(con: &mut Connection, ch: ChannelId, password: &str) -> Result<(), Error> { let id = con.get_state()?.own_client; move_client(con, id, ch, password) }
 fn move_client(con: &mut Connection, id: ClientId, ch: ChannelId, password: &str) -> Result<(), Error> {
     let pw = (!password.is_empty()).then(|| tsproto_types::crypto::encode_password(password.as_bytes()).into());
+    if con.get_state()?.own_client == id { con.remember_channel_password(ch, password); }
     c2s::OutClientMoveMessage::new(&mut std::iter::once(c2s::OutClientMovePart { client_id: id, channel_id: ch, channel_password: pw })).send_with_result(con).map(|_| ())
 }
 
@@ -534,6 +545,17 @@ mod tests {
     fn only_real_pictures_reach_the_page() {
         assert!(super::picture(b"\x89PNG\r\n\x1a\nabc").unwrap().starts_with("data:image/png;base64,iVBORw0KGgph"));
         for b in [&b"<svg onload=x>"[..], b"<html>", b""] { assert!(super::picture(b).is_none()); }
+    }
+    /// The reason the server gives decides whether somebody is announced.
+    #[test]
+    fn only_who_connects_is_announced() {
+        use super::*; use tsproto_packets::packets::{Direction, Flags, OutPacket, PacketType};
+        let msg = |t: &str| InMessage::new(&OutPacket::new_with_dir(Direction::S2C, Flags::empty(), PacketType::Command).header(), t.as_bytes()).unwrap();
+        let InMessage::InitServer(start) = msg(r"initserver virtualserver_name=TeamSpeak\s]I[\sServer virtualserver_welcomemessage=Hi virtualserver_platform=Linux virtualserver_version=3.11.0\s[Build:\s1578903157] virtualserver_maxclients=32 virtualserver_created=1571572631 virtualserver_codec_encryption_mode=2 virtualserver_hostmessage virtualserver_hostmessage_mode=0 virtualserver_default_server_group=8 virtualserver_default_channel_group=8 virtualserver_hostbanner_url virtualserver_hostbanner_gfx_url virtualserver_hostbanner_gfx_interval=0 virtualserver_priority_speaker_dimm_modificator=-18.0000 virtualserver_id=1 virtualserver_hostbutton_tooltip virtualserver_hostbutton_url virtualserver_hostbutton_gfx_url virtualserver_name_phonetic virtualserver_ip=0.0.0.0,\s:: virtualserver_ask_for_privilegekey=0 virtualserver_hostbanner_mode=0 virtualserver_channel_temp_delete_delay_default=0 virtualserver_nickname client_nickname=TeamSpeakUser client_version=3.?.?\s[Build:\s5680278000] client_platform=Windows client_input_muted=0 client_output_muted=0 client_outputonly_muted=0 client_input_hardware=1 client_output_hardware=1 client_default_channel client_default_channel_password client_server_password client_meta_data client_version_sign=DX5NIYLvfJEUjuIbCidnoeozxIDRRkpq3I9vVMBmE9L2qnekOoBzSenkzsg2lC9CMv8K5hkEzhr2TYUYSwUXCg== client_security_hash client_key_offset=354 client_away=0 client_away_message client_nickname_phonetic client_default_token client_badges client_myteamspeak_id client_integrations client_active_integrations_info client_myteamspeak_avatar client_signed_badges acn=TeamSpeakUser aclid=2 pv=7 client_talk_power=75 client_needed_serverquery_view_power=75 virtualserver_icon_id=0") else { panic!() };
+        let mut book = data::Connection::new(super::identity("").0.key().to_pub(), &start);
+        let mut enter = |id: u16, why: u8| book.handle_command(&msg(&format!("notifycliententerview cfid=0 ctid=1 reasonid={why} clid={id} client_unique_identifier=abc client_nickname=you client_type=0 client_database_id=2 client_flag_avatar client_description client_icon_id=0 client_input_muted=0 client_output_muted=0 client_outputonly_muted=0 client_input_hardware=1 client_output_hardware=1 client_meta_data client_is_recording=0 client_channel_group_id=8 client_channel_group_inherited_channel_id=1 client_servergroups=8 client_away=0 client_away_message client_talk_power=0 client_talk_request=0 client_talk_request_msg client_is_talker=0 client_is_priority_speaker=0 client_unread_messages=0 client_nickname_phonetic client_needed_serverquery_view_power=0 client_is_channel_commander=0 client_country client_badges client_myteamspeak_id client_integrations"))).unwrap().0.into_iter()
+            .find_map(|e| match e { Event::PropertyAdded { id: PropertyId::Client(c), extra, .. } if c.0 == id => Some(joined(&extra.reason)), _ => None });
+        assert_eq!(enter(2, 0), Some(true)); assert_eq!(enter(3, 2), Some(false));
     }
     #[test]
     fn identity_survives_saving() {

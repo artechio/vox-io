@@ -222,6 +222,8 @@ async def over(b):
     # the key works with the settings open too, and words beside the choices are not buttons
     await g.click('#cfgBtn'); await g.click('#cfg [data-tab=over] >> nth=0'); await g.locator('#cfg .seg button', has_text='Whole channel').click(); await g.get_by_text('Who', exact=True).click(); await g.get_by_text('Key to switch it').click(); assert await g.evaluate("()=>prefs.over.who==='all'&&!document.querySelector('.key.rec')")
     await g.evaluate("()=>fire('hotkey','over')"); assert await g.locator('.oall[inert]').count() == 2 and not await g.locator('#cfg .sw').first.is_checked(); await g.evaluate("()=>fire('hotkey','over')"); assert await g.locator('.oall[inert]').count() == 0; await g.locator('#cfg .phead .go').click(); await until(g, "()=>!last('overlay_set').place.preview")
+    # a lost connection is said for as long as it is lost
+    await g.evaluate("()=>fire('status',{state:'reconnecting'})"); assert await until(g, "()=>last('overlay_set').view.lost?.text.includes('reconnecting')"); lost = await g.evaluate("()=>last('overlay_set').view.lost"); await g.evaluate("()=>{fire('status',{state:'on'});fire('state',structuredClone(demoState))}"); assert await until(g, "()=>last('overlay_set').view.lost===null")
     view = await g.evaluate("()=>last('overlay_set').view"); await g.evaluate("()=>fire('hotkey','over')"); assert await until(g, "()=>last('overlay_set').place===null&&!prefs.over.on"); await g.evaluate("()=>fire('hotkey','over')"); await g.evaluate("()=>fire('status',{state:'off'})"); assert await until(g, "()=>last('overlay_set').place===null"), 'gone with the server'
     # the page itself
     import json; o = await b.new_page(viewport={'width': 360, 'height': 420}); o.on('pageerror', lambda e: g.errs.append(str(e))); await o.add_init_script(path=str(R/'test/mock.js')); view.update(who='talk', lines=[], max=2, size=1, alpha=1)
@@ -230,7 +232,8 @@ async def over(b):
     await o.evaluate("()=>fire('talk',{2:.1})"); assert await o.evaluate(rows) == ['Arman_x'] and await o.locator('.p.on').count() == 1; await o.evaluate("()=>fire('mic',{db:-20,tx:true})"); assert len(await o.evaluate(rows)) == 2
     await o.evaluate("()=>fire('talk',{2:.1,3:.1,5:.1})"); assert await o.locator('.p b').count() == 2 and '2 more' in await o.locator('.more').inner_text()
     await o.evaluate("()=>{fire('talk',{});fire('mic',{db:-90,tx:false})}"); assert await o.locator('.p.on').count() == 0 and await o.locator('.p b').count() == 2, 'they linger'; await o.wait_for_timeout(1500); assert await o.evaluate(rows) == []
-    assert await o.evaluate("()=>['fa','en'].map(lang=>{set({...v,lang,lines:[{name:'',text:'\u2068'+(lang==='fa'?'masih':'علی')+'\u2069 x',until:Date.now()+9e4}]});return document.querySelector('.l span').dir})") == ['rtl', 'ltr']; await o.close(); return g
+    assert await o.evaluate("()=>['fa','en'].map(lang=>{set({...v,lang,lines:[{name:'',text:'\u2068'+(lang==='fa'?'masih':'علی')+'\u2069 x',until:Date.now()+9e4}]});return document.querySelector('.l span').dir})") == ['rtl', 'ltr']
+    await o.evaluate("()=>fire('talk',{2:.1})"); await o.evaluate("lost=>set({...v,lines:[],lost})", lost); await o.wait_for_timeout(1500); assert 'reconnecting' in await o.inner_text('#said') and await o.evaluate(rows) == []; await o.evaluate("()=>set({...v,lost:null})"); assert await o.locator('.l').count() == 0; await o.close(); return g
 async def dock(b):
     # the strip at the bottom: words, meter and slider never lie on each other or leave their place, however narrow the window
     async def one(theme, lang):
@@ -452,7 +455,7 @@ async def news(b):
     assert 'already connected' in await g.evaluate("()=>errText({code:'ClientTooManyClonesConnected',detail:'x'})"); return g
 async def show(b):
     # "show me": everything the app can do has a guide. Every line of the news has one too, but for repairs; every step points at something that is there, can be clicked on, and is above everything
-    g = await page(b); plain = ['Tidier settings in a small window', 'Clearer messages when a server refuses you']
+    g = await page(b); plain = ['A short network gap no longer throws you off the server', 'Tidier settings in a small window', 'Clearer messages when a server refuses you']
     assert await g.evaluate("()=>NEWS.flatMap(n=>n[1]).filter(l=>!showOf(l)).map(tr)") == plain and await g.evaluate("()=>{const all=NEWS.flatMap(n=>n[1]);return IDS.flatMap(k=>GUIDES[k].of||[]).filter((l,i,a)=>!all.includes(l)||a.indexOf(l)!==i)}") == []
     go = "#tip .go"; ready = "()=>walking&&!walking.busy&&!$('#coach').hidden"; over = "()=>!walking&&$('#coach').hidden&&$('#pop').popover==='auto'"; wrong = []
     # without a server: what needs none is shown, the rest waits for one
@@ -748,6 +751,51 @@ async def again_bot(b):
     g = await page(b); await g.evaluate("()=>{botSongs=botAll=3}"); await join(g); await g.click('#panels [data-panel=music]'); assert '3 songs from last time' in await g.inner_text('#pMusic')
     await g.evaluate("()=>fire('music',{state:'on',queue:['Edge'],cur:0,playing:true,live:true,waiting:true,repeat:false,volume:.5,channel:'3'})"); assert 'playing the sound' not in await g.evaluate("()=>$('#toasts').textContent") and 'Waiting for' in await g.inner_text('#mpos'); await g.evaluate("()=>fire('music',{state:'on',queue:['Edge'],cur:0,playing:true,live:true,repeat:false,volume:.5,channel:'3'})"); assert 'playing the sound of' in await g.evaluate("()=>$('#toasts').textContent"); await g.evaluate("()=>fire('music',{state:'on',queue:['Edge'],cur:0,playing:true,live:true,repeat:false,volume:.2,channel:'3'})"); assert await g.evaluate("()=>prefs.botVolume") == .2
     await g.evaluate("()=>fire('music',{state:'off'})"); assert 'One song from last time' in await g.inner_text('#pMusic'); s = g.locator('#pMusic .off button').nth(1); await s.click(); await s.click(); assert await g.evaluate("()=>calls.some(c=>c[0]==='bot_forget')") and 'last time' not in await g.inner_text('#pMusic'); return g
+async def reports(b):
+    """What a review of 0.20.2 found."""
+    g = await page(b); await join(g); st = "(f)=>{const s=structuredClone(demoState);f&&new Function('s',f)(s);fire('state',s)}"; n = "op=>calls.filter(c=>c[0]==='net'&&c[1].cmd.op===op).map(c=>c[1].cmd)"; toasts = "()=>$('#toasts').textContent"
+    # a held talk key is let go by the switch of the mode, by the key itself and with the sound
+    for end in ("[...modeSeg().children][0].click()", "fire('hotkey','ptt')", "setDeaf(true)"): await g.evaluate("()=>onCommand('talk')"); assert await g.evaluate("()=>latched&&last('latch').on"); await g.evaluate("()=>{" + end + "}"); assert await g.evaluate("()=>!latched&&!last('latch').on"), end
+    await g.evaluate("()=>{setDeaf(false);setMode('voice')}")
+    # a new name is saved once it is yours, never a refused one
+    async def rename(x): await ctx(g, '.who.me'); await g.locator('#pop .text', has_text='Rename').click(); await g.fill('#dlg input', x); await g.click('#dlg .go')
+    await rename('  A '); await until(g, "()=>$('#toasts').textContent.includes('at least 3')"); assert await g.evaluate(n, 'rename') == [] and await g.get_attribute('#dlg input', 'maxlength') == '30'
+    await rename('Taken'); await until(g, "()=>net_().op==='rename'"); await g.evaluate("()=>fire('error',{code:'ClientNicknameInuse'})"); await g.evaluate(st, "s.clients[0].name='Taken'"); assert await g.evaluate("()=>current.nickname") == 'S'
+    await rename('Mine'); await until(g, "()=>net_().name==='Mine'"); await g.evaluate(st); assert await g.evaluate("()=>current.nickname") == 'S'; await g.evaluate(st, "s.clients[0].name='Mine'"); assert await g.evaluate("()=>prefs.servers[0].nickname") == 'Mine'
+    # numbers are lent anew while a question stands there: the same person or nobody
+    async def ban(): await ctx(g, '.who[data-id="5"]'); await g.locator('#pop .text', has_text='Manage').click(); await g.locator('#pop .del', has_text='Ban').click(); await g.locator('#pop .del').last.click()
+    await g.evaluate(st); await ban(); await g.evaluate(st, "s.clients.find(c=>c.id===2).id=50;s.clients.find(c=>c.id===5).id=60;s.clients.find(c=>c.id===50).id=5"); await g.click('#dlg .go'); await until(g, "()=>net_().op==='ban'"); assert (await g.evaluate(n, 'ban'))[0]['id'] == 60
+    await g.evaluate(st); await ban(); await g.evaluate(st, "s.clients=s.clients.filter(c=>c.id!==5);s.clients.find(c=>c.id===2).id=5"); await g.click('#dlg .go'); await until(g, "()=>$('#toasts').textContent.includes('left the server')"); assert len(await g.evaluate(n, 'ban')) == 1
+    await g.evaluate(st); await ctx(g, '.who[data-id="5"]'); await g.evaluate("()=>fire('status',{state:'reconnecting'})"); assert not await g.evaluate("()=>$('#pop').matches(':popover-open')")
+    # nothing is sent, and nothing lost, while the line is down
+    k = len(await g.evaluate(n, 'say')); await g.evaluate("()=>{tab='channel';drawChat()}"); await g.fill('#sayIn', 'long one'); await g.press('#sayIn', 'Enter'); assert await g.input_value('#sayIn') == 'long one' and len(await g.evaluate(n, 'say')) == k and 'reconnecting' in await g.evaluate(toasts)
+    await g.evaluate("()=>fire('status',{state:'on'})"); await g.evaluate(st); await g.press('#sayIn', 'Enter'); await until(g, "()=>net_().text==='long one'"); assert await g.input_value('#sayIn') == ''
+    # half a message stays with its talk, also when the connection is lost or somebody gets another number
+    await g.evaluate("()=>openChat(2)"); await g.fill('#sayIn', 'a secret'); await g.click('#chatTabs button >> nth=0'); assert await g.input_value('#sayIn') == ''; await g.fill('#sayIn', 'hi all'); await g.evaluate("()=>openChat(2)"); assert await g.input_value('#sayIn') == 'a secret'
+    await g.evaluate(st, "s.clients.find(c=>c.id===2).id=70"); assert await g.evaluate("()=>tab") == 70 and await g.input_value('#sayIn') == 'a secret'; await g.evaluate("()=>fire('status',{state:'off'})"); await g.click('.srv button >> nth=2'); await g.wait_for_timeout(250); assert await g.input_value('#sayIn') == '' and await g.evaluate("()=>tab==='channel'")
+    await g.evaluate("()=>fire('status',{state:'off'})"); await join(g); assert await g.input_value('#sayIn') == 'hi all'; await g.evaluate("()=>openChat(2)"); assert await g.input_value('#sayIn') == 'a secret'; await g.fill('#sayIn', '')
+    # the newest line is in sight when the chat comes back, and a place further up is kept
+    say = "k=>{for(let i=0;i<k;i++)fire('chat',{kind:'channel',from:i%2?2:3,name:'x',text:'line '+i})}"; end = "()=>{const l=$('#log');return l.scrollHeight-l.scrollTop-l.clientHeight}"
+    await g.click('#chatTabs button >> nth=0'); await g.evaluate(say, 60); await g.wait_for_timeout(80); await g.click('#panels [data-panel=music]'); await g.wait_for_timeout(80); await g.evaluate(say, 30); await g.click('#panels [data-panel=chat]'); assert await g.evaluate(end) < 5
+    await g.evaluate("()=>{$('#log').scrollTop=100}"); await g.wait_for_timeout(80); await g.click('#panels [data-panel=music]'); await g.evaluate(say, 5); await g.click('#panels [data-panel=chat]'); assert await g.evaluate("()=>$('#log').scrollTop") == 100
+    # a state between press and release takes no click away, and is drawn right after
+    for sel, js, ok in (('#rooms .room >> nth=-2', st, "()=>net_().op==='join'"), ('.ct button >> nth=0', st, "()=>tab===2")):
+        await g.locator(sel).hover(); await g.mouse.down(); await g.evaluate(js, "s.clients.push({...s.clients[2],id:90,uid:'late',name:'Late'})"); await g.mouse.up(); await until(g, ok); await until(g, "()=>!!$('.who[data-id=\"90\"]')"); await g.evaluate(st)
+    # a notification of somebody who has left opens the talk
+    await g.evaluate("()=>{tab='channel';drawChat()}"); await g.evaluate(st, "s.clients=s.clients.filter(c=>c.id!==2)"); await g.evaluate("()=>fire('toast',{k:2,uid:'u2Arman_x',at:current.address})"); assert await g.evaluate("()=>tab") == 2; await g.evaluate(st)
+    # a key that is taken is said
+    await g.evaluate("()=>{prefs.keys.mute={vk:120,ctrl:false,alt:false,shift:false,name:'F9'};$('#toasts').replaceChildren();document.body.append(window.kb=keyBtn('over'));$('#dlg').replaceChildren(kb);$('#dlg').showModal();kb.click()}"); await g.keyboard.press('F9'); await until(g, "()=>$('#toasts').textContent.includes('F9')&&$('#toasts').textContent.includes('Microphone')"); await g.evaluate("()=>{$('#toasts').replaceChildren();kb.click()}"); await g.keyboard.press('Shift+F9'); await until(g, "()=>prefs.keys.over.shift"); assert await g.evaluate(toasts) == ''; await g.evaluate("()=>$('#dlg').close()"); await g.wait_for_timeout(60)  # its event comes later
+    # the bot into a locked channel: the password is asked for once, handed over, and asked for again when it is refused
+    await g.evaluate(st, "s.clients[0].channel='8'"); await g.evaluate("()=>{startBot()}"); await g.fill('#dlg input', 'pw'); await g.click('#dlg .go'); await until(g, "()=>last('bot_start')?.password==='pw'"); assert await g.evaluate("()=>!!last('bot_start').name")
+    await g.evaluate("()=>{panel('music',true);fire('music',{state:'on',queue:[],cur:null,playing:false,repeat:false,volume:.5,channel:'1'})}"); await g.locator('#pMusic .wide').click(); await until(g, "()=>{const c=last('bot').cmd;return c.op==='come'&&c.channel===8&&c.password==='pw'}")
+    await g.evaluate("()=>fire('error',{code:'ChannelInvalidPassword'})"); await g.fill('#dlg input', 'new'); await g.click('#dlg .go'); await until(g, "()=>last('bot').cmd.password==='new'"); await g.evaluate(st); await g.evaluate("()=>{startBot()}"); await until(g, "()=>last('bot_start').password===null")
+    # a saved server typed again, spelled another way: its password stays, and a new one counts only after it has worked
+    await g.evaluate("()=>{fire('status',{state:'off'});prefs.servers=[{address:'ts.example',nickname:'Old',password:'dpapi:good',title:'T'}]}"); await g.evaluate("()=>enterServer({address:' TS.example ',nickname:'New',password:''})"); assert await g.evaluate("()=>[prefs.servers.length,prefs.servers[0].password,prefs.servers[0].nickname,last('connect').req.password,last('connect').req.address]") == [1, 'dpapi:good', 'New', 'dpapi:good', 'ts.example']
+    await g.wait_for_timeout(150); await g.evaluate("()=>{fire('status',{state:'off'});const i=__TAURI__.core.invoke;__TAURI__.core.invoke=(c,a)=>c==='connect'?(calls.push([c,a]),Promise.resolve()):i(c,a);enterServer({address:'ts.example',nickname:'New',password:'dpapi:typo'});fire('status',{state:'off',code:'ServerInvalidPassword'})}"); assert await g.evaluate("()=>[last('connect').req.password,prefs.servers[0].password]") == ['dpapi:typo', 'dpapi:good']
+    await g.evaluate("()=>{enterServer({address:'ts.example',nickname:'New',password:'dpapi:next'});fire('status',{state:'on'});fire('state',demoState)}"); assert await g.evaluate("()=>[prefs.servers.length,prefs.servers[0].password,current===prefs.servers[0]]") == [1, 'dpapi:next', True]
+    # a typed port reaches the server, since the name alone can lead to another one; the saved password is tried, both keep an entry. Behind a number it is the same place
+    await g.evaluate("()=>{fire('status',{state:'off'});enterServer({address:'ts.example:9987',nickname:'New',password:''});fire('status',{state:'on'})}"); assert await g.evaluate("()=>[last('connect').req.address,last('connect').req.password,prefs.servers.map(s=>s.address).join()]") == ['ts.example:9987', 'dpapi:next', 'ts.example,ts.example:9987']
+    await g.evaluate("()=>{fire('status',{state:'off'});prefs.servers=[{address:'192.0.2.1',nickname:'Old',password:''}];enterServer({address:'192.0.2.1:9987',nickname:'New',password:''});fire('status',{state:'on'})}"); assert await g.evaluate("()=>[last('connect').req.address,prefs.servers.length]") == ['192.0.2.1', 1]; return g
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files'])
@@ -755,5 +803,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, bell, keep, log, bring, again_bot, show, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, friends, whisper, vote, teams, fits, news, default, blame, shots, music, stats, desk, invite, back, repairs) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, bell, keep, log, bring, again_bot, show, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, friends, whisper, vote, teams, fits, news, default, blame, shots, music, stats, desk, invite, back, repairs, reports) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
 if __name__ == "__main__": asyncio.run(main())

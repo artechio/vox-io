@@ -65,6 +65,10 @@ pub use tsproto_types::errors::Error as TsError;
 /// Wait this time for initserver, in seconds.
 const INITSERVER_TIMEOUT: u64 = 5;
 
+/// So often a refusal that our own lost session can cause is taken when reconnecting, about every
+/// 10 seconds. The server needs a while to notice that the old session is gone.
+const GHOST_TRIES: u8 = 9;
+
 type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -265,6 +269,8 @@ pub struct Connection {
 	span: Span,
 	options: ConnectOptions,
 	stream_items: VecDeque<Result<StreamItem>>,
+	/// How often a reconnect was refused because of our old session.
+	ghost: u8,
 }
 
 struct ConnectedConnection {
@@ -285,7 +291,7 @@ enum ConnectionState {
 	/// The future that resolves to a connection and a boolean if we should reconnect on failure.
 	///
 	/// If the `bool` is `false`, the connection will abort on error. Otherwise it will try to
-	/// connect again on timeout.
+	/// connect again until the server refuses it for good.
 	Connecting(future::BoxFuture<'static, Result<(client::Client, data::Connection)>>, bool),
 	IdentityLevelIncreasing {
 		/// We get the improved identity here.
@@ -382,6 +388,7 @@ impl Connection {
 			hardware_id: "923f136fb1e22ae6ce95e60255529c00,d13231b1bc33edfecfb9169cc7a63bcc".into(),
 			channel: None,
 			channel_password: None,
+			asked: None,
 			password: None,
 			input_muted: false,
 			output_muted: false,
@@ -431,6 +438,13 @@ impl Connection {
 	/// The identity of the options is updated while connecting if the identity
 	/// level needs to be improved.
 	pub fn get_options(&self) -> &ConnectOptions { &self.options }
+
+	/// Remember the password of a channel we ask to enter. It is used for reconnecting once we are
+	/// in there, and forgotten in any other channel.
+	pub fn remember_channel_password(&mut self, channel: ChannelId, password: &str) {
+		let password = (!password.is_empty()).then(|| password.to_string().into());
+		self.options.asked = Some((channel, password));
+	}
 
 	/// Get a stream of events. The event stream needs to be polled, otherwise
 	/// nothing will happen in a connection, not even sending packets will work.
@@ -1116,25 +1130,17 @@ impl Connection {
 					Poll::Ready(Some(Ok(StreamItem::IdentityLevelIncreasing(level))))
 				}
 				Poll::Ready(Err(e)) => {
-					if *reconnect {
-						if let Error::ConnectFailed { errors, .. } = &e {
-							for e in errors {
-								if let Error::Connect(client::Error::TsProto(
-									tsproto::Error::Timeout(reason),
-								)) = e
-								{
-									debug!(timeout = reason, "Connect failed, reconnecting");
-									let fut =
-										Self::connect(self.options.clone(), true).in_current_span();
-									self.state = ConnectionState::Connecting(Box::pin(fut), true);
-									return self.poll_next(cx);
-								}
-							}
-						}
+					if *reconnect && worth_retrying(&e, &mut self.ghost) {
+						info!(error = %e, "Connect failed, reconnecting");
+						let fut = Self::connect(self.options.clone(), true).in_current_span();
+						self.state = ConnectionState::Connecting(Box::pin(fut), true);
+						// Sleeps first, so this does not go deeper
+						return self.poll_next(cx);
 					}
 					Poll::Ready(Some(Err(e)))
 				}
 				Poll::Ready(Ok((client, book))) => {
+					self.ghost = 0;
 					let con = ConnectedConnection {
 						client,
 						cur_return_code: 0,
@@ -1307,6 +1313,33 @@ impl Connection {
 	}
 }
 
+/// If a failed reconnect can work later. Anything may be wrong with the network, but what the server
+/// says is final: a ban or a wrong password must not be tried again and again.
+fn worth_retrying(error: &Error, ghost: &mut u8) -> bool {
+	match error {
+		Error::ConnectTs(TsError::ServerIsNotRunning | TsError::ServerIsShuttingDown) => true,
+		// Our own old session can be the reason
+		Error::ConnectTs(
+			TsError::ClientNicknameInuse
+			| TsError::ClientTooManyClonesConnected
+			| TsError::ServerMaxclientsReached,
+		) => {
+			*ghost += 1;
+			*ghost <= GHOST_TRIES
+		}
+		Error::ConnectTs(_)
+		| Error::IdentityCreate(_)
+		| Error::IdentityLevel(_)
+		| Error::IdentityLevelCorrupted { .. }
+		| Error::ServerUidMismatch(_) => false,
+		// No errors at all: the name could not be resolved
+		Error::ConnectFailed { errors, .. } => {
+			!errors.iter().any(|e| matches!(e, Error::ServerUidMismatch(_)))
+		}
+		_ => true,
+	}
+}
+
 /// Where the files of a server may be. Most servers announce `0.0.0.0`, the address they listen on, which leads
 /// nowhere on Windows (and to the own machine elsewhere); others an address of their own network.
 fn file_places(announced: Option<IpAddr>, server: IpAddr) -> Vec<IpAddr> {
@@ -1344,6 +1377,34 @@ mod file_tests {
 		assert_eq!(file_places(Some(ip("::")), server), [server]);
 		assert_eq!(file_places(Some(server), server), [server]);
 		assert_eq!(file_places(Some(ip("10.0.0.2")), server), [ip("10.0.0.2"), server]);
+	}
+
+	#[test]
+	fn a_reconnect_goes_on_until_the_server_refuses() {
+		let failed = |errors| Error::ConnectFailed { address: String::new(), errors };
+		let mut ghost = 0;
+		let mut again = |e: Error| worth_retrying(&e, &mut ghost);
+		assert!(again(failed(vec![])));
+		let network = tsproto::Error::Network(std::io::ErrorKind::ConnectionReset.into());
+		assert!(again(failed(vec![Error::Connect(network.into())])));
+		assert!(again(failed(vec![Error::InitserverTimeout])));
+		assert!(again(Error::ConnectTs(TsError::ServerIsNotRunning)));
+		assert!(!again(Error::ConnectTs(TsError::ConnectFailedBanned)));
+		assert!(!again(Error::ConnectTs(TsError::ServerInvalidPassword)));
+		for _ in 0..GHOST_TRIES {
+			assert!(again(Error::ConnectTs(TsError::ClientNicknameInuse)));
+		}
+		assert!(!again(Error::ConnectTs(TsError::ClientNicknameInuse)));
+	}
+
+	#[test]
+	fn a_password_goes_with_its_channel_only() {
+		let mut o = Connection::build("localhost").channel_password("first");
+		o.asked = Some((ChannelId(5), Some("secret".into())));
+		o.moved(ChannelId(4));
+		assert_eq!((o.get_channel(), o.get_channel_password()), (Some("/4"), None));
+		o.moved(ChannelId(5));
+		assert_eq!((o.get_channel(), o.get_channel_password()), (Some("/5"), Some("secret")));
 	}
 
 	#[test]
@@ -1558,6 +1619,24 @@ impl ConnectedConnection {
 				}
 			}
 
+			// Somebody who comes from a channel we cannot see did not just connect
+			if let InMessage::ClientEnterView(msg) = &msg {
+				for msg in msg.iter().filter(|m| m.source_channel_id.0 != 0) {
+					for e in &mut events {
+						if let events::Event::PropertyAdded {
+							id: events::PropertyId::Client(id),
+							extra,
+							..
+						} = e
+						{
+							if *id == msg.client_id && extra.reason == Some(Reason::None) {
+								extra.reason = Some(Reason::Moved);
+							}
+						}
+					}
+				}
+			}
+
 			// Asked for on purpose, so whoever asked gets the answer too.
 			handled = book_handled && !matches!(msg, InMessage::ClientConnectionInfo(_));
 			self.client.hand_back_buffer(cmd.into_buffer());
@@ -1634,7 +1713,7 @@ impl ConnectedConnection {
 			// Save channel switches in options
 			for msg in msg.iter() {
 				if msg.client_id == book.own_client && msg.target_channel_id.0 != 0 {
-					options.channel = Some(format!("/{}", msg.target_channel_id.0).into());
+					options.moved(msg.target_channel_id);
 					break;
 				}
 			}
@@ -1737,6 +1816,8 @@ pub struct ConnectOptions {
 	hardware_id: Cow<'static, str>,
 	channel: Option<Cow<'static, str>>,
 	channel_password: Option<Cow<'static, str>>,
+	/// The channel we last asked to enter, and its password.
+	asked: Option<(ChannelId, Option<Cow<'static, str>>)>,
 	password: Option<Cow<'static, str>>,
 	input_muted: bool,
 	output_muted: bool,
@@ -1750,6 +1831,13 @@ pub struct ConnectOptions {
 }
 
 impl ConnectOptions {
+	/// We are in another channel now; a reconnect leads back there.
+	fn moved(&mut self, channel: ChannelId) {
+		self.channel = Some(format!("/{}", channel.0).into());
+		self.channel_password =
+			self.asked.as_ref().filter(|a| a.0 == channel).and_then(|a| a.1.clone());
+	}
+
 	/// What other clients can read about this one.
 	pub fn metadata(mut self, metadata: &'static str) -> Self { self.metadata = metadata; self }
 
@@ -1821,6 +1909,7 @@ impl ConnectOptions {
 			span: span.exit(),
 			options: self,
 			stream_items,
+			ghost: 0,
 		})
 	}
 

@@ -712,6 +712,7 @@ mod tests {
 	use std::cell::Cell;
 	use std::collections::VecDeque;
 	use std::io;
+	use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 	use std::sync::{Arc, Mutex};
 	use std::task::Waker;
 
@@ -947,6 +948,108 @@ mod tests {
 			params.c_id = 1;
 			con.params = Some(params);
 		}
+	}
+
+	/// A socket whose network can be taken away: every call then fails at once.
+	#[derive(Debug)]
+	struct BrokenSocket {
+		inner: SimulatedSocket,
+		broken: Arc<AtomicBool>,
+		calls: Arc<AtomicUsize>,
+	}
+
+	impl BrokenSocket {
+		fn fails(&self) -> bool {
+			let broken = self.broken.load(Ordering::Relaxed);
+			if broken {
+				self.calls.fetch_add(1, Ordering::Relaxed);
+			}
+			broken
+		}
+	}
+
+	impl Socket for BrokenSocket {
+		fn poll_recv_from(
+			&self, cx: &mut Context, buf: &mut ReadBuf,
+		) -> Poll<io::Result<SocketAddr>> {
+			if self.fails() {
+				return Poll::Ready(Err(io::ErrorKind::ConnectionReset.into()));
+			}
+			self.inner.poll_recv_from(cx, buf)
+		}
+
+		fn poll_send_to(
+			&self, cx: &mut Context, buf: &[u8], target: SocketAddr,
+		) -> Poll<io::Result<usize>> {
+			if self.fails() {
+				return Poll::Ready(Err(io::ErrorKind::NetworkUnreachable.into()));
+			}
+			self.inner.poll_send_to(cx, buf, target)
+		}
+
+		fn local_addr(&self) -> io::Result<SocketAddr> { self.inner.local_addr() }
+	}
+
+	fn broken_connection() -> Result<(TestConnection, Arc<AtomicBool>, Arc<AtomicUsize>)> {
+		let addr = "127.0.0.1:0".parse()?;
+		let (inner, socket1) = SimulatedSocket::pair(addr, addr);
+		let (broken, calls) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicUsize::new(0)));
+		let socket0 = BrokenSocket { inner, broken: broken.clone(), calls: calls.clone() };
+		Ok((TestConnection::new_with_sockets(Box::new(socket0), Box::new(socket1))?, broken, calls))
+	}
+
+	/// What is sent while the network is away arrives when it is back.
+	#[tokio::test]
+	async fn network_gap() -> Result<()> {
+		let (mut state, broken, _) = broken_connection()?;
+		state.set_connected();
+		let cmd = OutCommand::new(Direction::C2S, Flags::empty(), PacketType::Command, "hello");
+		let id = state.client.send_packet(cmd.into_packet())?;
+		let gap = async {
+			time::sleep(Duration::from_secs(2)).await;
+			broken.store(false, Ordering::Relaxed);
+			future::pending::<()>().await
+		};
+		tokio::select!(
+			r = time::timeout(Duration::from_secs(10), state.client.wait_for_ack(id)) => r??,
+			_ = state.server.wait_disconnect() => bail!("Unexpected disconnect"),
+			_ = gap => {}
+		);
+		Ok(())
+	}
+
+	/// A network that stays away ends in the normal timeout, without keeping the processor busy.
+	#[tokio::test]
+	async fn network_gone() -> Result<()> {
+		let (mut with_command, _, calls) = broken_connection()?;
+		let (mut with_pings, _, ping_calls) = broken_connection()?;
+		with_command.set_connected();
+		with_pings.set_connected();
+		let cmd = OutCommand::new(Direction::C2S, Flags::empty(), PacketType::Command, "hello");
+		with_command.client.send_packet(cmd.into_packet())?;
+		let limit = Duration::from_secs(45);
+		let (a, b) = future::join(
+			time::timeout(limit, with_command.client.wait_disconnect()),
+			time::timeout(limit, with_pings.client.wait_disconnect()),
+		)
+		.await;
+		for r in [a?, b?] {
+			assert!(matches!(r, Err(Error::TsProto(crate::Error::Timeout(_)))), "{:?}", r);
+		}
+		for calls in [calls, ping_calls] {
+			let calls = calls.load(Ordering::Relaxed);
+			assert!(calls < 3000, "{} calls", calls);
+		}
+		Ok(())
+	}
+
+	/// While connecting there may be another address to try, so an error is told at once.
+	#[tokio::test]
+	async fn connect_without_network() -> Result<()> {
+		let (mut state, ..) = broken_connection()?;
+		let r = time::timeout(Duration::from_secs(1), state.client.connect()).await?;
+		assert!(matches!(r, Err(Error::TsProto(crate::Error::Network(_)))), "{:?}", r);
+		Ok(())
 	}
 
 	/// Check if init packet is sent and connect timeout is working.

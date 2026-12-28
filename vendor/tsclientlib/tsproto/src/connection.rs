@@ -11,7 +11,7 @@ use generic_array::typenum::consts::U16;
 use num_traits::ToPrimitive;
 use tokio::io::ReadBuf;
 use tokio::net::UdpSocket;
-use tracing::{Span, info_span};
+use tracing::{Span, info_span, warn};
 use tsproto_packets::packets::*;
 use tsproto_types::crypto::EccKeyPubP256;
 
@@ -81,6 +81,10 @@ pub enum StreamItem {
 	Error(Error),
 }
 
+/// So many failed reads in one go, then the next poll goes on (a timer of the resender comes at least
+/// every second). A socket that only fails must not keep the processor busy.
+const MAX_RECV_ERRORS: usize = 8;
+
 type EventListener = Box<dyn for<'a> Fn(&'a Event<'a>) + Send>;
 
 /// Represents a currently alive connection.
@@ -110,6 +114,9 @@ pub struct Connection {
 	/// These packets are not influenced by congestion control.
 	/// If it gets too long, we don't poll from the `udp_socket` anymore.
 	acks_to_send: VecDeque<OutUdpPacket>,
+
+	/// The network failed since the last packet arrived. The log hears of it once.
+	pub(crate) net_failed: bool,
 
 	pub event_listeners: Vec<EventListener>,
 }
@@ -165,6 +172,7 @@ impl Connection {
 
 			stream_items: Default::default(),
 			acks_to_send: Default::default(),
+			net_failed: false,
 			event_listeners: Default::default(),
 		};
 		if is_client {
@@ -222,6 +230,21 @@ impl Connection {
 		}
 	}
 
+	/// An error of the socket on a line that stands is a lost packet: no route for a moment, or a
+	/// server whose port is closed. The timers decide when the connection is over. While connecting
+	/// it is final, so the next address is tried at once.
+	pub(crate) fn survive(
+		state: ResenderState, net_failed: &mut bool, error: Error,
+	) -> Result<()> {
+		if state == ResenderState::Connecting || !matches!(error, Error::Network(_)) {
+			return Err(error);
+		}
+		if !mem::replace(net_failed, true) {
+			warn!(%error, "The network failed, going on");
+		}
+		Ok(())
+	}
+
 	fn poll_send_acks(&mut self, cx: &mut Context) -> Result<()> {
 		// Poll acks_to_send
 		while let Some(packet) = self.acks_to_send.front() {
@@ -229,7 +252,9 @@ impl Connection {
 				Poll::Ready(Ok(())) => {
 					self.resender.handle_loss_outgoing(packet);
 				}
-				Poll::Ready(Err(e)) => return Err(e),
+				Poll::Ready(Err(e)) => {
+					Self::survive(self.resender.get_state(), &mut self.net_failed, e)?;
+				}
 				Poll::Pending => break,
 			}
 			self.acks_to_send.pop_front();
@@ -242,6 +267,7 @@ impl Connection {
 			return Poll::Pending;
 		}
 
+		let mut errors = 0;
 		loop {
 			// Poll udp_socket
 			if self.udp_buffer.len() != MAX_UDP_PACKET_LENGTH {
@@ -265,8 +291,14 @@ impl Connection {
 						}
 					}
 				}
-				// Udp socket closed
-				Poll::Ready(Err(e)) => return Poll::Ready(Err(Error::Network(e))),
+				Poll::Ready(Err(e)) => {
+					let state = self.resender.get_state();
+					Self::survive(state, &mut self.net_failed, Error::Network(e))?;
+					errors += 1;
+					if errors >= MAX_RECV_ERRORS {
+						return Poll::Pending;
+					}
+				}
 				Poll::Pending => return Poll::Pending,
 			}
 		}
@@ -293,6 +325,7 @@ impl Connection {
 		self.send_event(&event);
 
 		self.resender.received_packet();
+		self.net_failed = false;
 		PacketCodec::handle_udp_packet(self, cx, udp_buffer)?;
 
 		Ok(())
@@ -312,11 +345,12 @@ impl Connection {
 		let packet = udp_packets.pop().unwrap();
 
 		match self.poll_send_udp_packet(cx, &packet) {
-			Poll::Ready(r) => {
-				if r.is_ok() {
-					self.resender.handle_loss_outgoing(&packet);
-				}
-				r
+			Poll::Ready(Ok(())) => {
+				self.resender.handle_loss_outgoing(&packet);
+				Ok(())
+			}
+			Poll::Ready(Err(e)) => {
+				Self::survive(self.resender.get_state(), &mut self.net_failed, e)
 			}
 			Poll::Pending => {
 				self.acks_to_send.push_back(packet);

@@ -9,12 +9,11 @@ const FACES = 8;
 async function setMini(on) {
   // Something that waits for an answer stays where it can be answered.
   if (on === small || on && document.querySelector('dialog[open]')) return;
-  const box = $('#log'); if (on) atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   small = on; miniSig = ''; $('#pop').hidePopover?.(); if (on) endWalk();
   body.toggleAttribute('data-mini', on); $('#mini').hidden = !on; if (on) { buildMini(); drawMini(); }
   const o = prefs.mini, was = await call('win_mini', { on, pin: o.pin, at: o.at || null }).catch(() => null);
   if (!on && was) { o.at = was; save(); } if (!on && state && (!prefs.toured || showNext)) setTimeout(arrived, 500);
-  if (on) $('#mini .mic').focus({ preventScroll: true }); else { drawTiles(false); drawChat(); if (atEnd) box.scrollTop = box.scrollHeight; }
+  if (on) $('#mini .mic').focus({ preventScroll: true }); else { drawTiles(false); drawChat(); }
   wake(400);
 }
 function buildMini() {

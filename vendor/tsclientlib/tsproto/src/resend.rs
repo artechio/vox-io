@@ -733,7 +733,10 @@ impl Resender {
 			) {
 				Poll::Pending => break,
 				Poll::Ready(r) => {
-					r?;
+					if let Err(e) = r {
+						// Counts as sent and lost, so it is tried again later and times out
+						Connection::survive(con.resender.state, &mut con.net_failed, e)?;
+					}
 					if rec.tries != 0 {
 						let to_s = if con.is_client { "S" } else { "C" };
 						warn!(id = ?rec.id,

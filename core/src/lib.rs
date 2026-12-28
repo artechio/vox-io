@@ -36,7 +36,6 @@ pub mod voiceid;
 use audio::{AudioCfg, Fx, Shared};
 use net::{ConnectReq, NetCmd};
 use serde_json::{json, Value};
-use std::collections::HashMap;
 use std::sync::{atomic::Ordering::Relaxed, Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
@@ -47,12 +46,12 @@ pub struct Engine {
     pub sh: Arc<Shared>,
     emit: Emit,
     net: Mutex<Option<UnboundedSender<NetCmd>>>,
-    bot: Mutex<Option<UnboundedSender<music::MusicCmd>>>,
+    bot: Arc<Mutex<Option<UnboundedSender<music::MusicCmd>>>>,
     /// What the bot plays, for the next time.
     pub kept: Arc<keep::Keep>,
     last: Mutex<ConnectReq>,
     here: Arc<Mutex<Option<(u64, String)>>>,
-    clips: Mutex<HashMap<String, Arc<Vec<f32>>>>,
+    clips: Mutex<Clips>,
     tries: std::sync::atomic::AtomicU32,
     /// The microphone as it was in Windows before it was put right.
     before: Mutex<Vec<mic::Before>>,
@@ -67,6 +66,20 @@ fn on_thread<F: std::future::Future<Output = ()>>(name: &str, f: impl FnOnce() -
 }
 
 fn hear(sh: &Shared, c: &AudioCfg) { let mut x = sh.mix.lock().unwrap(); x.seats.on = c.place; let m = &mut x.clean; m.on = c.clean_in; m.undo = c.undo_in; m.no_music = !c.hear_music; m.no_fx = !c.hear_fx; m.duck = c.duck; }
+/// Whoever is not on a server any more: no pad goes on for the next one, and nothing others said is heard again.
+fn hush(sh: &Shared) { sh.mix.lock().unwrap().fx.retain(|f| f.id.starts_with('~') && f.id != audio::AGAIN); }
+/// Clips ready to be played, the one used last at the end. A minute of sound takes 23 MB, so the oldest go; what is playing holds its own.
+#[derive(Default)]
+struct Clips(Vec<(String, Arc<Vec<f32>>)>);
+impl Clips {
+    /// In samples: 48 MB.
+    const MAX: usize = 12 << 20;
+    fn get(&mut self, path: &str) -> Option<Arc<Vec<f32>>> { let i = self.0.iter().position(|c| c.0 == path)?; let c = self.0.remove(i); let d = c.1.clone(); self.0.push(c); Some(d) }
+    fn put(&mut self, path: &str, d: Arc<Vec<f32>>) {
+        self.0.retain(|c| c.0 != path); if d.len() > Self::MAX { return; }
+        self.0.push((path.into(), d)); let mut n: usize = self.0.iter().map(|c| c.1.len()).sum(); while n > Self::MAX { n -= self.0.remove(0).1.len(); }
+    }
+}
 /// Two seconds of 48 kHz stereo, faded out if there was more.
 fn first(x: &[f32]) -> Vec<f32> {
     const MAX: usize = 48000 * 2 * 2; const FADE: usize = 48000 * 2 / 4;
@@ -96,7 +109,7 @@ impl Engine {
                 }
             });
         }
-        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Mutex::new(None), kept: Arc::new(kept), last: Default::default(), here: Default::default(), clips: Default::default(), tries: Default::default(), before: Default::default(), first: Default::default() })
+        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Default::default(), kept: Arc::new(kept), last: Default::default(), here: Default::default(), clips: Default::default(), tries: Default::default(), before: Default::default(), first: Default::default() })
     }
 
     pub fn set_cfg(&self, c: AudioCfg) {
@@ -119,11 +132,16 @@ impl Engine {
         let (tx, rx) = unbounded_channel();
         *self.net.lock().unwrap() = Some(tx);
         let (sh, e, here) = (self.sh.clone(), self.emit.clone(), self.here.clone());
-        on_thread("voice", move || net::run(req, id, sh, e, rx, here, gen));
+        let bot = self.bot.clone();
+        on_thread("voice", move || async move {
+            net::run(req, id, sh.clone(), e, rx, here, gen).await;
+            // Thrown out or given up: the bot has a line of its own and would go on alone, with nobody left to stop it.
+            let mut b = bot.lock().unwrap(); if sh.gen.load(Relaxed) != gen { return; } hush(&sh); if let Some(b) = b.take() { let _ = b.send(music::MusicCmd::Quit); }
+        });
         saved
     }
     pub fn disconnect(&self) {
-        self.bot_stop();
+        self.bot_stop(); hush(&self.sh);
         if let Some(n) = self.net.lock().unwrap().take() { let _ = n.send(NetCmd::Quit); }
         *self.here.lock().unwrap() = None;
     }
@@ -216,7 +234,7 @@ impl Engine {
         Ok(true)
     }
     fn clip(&self, path: &str) -> Result<Arc<Vec<f32>>, String> {
-        let cached = self.clips.lock().unwrap().get(path).cloned();
+        let cached = self.clips.lock().unwrap().get(path);
         Ok(match cached {
             Some(d) => d,
             None => {
@@ -225,7 +243,7 @@ impl Engine {
                     None if find::ours(path) => find::clip(path.as_ref()).map_err(|e| e.to_string())?,
                     None => { let mut x = decode::load_clip(path, 60).map_err(|e| e.to_string())?; even::even(&mut x); x }
                 });
-                self.clips.lock().unwrap().insert(path.into(), d.clone());
+                self.clips.lock().unwrap().put(path, d.clone());
                 d
             }
         })
@@ -239,7 +257,8 @@ impl Engine {
     pub fn fx_stop(&self) { self.sh.mix.lock().unwrap().fx.clear(); }
     pub fn fx_playing(&self) -> Vec<String> { self.sh.mix.lock().unwrap().fx.iter().map(|f| f.id.clone()).collect() }
 
-    pub fn bot_start(&self, name: String, identity: String, volume: f32) -> Result<String, String> {
+    /// `password`: that of the channel, in plain words.
+    pub fn bot_start(&self, name: String, identity: String, volume: f32, password: Option<String>) -> Result<String, String> {
         let Some((ch, _)) = self.here.lock().unwrap().clone() else { return Err("offline".into()) };
         self.bot_stop();
         let mut req = self.last.lock().unwrap().clone();
@@ -249,7 +268,7 @@ impl Engine {
         let (tx, rx) = unbounded_channel();
         *self.bot.lock().unwrap() = Some(tx);
         let (e, k) = (self.emit.clone(), self.kept.clone());
-        on_thread("music", move || music::run(req, id, Some(ch), volume, k, e, rx));
+        on_thread("music", move || music::run(req, id, Some(ch), volume, k, e, rx, password));
         Ok(saved)
     }
     pub fn bot_stop(&self) { if let Some(b) = self.bot.lock().unwrap().take() { let _ = b.send(music::MusicCmd::Quit); } }
@@ -259,6 +278,12 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn clips_do_not_pile_up() {
+        let mut c = super::Clips::default(); let d = std::sync::Arc::new(vec![0f32; super::Clips::MAX / 3]);
+        for p in ["a", "b", "c"] { c.put(p, d.clone()); } assert!(c.get("a").is_some()); c.put("d", d.clone()); assert!(c.get("b").is_none() && c.get("a").is_some() && c.0.len() == 3);
+        c.put("a", d.clone()); assert_eq!(c.0.len(), 3); c.put("big", std::sync::Arc::new(vec![0.0; super::Clips::MAX + 1])); assert!(c.get("big").is_none() && c.0.len() == 3);
+    }
     #[test]
     fn coming_in_is_short() {
         let y = super::first(&vec![0.5; 48000 * 2 * 9]); assert_eq!(y.len(), 48000 * 2 * 2); assert!(y[y.len() - 1].abs() < 0.001 && y[48000] == 0.5);

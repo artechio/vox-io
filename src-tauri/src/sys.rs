@@ -1,15 +1,42 @@
 //! Windows bits: key state, the program in front, and per-user encryption for saved passwords.
 #[cfg(windows)]
 mod imp {
-    use windows_sys::Win32::{Foundation::{CloseHandle, GetLastError, LocalFree, ERROR_ACCESS_DENIED, HANDLE, RECT}, Security::{Cryptography::*, GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY}, System::{SystemInformation::GetTickCount, Threading::*}, UI::{Input::KeyboardAndMouse::{GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO}, WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, CreateIcon, DestroyIcon, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW, WM_SETICON}}};
+    use windows_sys::Win32::{Foundation::{CloseHandle, GetLastError, LocalFree, ERROR_ACCESS_DENIED, HANDLE, HWND, LPARAM, RECT}, Security::{Cryptography::*, GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY}, System::{SystemInformation::GetTickCount, Threading::*}, UI::{Input::KeyboardAndMouse::{GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO}, WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, CreateIcon, DestroyIcon, EnumWindows, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW, WM_SETICON}}};
     pub fn down(vk: i32) -> bool { vk > 0 && unsafe { GetAsyncKeyState(vk) } < 0 }
     /// How long nobody has touched keyboard or mouse, in milliseconds.
     pub fn idle() -> u32 { let mut i = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 }; unsafe { if GetLastInputInfo(&mut i) == 0 { 0 } else { GetTickCount().wrapping_sub(i.dwTime) } } }
-    pub fn front() -> u32 { let mut p = 0; unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut p); } p }
-    /// Middle of the window in front, to find the screen it is on.
-    pub fn front_middle() -> Option<(i32, i32)> {
+    /// The window in front and its program; zeros while there is none.
+    pub fn front() -> (isize, u32) { let w = unsafe { GetForegroundWindow() }; (w as isize, owner(w)) }
+    fn owner(w: HWND) -> u32 { let mut p = 0; unsafe { GetWindowThreadProcessId(w, &mut p); } p }
+    pub fn area(window: isize) -> Option<super::Area> {
         let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-        (unsafe { GetWindowRect(GetForegroundWindow(), &mut r) } != 0).then(|| ((r.left + r.right) / 2, (r.top + r.bottom) / 2))
+        (unsafe { GetWindowRect(window as _, &mut r) } != 0).then_some([r.left, r.top, r.right, r.bottom])
+    }
+    #[link(name = "dwmapi")]
+    extern "system" { fn DwmGetWindowAttribute(w: HWND, what: u32, to: *mut core::ffi::c_void, size: u32) -> i32; }
+    /// On the desktop at all: not minimised, not on another virtual desktop, not a sleeping app that Windows only calls visible.
+    unsafe fn there(w: HWND) -> bool {
+        let mut cloaked = 0u32;
+        IsWindowVisible(w) != 0 && IsIconic(w) == 0 && !(DwmGetWindowAttribute(w, 14 /* DWMWA_CLOAKED */, &mut cloaked as *mut u32 as _, 4) == 0 && cloaked != 0)
+    }
+    /// Is this still the window of that program, and on the desktop, perhaps behind others?
+    pub fn shown(window: isize, pid: u32) -> bool { window != 0 && owner(window as _) == pid && unsafe { there(window as _) } }
+    /// Does another window hide this part of `window`? What only lies on top of everything (Steam, Discord, Game Bar, Alt+Tab, the taskbar) leaves the game in sight, except our own window while it is used.
+    pub fn covered(window: isize, part: super::Area) -> bool {
+        struct Look { window: isize, pid: u32, front: isize, part: super::Area, hit: bool }
+        // From the top one down.
+        unsafe extern "system" fn next(w: HWND, l: LPARAM) -> i32 {
+            let l = &mut *(l as *mut Look);
+            if w as isize == l.window { return 0; }
+            let (pid, style) = (owner(w), GetWindowLongW(w, GWL_EXSTYLE) as u32);
+            let used = w as isize == l.front && pid == std::process::id();
+            if pid == l.pid || style & WS_EX_TRANSPARENT != 0 || style & WS_EX_TOPMOST != 0 && !used || !there(w) { return 1; }
+            l.hit = area(w as isize).is_some_and(|a| super::meets(a, l.part));
+            !l.hit as i32
+        }
+        let mut l = Look { window, pid: owner(window as _), front: front().0, part, hit: false };
+        unsafe { EnumWindows(Some(next), &mut l as *mut Look as LPARAM); }
+        l.hit
     }
     /// Does a copy started as administrator hold `mutex` (the one of the single-instance plugin)? It cannot be reached from here, so the user is told.
     pub fn runs_as_admin(mutex: &str) -> bool {
@@ -90,9 +117,11 @@ mod imp {
 mod imp {
     pub fn down(_: i32) -> bool { false }
     pub fn idle() -> u32 { 0 }
-    pub fn front() -> u32 { 0 }
+    pub fn front() -> (isize, u32) { (0, 0) }
+    pub fn area(_: isize) -> Option<super::Area> { None }
+    pub fn shown(_: isize, _: u32) -> bool { false }
+    pub fn covered(_: isize, _: super::Area) -> bool { false }
     pub fn above(_: u32) -> bool { false }
-    pub fn front_middle() -> Option<(i32, i32)> { None }
     pub fn path(_: u32) -> Option<String> { None }
     #[allow(dead_code)]
     pub fn icon(_: isize, _: &[u8], _: usize, _: bool) {}
@@ -102,7 +131,11 @@ mod imp {
 pub use imp::icon;
 #[cfg(windows)]
 pub use imp::{no_switching, runs_as_admin, show_above};
-pub use imp::{above, down, idle, front, front_middle, path};
+pub use imp::{above, area, covered, down, idle, front, path, shown};
+/// Left, top, right, bottom.
+pub type Area = [i32; 4];
+/// Does `window` lie over `part`? The edge does not count: Windows gives every window an invisible border, and a maximised one reaches onto the next screen with it.
+pub fn meets(window: Area, part: Area) -> bool { let e = 24; window[0] + e < part[2] && window[2] - e > part[0] && window[1] + e < part[3] && window[3] - e > part[1] }
 const TAG: &str = "dpapi:";
 /// Empty when it can't be encrypted: better to ask again than to store it readable.
 pub fn protect(s: &str) -> String {
@@ -116,4 +149,16 @@ pub fn unprotect(s: &str) -> String {
     let Some(h) = s.strip_prefix(TAG) else { return s.into() };
     let b: Option<Vec<u8>> = (0..h.len() / 2).map(|i| h.get(i * 2..i * 2 + 2).and_then(|x| u8::from_str_radix(x, 16).ok())).collect();
     b.and_then(|b| imp::crypt(&b, false)).and_then(|v| String::from_utf8(v).ok()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_window_on_the_next_screen_is_not_in_the_way() {
+        let over = [16, 16, 316, 416];
+        assert!(!meets([-1928, -8, 8, 1048], over), "maximised to the left of it");
+        assert!(meets([-8, -8, 1928, 1048], over) && meets([200, 200, 900, 700], over));
+        assert!(!meets([600, 200, 900, 700], over));
+    }
 }

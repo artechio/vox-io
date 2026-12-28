@@ -48,7 +48,7 @@ async function loadChats() {
 function leaveChats() { keepNow(); clearTimeout(pastT); pastT = 0; past = null; }
 function forgetChats(seen) {
   clearTimeout(pastT); pastT = 0; if (past) { past.list = new Map(); past.ready = true; } pastQ = pastQ.then(() => call('chats_forget')).catch(() => {});
-  if (seen) { for (const k of [...chats.keys()]) if (typeof k === 'number') { chats.delete(k); chatUid.delete(k); fresh.delete(k); if (tab === k) tab = 'channel'; } else chats.set(k, chats.get(k).filter(m => k === 'server' && m.note)); endVote(); drawn = null; drawChat(); }
+  if (seen) { drafts.clear(); if (typeof tab === 'number') $('#sayIn').value = ''; for (const k of [...chats.keys()]) if (typeof k === 'number') { chats.delete(k); chatUid.delete(k); fresh.delete(k); if (tab === k) tab = 'channel'; } else chats.set(k, chats.get(k).filter(m => k === 'server' && m.note)); endVote(); drawn = null; drawChat(); }
   return pastQ;
 }
 

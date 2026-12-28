@@ -55,7 +55,7 @@ function shotTray() {
   const t = $('#tray'); t.hidden = !pending || tab !== 'channel'; if (t.hidden) return t.replaceChildren();
   t.classList.toggle('going', !!pending.no); t.replaceChildren(el('img', { src: pending.url, alt: tr('عکس') }), el('span', { role: 'status' }, pending.no ? tr('داره می‌ره…') : tr('Enter بزن تا بره')), pending.no ? '' : el('button.x', { type: 'button', ariaLabel: tr('حذف عکس'), title: tr('حذف عکس'), onclick: () => { pending = null; shotTray(); $('#sayIn').focus(); } }, '✕'));
 }
-function sendShot() { if (!pending || pending.no || !state) return; pending.no = ++shotNo; net({ op: 'picture', no: pending.no, data: pending.url, password: passOf(mine()?.channel) }); shotTray(); }
+function sendShot() { if (!pending || pending.no || !state || lost) return; pending.no = ++shotNo; net({ op: 'picture', no: pending.no, data: pending.url, password: passOf(mine()?.channel) }); shotTray(); }
 /** First comes its name on the server, so our own picture is known when the message comes back; then whether the message arrived. */
 function onShotSent({ no, ok, key, code }) {
   const p = pending; if (p?.no !== no) return; if (ok == null) return void shots.set(key, { url: p.url });
