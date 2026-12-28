@@ -19,19 +19,19 @@ body:
         - Something else
     validations:
       required: true
-  - type: textarea
-    id: what
-    attributes:
-      label: What went wrong?
-      description: What did you do, what did you expect, and what happened?
-    validations:
-      required: true
   - type: input
     id: version
     attributes:
       label: Version of Vox I/O
       description: It stands at the bottom of the settings.
       placeholder: 0.20.0
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong?
+      description: What did you do, what did you expect, and what happened?
     validations:
       required: true
   - type: textarea

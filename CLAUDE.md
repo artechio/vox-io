@@ -11,7 +11,7 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - Servers stand at the right edge like in Discord, in both languages, and stay until the user removes them. A setting puts them at the left (`data-rail`).
 - People: a click writes to them (on yourself: microphone on or off, on the bot: music), the right button opens the menu. Dragging a name moves the person.
 - Build only when he wants an installer.
-- GitHub builds the installer and copies the supporters (`support.yml`), nothing else. Do not add tests to Actions; run them locally.
+- GitHub builds the installer and copies the supporters (`support.yml`) and labels new issues by subject and version (`tag.yml`, `tools/tag.py`; his wish), nothing else. Do not add tests to Actions; run them locally.
 - The app is called **Vox I/O** (files: `VoxIO`). It was Hamseda up to 0.7; do not use that name, except where settings and the old install are migrated. "TeamSpeak" must not be in the product name or logo.
 - The in-app downloads of the chat block .exe files, so hand over an installer as a zip.
 
