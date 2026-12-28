@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Puts the installer into a draft release: files, tag, title and the lines of CHANGELOG.md. Run by build.yml.
-# A draft is seen by the owner alone; the app and the page hear of it only when he presses "Publish release".
+# Publishes the installer as a release: files, tag, title and the lines of CHANGELOG.md. Run by build.yml.
+# From that moment the app offers it to everybody as an update, and the page downloads it.
 # Usage: tools/release.sh <folder with VoxIO-Setup.exe> <commit>
 set -euo pipefail
 dir=$1 commit=$2
@@ -17,3 +17,4 @@ case "$state" in
   *true*)  gh release delete "$tag" --yes ;; # the draft of an earlier build
 esac
 gh release create "$tag" "$dir/VoxIO-Setup.exe" "$dir/VoxIO-Setup.zip" --draft --target "$commit" --title "Vox I/O $version" --notes-file "$notes"
+gh release edit "$tag" --draft=false --latest # only now, with both files in place, does anybody see it

@@ -1,5 +1,5 @@
 name: Build
-# Builds the Windows installer and lays it into a draft release; the owner publishes it with one click.
+# Builds the Windows installer and publishes it as a release: everybody gets it as an update.
 # Tests run on a developer's machine, never here. Start it from the Actions tab or with `gh workflow run build.yml`.
 on:
   workflow_dispatch:
@@ -24,7 +24,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   # Apart from the build, so nothing that is installed there can write to the repository.
-  draft:
+  release:
     needs: windows
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
