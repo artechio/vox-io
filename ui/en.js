@@ -68,7 +68,7 @@ const EN = {
  "دسته‌ی تازه…": "New group…",
  "اسم دسته": "Group name",
  "افزودن صدا": "Add sound",
- "افزودن فایل": "Add files",
+ "افزودن فایل": "Add files", "توی صف": "In the queue",
  "افزودن لینک": "Add link",
  "امشب قراره با بچه‌ها بازی کنیم. دارم همون‌جوری حرف می‌زنم که همیشه حرف می‌زنم، نه بلندتر و نه آروم‌تر. هوا یه کم سرد شده، شام هم هنوز نخوردم. مثل همیشه یکی دیر می‌کنه و بقیه باید منتظرش بمونیم.": "We're playing with the usual crew tonight. I'm talking the way I always do, no louder and no quieter. It's getting a bit cold outside and I still haven't had dinner. Somebody will be late, as always, and the rest of us will have to wait.",
  "اول وصل شو": "Connect first",

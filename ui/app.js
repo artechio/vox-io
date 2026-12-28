@@ -601,18 +601,19 @@ function drawMusic() {
   if (m.state === 'off') return box.replaceChildren(el('.phead', {}, el('h2', {}, tr('بات موزیک'))), el('.off', {}, el('p', {}, tr('بات یه عضو جدا می‌شه و توی کانال آهنگ پخش می‌کنه. همه با ‎!play و ‎!skip توی چت کنترلش می‌کنن.')), el('button.go', { onclick: startBot }, tr('بات رو بیار')),
     el('button.text', { onclick: async () => { const n = await ask(tr('اسم بات'), { value: prefs.botName }); if (n?.trim().length >= 3) { prefs.botName = n.trim(); save(); } } }, tr('تغییر اسم بات'))));
   if (m.state === 'connecting') return box.replaceChildren(el('.phead', {}, el('h2', {}, tr('بات موزیک'))), el('.off', {}, el('p', {}, tr('داره میاد…')), el('button.text', { onclick: () => call('bot_stop') }, tr('بی‌خیال'))));
-  const q = m.queue, b = (d, label, cmd, c = '', extra = {}) => el('button' + c, { ariaLabel: label, title: label, onclick: () => bot(cmd), ...extra }, svg(d)), sc = $('#queue')?.scrollTop || 0;
+  const q = m.queue, b = (d, label, cmd, c = '', extra = {}) => el('button' + c, { ariaLabel: label, title: label, onclick: () => bot(cmd), ...extra }, svg(d)), sc = $('#queue')?.scrollTop || 0, all = box.scrollTop;
   box.replaceChildren(el('.phead', {}, el('h2', {}, tr('بات موزیک')), el('button.text', { onclick: () => call('bot_stop') }, tr('بره بیرون'))),
     el('div', { id: 'now' }, el('b', {}, m.cur != null ? q[m.cur] : q.length ? tr('تموم شد') : tr('آهنگ اضافه کن')), el('.prog', { id: 'mbar', hidden: !m.dur }, el('i')), el('small', { id: 'mpos' })),
     el('.ctl', {}, b(I.prev, tr('قبلی'), { op: 'prev' }), b(m.playing ? I.pause : I.play, m.playing ? tr('مکث') : tr('پخش'), { op: 'toggle' }, '.main', { disabled: !q.length }), b(I.next, tr('بعدی'), { op: 'next' }), b(I.mix, tr('قاطی کردن صف'), { op: 'shuffle' }, '.rep', { disabled: q.length < 3 }), b(I.rep, tr('تکرار صف'), { op: 'repeat', on: !m.repeat }, '.rep', { ariaPressed: String(m.repeat) })),
     el('label.row.foot', {}, tr('بلندی'), el('input', { type: 'range', min: 0, max: 1, step: .02, value: m.volume, oninput: e => { prefs.botVolume = +e.target.value; bot({ op: 'volume', volume: prefs.botVolume }); save(); } })),
+    q.length ? el('.qhead', {}, el('h3', {}, tr('توی صف'), el('small', {}, q.length.toLocaleString(lang === 'fa' ? 'fa' : 'en'))), sure(tr('خالی کردن صف'), () => bot({ op: 'clear' }))) : '',
     el('div', { id: 'queue' }, q.map((t, i) => el('.q' + (i === m.cur ? '.cur' : ''), {}, el('button', { dir: 'auto', onclick: () => bot({ op: 'jump', index: i }) }, t, m.by?.[i] ? el('small', { dir: 'auto' }, m.by[i]) : ''), el('button', { ariaLabel: tr('حذف {0}', t), onclick: () => bot({ op: 'remove', index: i }) }, '✕')))),
-    el('.acts', {}, el('button.text', { onclick: async () => { const items = await call('pick'); if (items.length) bot({ op: 'add', items }); } }, tr('افزودن فایل')),
+    el('.acts.add', {}, el('button.text', { onclick: async () => { const items = await call('pick'); if (items.length) bot({ op: 'add', items }); } }, tr('افزودن فایل')),
       el('button.text', { onclick: appSound }, tr('صدای یه برنامه')),
       el('button.text', { onclick: async () => { const u = (await ask(tr('لینک مستقیم آهنگ یا رادیو'), { dir: 'ltr', placeholder: 'https://…/song.mp3', ok: tr('اضافه کن') }))?.trim(); if (!u) return; if (/^(https?:\/\/([\w-]+\.)*(spotify\.com|soundcloud\.com|youtube\.com|youtu\.be)\/|spotify:)/i.test(u)) { if (/^http/i.test(u)) call('open_link', { url: u }); return appSound(); } /^https?:\/\//.test(u) ? bot({ op: 'add', items: [u] }) : toast(tr('لینک باید با http شروع بشه')); } }, tr('افزودن لینک')),
-      el('button.text', { onclick: e => botRules(e.currentTarget) }, tr('فرمان‌های چت')), q.length ? sure(tr('خالی کردن صف'), () => bot({ op: 'clear' })) : '',
-      m.channel !== here && el('button.text', { onclick: () => bot({ op: 'come', channel: Number(here) }) }, tr('بیاد پیش من'))));
-  $('#queue').scrollTop = sc; tickMusic();
+      el('button.text', { onclick: e => botRules(e.currentTarget) }, tr('فرمان‌های چت')),
+      m.channel !== here && el('button.text.wide', { onclick: () => bot({ op: 'come', channel: Number(here) }) }, tr('بیاد پیش من'))));
+  $('#queue').scrollTop = sc; box.scrollTop = all; tickMusic();
 }
 function tickMusic() { const m = music; $('#mpos').textContent = m.live && m.playing ? (m.quiet ? tr('از این برنامه صدایی نمیاد؛ پخشش کن') : tr('کانال داره می‌شنوه')) : m.cur == null ? '' : mmss(m.pos) + (m.dur ? tr(' از ') + mmss(m.dur) : ''); $('#mbar').style.setProperty('--p', m.dur ? Math.min(1, m.pos / m.dur) : 0); }
 /** What others may do with the bot from the chat. Your own `!play` always works; it knows you by your identity. */

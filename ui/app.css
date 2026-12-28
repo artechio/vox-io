@@ -224,6 +224,10 @@ body[data-panel=chat] #pChat,body[data-panel=fx] #pFx,body[data-panel=music] #pM
 .q button:last-child{width:34px;opacity:0}.q:hover button:last-child,.q button:last-child:focus-visible{opacity:1}
 .q:hover{background:var(--cell3);color:var(--text)}.q.cur{color:#fff;font-weight:600;background:linear-gradient(var(--to),var(--blue2),#22344f00)}
 .acts{display:flex;flex-wrap:wrap;padding:4px 12px 12px}
+/* The queue has a head of its own, and what adds to it stands apart below a line. */
+.qhead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-block:10px 4px;padding-inline:21px 11px;border-top:1px solid var(--line,#8883)}.qhead h3{margin:0;font-size:13px;font-weight:500;color:var(--dim)}.qhead small{margin-inline-start:7px;color:var(--faint)}.qhead .text{font-size:12.5px;padding:4px 10px}
+.acts.add{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:12px 14px 14px;border-top:1px solid var(--line,#8883)}.acts.add .text{margin:0;min-width:0;padding:9px 8px;background:var(--cell2);color:var(--text);font-size:13px;text-align:center;text-decoration:none}.acts.add .text:hover{background:var(--cell3)}.acts.add .wide{grid-column:1/-1}
+@media(max-height:640px){#pMusic{overflow:hidden auto}#pMusic>*{flex-shrink:0}#queue{flex:1 0 auto;overflow:visible}#now{padding:12px 16px;margin-bottom:8px}.qhead,#queue{order:1}}
 
 #toasts{position:fixed;inset:50px 0 auto;width:100%;border:0;background:none;padding:0;overflow:visible;display:grid;justify-items:center;gap:6px;pointer-events:none;color:inherit}
 .toast{background:var(--text);color:#0b0c0e;padding:10px 20px;border-radius:2px;font-weight:600;max-width:min(460px,90vw);white-space:pre-wrap;overflow-wrap:anywhere;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px);animation:in .3s var(--spring)}

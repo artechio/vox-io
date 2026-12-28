@@ -549,7 +549,7 @@ async def shots(b):
 async def music(b):
     g = await page(b); await join(g); await g.click('#panels [data-panel=music]'); R = "()=>calls.filter(c=>c[0]==='bot'&&c[1].cmd.op==='rules').pop()?.[1].cmd"
     await g.evaluate("()=>fire('music',{state:'on',queue:['a','b','c'],by:['','Kian',''],cur:0,playing:true,repeat:false,volume:.5,pos:1,dur:9,channel:'3'})"); r = await g.evaluate(R); assert r['songs'] and not r['links'] and r['owner'] == await g.evaluate("()=>mine().uid") and not r['fa']
-    assert 'Kian' in await g.inner_text('#queue'); await g.click('.ctl [aria-label="Shuffle the queue"]'); assert await g.evaluate("()=>last('bot').cmd.op") == 'shuffle'
+    assert 'Kian' in await g.inner_text('#queue'); assert await g.evaluate("()=>{const q=$('#queue').getBoundingClientRect(),h=$('.qhead').getBoundingClientRect(),a=$('.acts.add').getBoundingClientRect();return $('.qhead .del')&&$('.qhead small').textContent==='3'&&h.bottom<=q.top+1&&q.bottom<=a.top+1&&!$('.acts.add .del')}"); await g.click('.ctl [aria-label="Shuffle the queue"]'); assert await g.evaluate("()=>last('bot').cmd.op") == 'shuffle'
     await g.locator('#pMusic .text', has_text='Chat commands').click(); await g.click('#pop .sw >> nth=1'); assert (await g.evaluate(R))['links']; await g.locator('#pop .text', has_text='Choose a folder').click(); await until(g, "()=>$('#pop').textContent.includes('My songs')"); assert (await g.evaluate(R))['folder'].endswith('My songs')
     await g.evaluate("()=>$('#pop').hidePopover()"); e = g.locator('#pMusic .del'); await e.click(); assert await g.evaluate("()=>last('bot').cmd.op") == 'rules'; await e.click(); assert await g.evaluate("()=>last('bot').cmd.op") == 'clear'; return g
 async def stats(b):
