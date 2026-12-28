@@ -14,6 +14,7 @@ pub mod face;
 pub mod game;
 pub mod ids;
 pub mod morph;
+pub mod keep;
 pub mod music;
 pub mod net;
 pub mod query;
@@ -47,6 +48,8 @@ pub struct Engine {
     emit: Emit,
     net: Mutex<Option<UnboundedSender<NetCmd>>>,
     bot: Mutex<Option<UnboundedSender<music::MusicCmd>>>,
+    /// What the bot plays, for the next time.
+    pub kept: Arc<keep::Keep>,
     last: Mutex<ConnectReq>,
     here: Arc<Mutex<Option<(u64, String)>>>,
     clips: Mutex<HashMap<String, Arc<Vec<f32>>>>,
@@ -70,7 +73,7 @@ fn first(x: &[f32]) -> Vec<f32> {
     let mut y = x[..x.len().min(MAX)].to_vec(); if x.len() > MAX { for (i, v) in y[MAX - FADE..].iter_mut().enumerate() { *v *= 1.0 - (i / 2 * 2) as f32 / FADE as f32; } } y
 }
 impl Engine {
-    pub fn new(cfg: AudioCfg, voice: voicecmd::Voice, emit: Emit) -> Arc<Self> {
+    pub fn new(cfg: AudioCfg, voice: voicecmd::Voice, kept: keep::Keep, emit: Emit) -> Arc<Self> {
         let sh = Shared::new(cfg);
         let _ = sh.emit.set(emit.clone());
         *sh.voice.lock().unwrap() = voice;
@@ -93,7 +96,7 @@ impl Engine {
                 }
             });
         }
-        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Mutex::new(None), last: Default::default(), here: Default::default(), clips: Default::default(), tries: Default::default(), before: Default::default(), first: Default::default() })
+        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Mutex::new(None), kept: Arc::new(kept), last: Default::default(), here: Default::default(), clips: Default::default(), tries: Default::default(), before: Default::default(), first: Default::default() })
     }
 
     pub fn set_cfg(&self, c: AudioCfg) {
@@ -245,8 +248,8 @@ impl Engine {
         let (id, saved) = net::identity(&identity);
         let (tx, rx) = unbounded_channel();
         *self.bot.lock().unwrap() = Some(tx);
-        let e = self.emit.clone();
-        on_thread("music", move || music::run(req, id, Some(ch), volume, e, rx));
+        let (e, k) = (self.emit.clone(), self.kept.clone());
+        on_thread("music", move || music::run(req, id, Some(ch), volume, k, e, rx));
         Ok(saved)
     }
     pub fn bot_stop(&self) { if let Some(b) = self.bot.lock().unwrap().take() { let _ = b.send(music::MusicCmd::Quit); } }

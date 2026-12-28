@@ -1,7 +1,7 @@
 //! Windows bits: key state, the program in front, and per-user encryption for saved passwords.
 #[cfg(windows)]
 mod imp {
-    use windows_sys::Win32::{Foundation::{CloseHandle, GetLastError, LocalFree, ERROR_ACCESS_DENIED, RECT}, Security::Cryptography::*, System::{SystemInformation::GetTickCount, Threading::*}, UI::{Input::KeyboardAndMouse::{GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO}, WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, CreateIcon, DestroyIcon, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW, WM_SETICON}}};
+    use windows_sys::Win32::{Foundation::{CloseHandle, GetLastError, LocalFree, ERROR_ACCESS_DENIED, HANDLE, RECT}, Security::{Cryptography::*, GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY}, System::{SystemInformation::GetTickCount, Threading::*}, UI::{Input::KeyboardAndMouse::{GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO}, WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, CreateIcon, DestroyIcon, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW, WM_SETICON}}};
     pub fn down(vk: i32) -> bool { vk > 0 && unsafe { GetAsyncKeyState(vk) } < 0 }
     /// How long nobody has touched keyboard or mouse, in milliseconds.
     pub fn idle() -> u32 { let mut i = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 }; unsafe { if GetLastInputInfo(&mut i) == 0 { 0 } else { GetTickCount().wrapping_sub(i.dwTime) } } }
@@ -29,6 +29,20 @@ mod imp {
     /// Shows a window above all others, or hides it. The window in front stays the active one.
     pub fn show_above(window: isize, on: bool) {
         unsafe { SetWindowPos(window as _, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | if on { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW }); }
+    }
+    /// Does this program run as administrator, and we do not? Then Windows hides every key from us while it is in front.
+    pub fn above(pid: u32) -> bool {
+        // None: it does not let us look, which is how it is from below.
+        unsafe fn high(h: HANDLE) -> Option<bool> {
+            let mut t = std::ptr::null_mut(); if OpenProcessToken(h, TOKEN_QUERY, &mut t) == 0 { return (GetLastError() != ERROR_ACCESS_DENIED).then_some(false); }
+            let (mut e, mut n) = (TOKEN_ELEVATION { TokenIsElevated: 0 }, 0); let ok = GetTokenInformation(t, TokenElevation, &mut e as *mut _ as _, std::mem::size_of::<TOKEN_ELEVATION>() as u32, &mut n) != 0; CloseHandle(t);
+            Some(ok && e.TokenIsElevated != 0)
+        }
+        unsafe {
+            if high(GetCurrentProcess()) != Some(false) { return false; }
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid); if h.is_null() { return false; }
+            let r = high(h).unwrap_or(true); CloseHandle(h); r
+        }
     }
     /// Where a running program was started from. Asks Windows only; the program is not opened for reading.
     pub fn path(pid: u32) -> Option<String> {
@@ -77,6 +91,7 @@ mod imp {
     pub fn down(_: i32) -> bool { false }
     pub fn idle() -> u32 { 0 }
     pub fn front() -> u32 { 0 }
+    pub fn above(_: u32) -> bool { false }
     pub fn front_middle() -> Option<(i32, i32)> { None }
     pub fn path(_: u32) -> Option<String> { None }
     #[allow(dead_code)]
@@ -87,13 +102,16 @@ mod imp {
 pub use imp::icon;
 #[cfg(windows)]
 pub use imp::{no_switching, runs_as_admin, show_above};
-pub use imp::{down, idle, front, front_middle, path};
+pub use imp::{above, down, idle, front, front_middle, path};
 const TAG: &str = "dpapi:";
 /// Empty when it can't be encrypted: better to ask again than to store it readable.
 pub fn protect(s: &str) -> String {
     if s.is_empty() { return String::new(); }
     imp::crypt(s.as_bytes(), true).map(|v| TAG.to_string() + &v.iter().map(|b| format!("{b:02x}")).collect::<String>()).unwrap_or_default()
 }
+/// The same for more than a password: bytes, for a file of its own.
+pub fn lock(b: &[u8]) -> Option<Vec<u8>> { imp::crypt(b, true) }
+pub fn unlock(b: &[u8]) -> Option<Vec<u8>> { imp::crypt(b, false) }
 pub fn unprotect(s: &str) -> String {
     let Some(h) = s.strip_prefix(TAG) else { return s.into() };
     let b: Option<Vec<u8>> = (0..h.len() / 2).map(|i| h.get(i * 2..i * 2 + 2).and_then(|x| u8::from_str_radix(x, 16).ok())).collect();

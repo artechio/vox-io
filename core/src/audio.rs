@@ -184,6 +184,9 @@ pub struct Shared {
     pub muted: AtomicBool,
     pub deaf: AtomicBool,
     pub ptt: AtomicBool,
+    /// For the log: how long the key was down, in 10 ms, and for how much of it nothing went out.
+    pub keyed: AtomicU32,
+    pub dumb: AtomicU32,
     /// Talk key held by voice instead of by hand.
     pub latch: AtomicBool,
     /// The key for whispering is down, and who hears it.
@@ -230,7 +233,7 @@ impl Shared {
     fn tell(&self, n: &str, v: serde_json::Value) { if let Some(e) = self.emit.get() { e(n, v) } }
     pub fn new(cfg: AudioCfg) -> Arc<Self> {
         Arc::new(Self {
-            cfg: Mutex::new(cfg), cfg_ver: AtomicU32::new(1), gen: AtomicU32::new(0), muted: false.into(), deaf: false.into(), ptt: false.into(), latch: false.into(), whisper: false.into(), to: Default::default(), voice: Default::default(), voice_ver: AtomicU32::new(1), job: Default::default(), replay: AtomicU32::new(0), who: AtomicU32::new(3), emit: Default::default(),
+            cfg: Mutex::new(cfg), cfg_ver: AtomicU32::new(1), gen: AtomicU32::new(0), muted: false.into(), deaf: false.into(), ptt: false.into(), keyed: 0.into(), dumb: 0.into(), latch: false.into(), whisper: false.into(), to: Default::default(), voice: Default::default(), voice_ver: AtomicU32::new(1), job: Default::default(), replay: AtomicU32::new(0), who: AtomicU32::new(3), emit: Default::default(),
             monitor: false.into(), tx: false.into(), out_ok: false.into(), in_ok: false.into(), mic_db: AtomicU32::new((-100f32).to_bits()), raw_peak: AtomicU32::new(0), top: AtomicU32::new(0), talk: AtomicU32::new(0), take: Default::default(), taking: false.into(), clip: AtomicU32::new(0), lost: AtomicU32::new(0), route: AtomicU32::new(0), echo_db: AtomicU32::new(0), echo_on: false.into(), echo_told: false.into(), full: AtomicU32::new(0),
             mix: Default::default(), far: Default::default(), game: Default::default(), face: Default::default(), sink: Mutex::new(None),
         })
@@ -419,6 +422,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
                 secret = whisper.then(|| sh.to.lock().unwrap().clone()); calm = if whisper { 0 } else { 30 };
             }
             if calm > 0 { calm = if calm <= 15 && cfg.mode == "ptt" && sh.ptt.load(Relaxed) { 0 } else { calm - 1 }; }
+            let key = cfg.mode == "ptt" && sh.ptt.load(Relaxed);
             let mut open = job == Job::None && !muted && match cfg.mode.as_str() {
                 _ if whisper => true,
                 _ if calm > 0 => false,
@@ -439,9 +443,11 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
             match voice.me.as_ref().filter(|_| cfg.only_me && !whisper) {
                 Some(me) => {
                     let who = gate.push(me, &cl.clean, db, vad);
-                    sh.who.store(match who { Who::Unsure => 0, Who::Mine => 1, Who::Other => 2 }, Relaxed);
+                    sh.who.store(match who { _ if key => 1, Who::Unsure => 0, Who::Mine => 1, Who::Other => 2 }, Relaxed);
                     let ok = who == Who::Mine || gate.trusted(me);
-                    if muted || who == Who::Other { held.clear(); passing = false; open = false; }
+                    // Whoever holds the key down wants to be heard; that says more than the sound of the voice.
+                    if open && key { held.clear(); passing = false; }
+                    else if muted || who == Who::Other { held.clear(); passing = false; open = false; }
                     else if open {
                         held.push(&f);
                         passing = ok || who == Who::Unsure && passing && held.len() > FRAME * 6;
@@ -487,6 +493,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
             sending |= want;
             board |= fx && !muted;
             sh.tx.store(want, Relaxed);
+            if key { sh.keyed.fetch_add(1, Relaxed); if !want { sh.dumb.fetch_add(1, Relaxed); } }
             if sending {
                 pcm.extend(f.iter().map(|v| soft_clip(*v)));
                 if pcm.len() >= 960 {

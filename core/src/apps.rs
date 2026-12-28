@@ -10,7 +10,7 @@ mod imp {
     use super::FRAME;
     use std::{collections::VecDeque, error::Error};
     use wasapi::*;
-    use windows_sys::Win32::{Foundation::{CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT}, System::{Diagnostics::ToolHelp::*, Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE}}};
+    use windows_sys::Win32::{Foundation::{CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT}, System::{Diagnostics::ToolHelp::*, Threading::{GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE}}};
     type Res<T> = Result<T, Box<dyn Error>>;
 
     /// Browsers and the like play through a helper process that may be replaced at any time.
@@ -35,6 +35,15 @@ mod imp {
     }
     impl Drop for Alive { fn drop(&mut self) { if !self.0.is_null() { unsafe { CloseHandle(self.0); } } } }
 
+    pub fn path(pid: u32) -> Option<String> {
+        if pid == 0 { return None; }
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid); if h.is_null() { return None; }
+            let (mut b, mut n, mut code) = ([0u16; 1024], 1024u32, 0u32);
+            let ok = GetExitCodeProcess(h, &mut code) != 0 && code == 259 /* still running */ && QueryFullProcessImageNameW(h, 0, b.as_mut_ptr(), &mut n) != 0; CloseHandle(h);
+            ok.then(|| String::from_utf16_lossy(&b[..n as usize]))
+        }
+    }
     /// Programs that have a sound channel open, and whether they play right now.
     pub fn sessions() -> Vec<(u32, bool)> {
         std::thread::spawn(|| {
@@ -82,9 +91,23 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     pub fn sessions() -> Vec<(u32, bool)> { vec![] }
+    pub fn path(_: u32) -> Option<String> { None }
     pub fn capture(_: u32, _: impl FnMut(Option<Vec<f32>>) -> bool) -> Result<(), Box<dyn std::error::Error>> { Err("Windows only".into()) }
 }
-pub use imp::{capture, sessions};
+pub use imp::{capture, path, sessions};
+
+/// What people call the program, from its path.
+fn nice(path: &str) -> Option<String> {
+    let f = path.rsplit(['\\', '/']).next()?; let n = f.rsplit_once('.').map_or(f, |n| n.0); if n.is_empty() { return None; }
+    Some(match n.to_lowercase().as_str() { "msedge" => "Edge", "chrome" => "Chrome", "firefox" => "Firefox", "opera" => "Opera", "vlc" => "VLC", _ => n }.into())
+}
+/// Programs that can be heard: number, name, and whether they play right now; those come first.
+pub fn list() -> Vec<(u32, String, bool)> { sessions().into_iter().filter_map(|(p, on)| Some((p, nice(&path(p)?)?, on))).collect() }
+/// The number of a program changes with every start, and Windows gives the old one to somebody else. So the name decides.
+pub fn find(pid: u32, name: &str) -> Option<u32> {
+    if path(pid).and_then(|p| nice(&p)).as_deref() == Some(name) { return Some(pid); }
+    list().into_iter().find(|l| l.1 == name).map(|l| l.0)
+}
 
 /// Up through the parents, as long as they are the same program.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -98,6 +121,10 @@ fn climb<N: PartialEq>(mut pid: u32, of: impl Fn(u32) -> Option<(u32, N)>) -> u3
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn programs_have_a_name() {
+        let n = |p| super::nice(p); assert_eq!((n(r"C:\x\msedge.exe").as_deref(), n(r"C:\a.b\Spotify.exe").as_deref(), n("")), (Some("Edge"), Some("Spotify"), None));
+    }
     #[test]
     fn a_helper_leads_to_its_program() {
         let of = |p: u32| match p { 1 => Some((0, "explorer")), 10 => Some((1, "chrome")), 12 => Some((10, "chrome")), 13 => Some((12, "chrome")), 20 => Some((21, "x")), 21 => Some((20, "x")), _ => None };

@@ -93,7 +93,7 @@ async function appSound() {
   const d = $('#dlg'), draw = async () => {
     const list = await call('audio_apps');
     d.replaceChildren(el('h2', {}, tr('صدای یه برنامه')), el('p.hint', {}, tr('اسپاتیفای، ساندکلاد یا هرچی رو خودت پخش کن؛ بات همون صدا رو به کانال می‌رسونه.')),
-      list.length ? el('.pick', {}, list.map(a => el('button', { type: 'button', dir: 'auto', onclick: () => { d.close(); bot({ op: 'add', items: [`app:${a.pid}:${a.name}`] }); if (music.cur != null) bot({ op: 'jump', index: music.queue.length }); toast(tr('بات برای خودت بی‌صداست، چون صدای اصلی رو می‌شنوی')); } }, a.name, a.on ? el('small', {}, tr('داره پخش می‌کنه')) : ''))) : el('p', {}, tr('هیچ برنامه‌ای صدا نداره. اول آهنگ رو پخش کن.')),
+      list.length ? el('.pick', {}, list.map(a => el('button', { type: 'button', dir: 'auto', onclick: () => { d.close(); bot({ op: 'listen', pid: a.pid, name: a.name }); toast(tr('بات برای خودت بی‌صداست، چون صدای اصلی رو می‌شنوی')); } }, a.name, a.on ? el('small', {}, tr('داره پخش می‌کنه')) : ''))) : el('p', {}, tr('هیچ برنامه‌ای صدا نداره. اول آهنگ رو پخش کن.')),
       el('.acts', {}, el('button.go', { type: 'button', onclick: draw }, tr('دوباره بگرد')), el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال'))));
   };
   await draw(); d.onclose = null; if (!d.open) d.showModal();
@@ -218,6 +218,6 @@ function identityGroup(btn) {
 }
 function secretGroup(own, btn) {
   const wipeAll = (q, f) => async () => { if (await ask(q, { confirm: true, ok: tr('پاک کن') })) { for (const s of prefs.servers) f(s); save(); drawSaved(); drawServers(); toast(tr('پاک شد')); } };
-  return group(tr('رمزها و ردپا'), field(tr('رمز کانال‌ها یادش بمونه'), own(prefs, 'keepRooms', on => { if (!on) { for (const s of prefs.servers) delete s.rooms; save(); } })), el('p.hint', {}, tr('رمزها با حساب ویندوزت قفل می‌شن. چت‌ها هیچ‌وقت ذخیره نمی‌شن.')),
-    el('.acts', {}, btn(tr('پاک کردن رمز کانال‌ها'), wipeAll(tr('رمز همه‌ی کانال‌ها پاک شه؟'), s => { delete s.rooms; })), btn(tr('پاک کردن رمز سرورها'), wipeAll(tr('رمز همه‌ی سرورها پاک شه؟'), s => { s.password = ''; })), btn(tr('پاک کردن آیکن سرورها'), wipeAll(tr('آیکن همه‌ی سرورها پاک شه؟'), s => { delete s.icon; }))));
+  return group(tr('رمزها و ردپا'), field(tr('رمز کانال‌ها یادش بمونه'), own(prefs, 'keepRooms', on => { if (!on) { for (const s of prefs.servers) delete s.rooms; save(); } })), field(tr('چت‌ها یادش بمونه'), own(prefs, 'keepChat', on => { if (on) { if (state) loadChats(); } else { past = null; forgetChats(); } })), el('p.hint', {}, tr('رمزها و چت‌ها فقط روی همین کامپیوترن و با حساب ویندوزت قفل می‌شن.')),
+    el('.acts', {}, btn(tr('پاک کردن رمز کانال‌ها'), wipeAll(tr('رمز همه‌ی کانال‌ها پاک شه؟'), s => { delete s.rooms; })), btn(tr('پاک کردن چت‌ها'), async () => { if (await ask(tr('چت‌های همه‌ی سرورها پاک شه؟'), { confirm: true, ok: tr('پاک کن') })) { await forgetChats(true); toast(tr('پاک شد')); } }), btn(tr('پاک کردن رمز سرورها'), wipeAll(tr('رمز همه‌ی سرورها پاک شه؟'), s => { s.password = ''; })), btn(tr('پاک کردن آیکن سرورها'), wipeAll(tr('آیکن همه‌ی سرورها پاک شه؟'), s => { delete s.icon; }))));
 }

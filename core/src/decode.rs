@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}, Arc, Mutex};
 use symphonia::core::{
     audio::SampleBuffer, codecs::{Decoder, CODEC_TYPE_NULL}, errors::Error as SErr,
-    formats::FormatReader, io::{MediaSource, MediaSourceStream}, meta::MetadataOptions, probe::Hint,
+    formats::{FormatReader, SeekMode, SeekTo}, io::{MediaSource, MediaSourceStream}, meta::MetadataOptions, probe::Hint, units::Time,
 };
 
 /// Looking for the next sound can go on for ever in what a server sends without an end. So it ends here: when nobody wants it any more, or after
@@ -75,6 +75,13 @@ impl Source {
             (Some(n), Some(r)) => Some(n as f32 / r as f32), _ => None };
         let dec = symphonia::default::get_codecs().make(&t.codec_params, &Default::default())?;
         Ok(Self { track: t.id, dec, fmt, rs: None, leash, duration })
+    }
+
+    /// Goes on from there, or says that it cannot; then it has to be opened again. Where it is now, in seconds.
+    pub fn seek(&mut self, to: f32) -> Option<f32> {
+        if self.duration.is_some_and(|d| to >= d) { return None; }
+        let at = self.fmt.seek(SeekMode::Accurate, SeekTo::Time { time: Time::from(f64::from(to)), track_id: Some(self.track) }).ok()?; self.dec.reset(); self.rs = None;
+        let t = self.fmt.tracks().iter().find(|t| t.id == self.track)?; Some(t.codec_params.time_base.map_or(to, |b| { let t = b.calc_time(at.actual_ts); t.seconds as f32 + t.frac as f32 }))
     }
 
     /// Appends decoded audio; `false` at the end.

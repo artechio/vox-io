@@ -3,6 +3,9 @@
 ## 0.20.0
 - Invite links that bring a friend straight into your channel
 - While you were away: who came, who left and who called you
+- Your chats stay, even after closing the app
+- The music bot remembers its queue and goes on where it stopped
+- Invite people who use TeamSpeak to Vox I/O
 
 ## 0.19.0
 - Whose fault a broken voice is: theirs, yours or the server’s

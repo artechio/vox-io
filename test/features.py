@@ -20,7 +20,7 @@ async def chat(b):
     # somebody who comes back keeps the conversation
     await pm(5, 'KianBoy', 'before'); await g.click('.ct button >> nth=0')
     await g.evaluate("()=>{const s=structuredClone(demoState);s.clients=s.clients.filter(c=>c.id!==5);fire('state',s);const t=structuredClone(demoState);t.clients.find(c=>c.id===5).id=77;fire('state',t)}")
-    assert await g.evaluate("()=>tab===77&&chats.get(77).length===1&&!chats.has(5)")
+    assert await g.evaluate("()=>tab===77&&chats.get(77).at(-1).text==='before'&&!chats.has(5)")
     # writing: Enter sends, Shift+Enter does not; long text goes out in pieces
     await g.fill('#sayIn', 'line'); await g.press('#sayIn', 'Shift+Enter'); assert (await g.input_value('#sayIn')).count('\n') == 1
     await g.press('#sayIn', 'Enter'); await until(g, "()=>{const n=net_();return n.op==='say'&&n.target==='private'&&n.id===77&&n.text==='line'}")
@@ -80,7 +80,7 @@ async def settings(b):
     await g.locator('.note-row .sw').nth(5).click(); await g.evaluate(f"()=>({PM})(2,'x','y')"); assert await g.evaluate(n) == a + 1 and await g.evaluate("()=>last('notify').name") == 'pm'
     await g.locator('#cfg .phead .text', has_text='Report').click(); await g.fill('#dlg textarea >> nth=0', 'صدا نمیاد ' * 200); await g.click('#dlg .go'); await g.wait_for_timeout(80); u = await g.evaluate("()=>last('open_link').url"); assert u.startswith('https://github.com/artechio/vox-io/issues/new?') and len(u) < 1950 and 'version=0.10.0' in u
     assert 'WARN voxio' in await g.evaluate("()=>navigator.clipboard.readText()"); await g.click('#cfg .phead .go')
-    await g.click('#panels [data-panel=music]'); await g.evaluate("()=>fire('music',{state:'on',queue:[],cur:null,playing:false,repeat:false,volume:.5,channel:'3'})"); await g.locator('#pMusic .text', has_text='program').click(); await g.locator('.pick button', has_text='Spotify').click(); assert await g.evaluate("()=>JSON.stringify(last('music_cmd')||calls.filter(c=>JSON.stringify(c).includes('app:7')).pop())") and await g.evaluate("()=>calls.some(c=>JSON.stringify(c).includes('app:7:Spotify'))"); return g
+    await g.click('#panels [data-panel=music]'); await g.evaluate("()=>fire('music',{state:'on',queue:[],cur:null,playing:false,repeat:false,volume:.5,channel:'3'})"); await g.locator('#pMusic .text', has_text='program').click(); await g.locator('.pick button', has_text='Spotify').click(); assert await g.evaluate("()=>{const c=last('bot').cmd;return c.op==='listen'&&c.pid===7&&c.name==='Spotify'}"); return g
 async def logo(b):
     g = await page(b); col = "()=>getComputedStyle($('#bar .mark')).fill"; mid = "()=>{const s=last('set_icon').big;return s.length}"; assert await g.evaluate(col) == 'rgb(0, 196, 154)'; await join(g)
     for t, c in (('amber', 'rgb(255, 176, 0)'), ('artech', 'rgb(0, 196, 154)'), ('blueprint', 'rgb(255, 216, 77)')):
@@ -673,6 +673,41 @@ async def back(b):
     await g.evaluate(reset); await g.evaluate("()=>{heardAt=ago(1.5);spoke();spoke();const m={db:-30,tx:true,inOk:true,outOk:true};talked=9e3;heardAt=0;fire('mic',{...m,latch:true});fire('mic',{...m,latch:false})}"); assert await g.evaluate("()=>spokeAt===0&&talked===0")
     await g.evaluate("()=>{setMini(true);mark('cut');fire('back',{from:ago(10)})}"); assert 'dropped once' in await g.inner_text('#toasts'); await g.evaluate("()=>{setMini(false);closeBack()}"); assert not await g.evaluate(shown)
     await g.evaluate("()=>wipe()"); assert await g.evaluate("()=>!happened.length&&!$('#back').matches(':popover-open')"); return g
+async def keep(b):
+    g = await page(b); await join(g); say = "([k,f,n,t])=>fire('chat',{kind:k,from:f,peer:f,name:n,text:t})"; leave = "()=>{leaving=true;fire('status',{state:'off'})}"
+    # what was said comes back with the server, private talks with their person, a closed one only when it is opened
+    for m in (['channel', 2, 'Arman_x', 'first'], ['private', 2, 'Arman_x', 'psst'], ['private', 5, 'KianBoy', 'closed one']): await g.evaluate(say, m)
+    await g.evaluate("()=>closeChats([5])"); await g.evaluate(leave); await g.wait_for_timeout(80); assert await g.evaluate("()=>past===null&&'a' in demoChats") and await g.evaluate("()=>chats.get('channel').length") == 0
+    await join(g); assert await g.evaluate("()=>chats.get('channel').some(m=>m.text==='first')") and await g.locator('.ct').count() == 1 and await g.evaluate("()=>chats.get(2)[0].text") == 'psst'
+    await g.evaluate(say, ['private', 5, 'KianBoy', 'new']); assert await g.evaluate("()=>chats.get(5).map(m=>m.text).join()") == 'closed one,new'
+    # twice there and back: nothing doubled
+    await g.evaluate(leave); await g.wait_for_timeout(80); await join(g); assert await g.evaluate("()=>chats.get('channel').filter(m=>m.text==='first').length") == 1 and await g.evaluate("()=>chats.get(5).length") == 2
+    # another server has its own; somebody who is not there waits under a number of nobody
+    await g.evaluate(leave); await g.wait_for_timeout(80); await g.evaluate("()=>{const v=JSON.parse(demoChats.a);v.push(['u:gone',{name:'Ghost',open:true,l:[{at:Date.now()-864e5,name:'me',text:'bye',mine:true}]}],['u:__proto__',{name:'x',l:[{at:1,text:'too old'}]}]);demoChats.a=JSON.stringify(v)}")
+    await g.click('.srv button >> nth=2'); await g.wait_for_timeout(250); assert not await g.evaluate("()=>chats.get('channel').some(m=>m.text==='first')"); await g.evaluate(leave); await g.wait_for_timeout(80); await join(g)
+    assert await g.locator('.ct', has_text='Ghost').count() == 1; await g.locator('.ct', has_text='Ghost').locator('button >> nth=0').click(); assert await g.inner_text('#log .day') == 'Yesterday' and await g.locator('#log .msg').count() == 1
+    # the switch and the button take it all away
+    await g.evaluate("()=>forgetChats(true)"); assert await g.evaluate("()=>!Object.keys(demoChats).length&&!chats.get('channel').some(m=>!m.note)") and await g.locator('.ct').count() == 0
+    await g.evaluate("()=>{prefs.keepChat=false;past=null}"); await g.evaluate(say, ['channel', 2, 'Arman_x', 'x']); await g.evaluate(leave); await g.wait_for_timeout(80); assert await g.evaluate("()=>!Object.keys(demoChats).length"); return g
+async def log(b):
+    g = await page(b); await join(g); await g.evaluate("()=>{chats.set('server',[]);panel('chat',true);tab='server';drawn=null;drawChat();const f=(what,id,name,channel,o={})=>fire('people',{what,id,uid:'u'+id,name,channel,...o});f('joined',50,'Otis','1');f('moved',50,'Otis','3');f('moved',50,'Otis','7');f('moved',51,'Juno','4');f('moved',52,'Mira','4');f('left',51,'Juno','4');f('left',52,'Mira','4',{why:'KickServer',by:'Boss',byUid:'q'})}")
+    rows = await g.locator('#log .ev p').all_inner_texts(); assert len(rows) == 4, rows
+    assert rows[0].startswith('Otis connected and moved to') and rows[0].count('›') == 1 and rows[1] == 'Juno, Mira moved to Dota 2' and rows[2] == 'Juno disconnected' and '(Boss)' in rows[3], rows
+    # an old line stays the same element while others come, and a server message is an ordinary one
+    await g.evaluate("()=>{window.e0=$('#log .ev')}"); await g.evaluate("()=>fire('chat',{kind:'server',from:2,name:'Arman_x',text:'hi all'})"); assert await g.evaluate("()=>e0===$('#log .ev')") and await g.locator('#log .msg').count() == 1
+    await g.evaluate("()=>{for(let i=0;i<500;i++)note('server','n'+i,'mic')}"); assert await g.locator('#log>*').count() == 400; return g
+async def bring(b):
+    g = await page(b); await join(g); assert await g.locator('#rooms .who', has_text='Arman_x').locator('.ts').count() == 0 and await g.locator('#rooms .who', has_text='KianBoy').locator('.ts').count() == 1 and await g.locator('#rooms .who.me .ts').count() == 0
+    await ctx(g, '#rooms .who[data-id="2"]'); assert 'Invite to Vox' not in await g.inner_text('#pop'); await g.keyboard.press('Escape')
+    n = "()=>calls.filter(c=>c[0]==='net'&&c[1].cmd.op==='say').length"; row = g.locator('#pop button', has_text='Invite to Vox I/O'); await ctx(g, '#rooms .who[data-id="5"]'); await row.click(); assert await g.evaluate(n) == 0; await g.click('#dlg .text'); await g.wait_for_timeout(50); assert await g.evaluate(n) == 0, 'asked first'
+    await ctx(g, '#rooms .who[data-id="5"]'); await row.click(); await g.click('#dlg .go'); await until(g, "()=>net_().op==='say'"); m = await g.evaluate('net_'); assert m['target'] == 'private' and m['id'] == 5 and '[URL]https://artechio.github.io/vox-io/#a=a' in m['text'] and len(m['text'].encode()) <= 1000
+    # the talk key with the microphone off says so, once; a program of an administrator, too
+    say = "()=>$('#toasts').textContent"; await g.evaluate("()=>{setMute(true);fire('hotkey','ptt');fire('hotkey','ptt')}"); assert (await g.evaluate(say)).count('Switch it on first') == 1
+    await g.evaluate("()=>{prefs.keys.ptt={vk:1,name:'X'};fire('no_keys',{name:'Dota 2'})}"); assert 'Dota 2' in await g.evaluate(say); return g
+async def again_bot(b):
+    g = await page(b); await g.evaluate("()=>{botSongs=3}"); await join(g); await g.click('#panels [data-panel=music]'); assert '3 songs from last time' in await g.inner_text('#pMusic')
+    await g.evaluate("()=>fire('music',{state:'on',queue:['Edge'],cur:0,playing:true,live:true,repeat:false,volume:.5,channel:'3'})"); assert 'playing the sound of' in await g.evaluate("()=>$('#toasts').textContent"); await g.evaluate("()=>fire('music',{state:'on',queue:['Edge'],cur:0,playing:true,live:true,repeat:false,volume:.2,channel:'3'})"); assert await g.evaluate("()=>prefs.botVolume") == .2
+    await g.evaluate("()=>fire('music',{state:'off'})"); assert 'One song from last time' in await g.inner_text('#pMusic'); return g
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files'])
@@ -680,5 +715,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, show, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, friends, whisper, vote, teams, fits, news, default, blame, shots, music, stats, desk, invite, back, repairs) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, keep, log, bring, again_bot, show, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, friends, whisper, vote, teams, fits, news, default, blame, shots, music, stats, desk, invite, back, repairs) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
 if __name__ == "__main__": asyncio.run(main())

@@ -9,6 +9,8 @@ const point = e => ({ preventDefault() {}, stopPropagation() {}, currentTarget: 
 /** Where a step takes place. Without one it is the window itself. */
 const inCfg = tab => Object.assign(async () => { if ($('#cfg').open) $(`#cfg [data-tab=${tab}]`).click(); else { cfgTab = tab; await openSettings(); } }, { box: '#cfg' });
 const inPanel = p => () => { if (p === 'chat') tab = 'channel'; panel(p, true); }, inPerson = () => { const e = nameIn(); if (e) { e.scrollIntoView({ block: 'nearest' }); person(someone().id, e); } }, inMore = () => { tab = 'channel'; panel('chat', true); moreMenu($('#more')); };
+/** Somebody without Vox I/O, if there is one. */
+const inForeign = () => { const c = state.clients.find(foreign), e = c && $(`#rooms .who[data-id="${c.id}"]`); if (e) { e.scrollIntoView({ block: 'nearest' }); person(c.id, e); } else inPerson(); };
 const inRoom = () => { const c = state.channels.find(c => c.id === mine()?.channel), e = $('#rooms .room.here'); if (c && e) { e.scrollIntoView({ block: 'nearest' }); roomMenu(c, point(e)); } };
 const inVote = Object.assign(() => { if (!$('#dlg').open) startVote(); }, { box: '#dlg' });
 const inMe = () => { const e = $('#rooms .who.me'); e?.scrollIntoView({ block: 'nearest' }); person(state.me, e || $('#mic')); }, inOut = () => $('#outBtn').onclick({ currentTarget: $('#outBtn') });
@@ -50,17 +52,19 @@ const SHOW = {
     poke: { t: 'سیخونک', on: true, steps: [[popRow('سیخونک'), 'حواسش نیست؟', 'با سیخونک خبرش کن. یه پیام کوتاه هم می‌تونی باهاش بفرستی.', inPerson]] },
     drag: { t: 'کشیدن آدم‌ها به کانال دیگه', of: ['کشیدن آدم‌ها به کانال دیگه'], on: true, steps: [[nameIn, 'اسمش رو بکش', 'بندازش روی یه کانال دیگه تا بره اون‌جا. سرور باید اجازه‌ش رو بهت داده باشه.']] },
     invite: { t: 'لینک دعوت', of: ['لینک دعوت، که دوستت رو یه‌راست میاره توی کانالت'], on: true, steps: [[() => rowOf('#pPeople', 'لینک دعوت'), 'دوستت رو بیار این‌جا', 'لینک کانالت رو کپی می‌کنه. بفرستش؛ دوستت بزنه، میاد همین‌جا.', inPanel('people')], [popRow('لینک دعوت'), 'یا یه کانال دیگه', 'روی هر کانال راست‌کلیک کن و لینکش رو بگیر.', inRoom]] },
+    bring: { t: 'دعوت به Vox I/O', of: ['دعوت بچه‌های تیم‌اسپیک به Vox I/O'], on: true, steps: [[() => $('#rooms .ts') || nameIn(), 'کی با تیم‌اسپیک اومده؟', 'کنار اسمش یه TS کوچیک می‌بینی.'], [popRow('دعوت به Vox I/O'), 'دعوتش کن', 'یه پیام خصوصی با لینک همین کانال براش می‌ره.', inForeign]] },
     signs: { t: 'کی میکروفون یا صداش بسته‌ست', of: ['میکروفون و صدای بسته، کنار اسم‌ها'], on: true, steps: [[() => $('#rooms .who:has(.shut svg)') || nameIn(), 'علامت کنار اسم', 'میکروفون یا هدفون خط‌خورده یعنی اون بسته‌ست.']] },
     away: { t: 'نیستم', on: true, steps: [[() => rowOf('#pop', 'نیستم') || rowOf('#pop', 'برگشتم'), 'داری می‌ری؟', 'روی اسم خودت راست‌کلیک کن و این رو بزن. بقیه می‌بینن نیستی.', inMe]] },
     stats: { t: 'آمار', of: ['آمار: با کی بودی و چی بازی کردی'], on: true, steps: [[() => rowOf('#pPeople', 'آمار'), 'آمارت این‌جاست', 'فقط روی کامپیوتر خودت می‌مونه.', inPanel('people')]] },
   },
   'چت': {
+    kept: { t: 'چت‌های قبلی', of: ['چت‌هات می‌مونن، حتی بعد از بستن برنامه'], on: true, steps: [['#log', 'چت قبلی همین‌جاست', 'دفعه‌ی بعد که بیای توی همین سرور، حرف‌های قبلی هنوز هستن.', inPanel('chat')], [cfgRow('چت‌ها یادش بمونه'), 'نمی‌خوای بمونه؟', 'این‌جا خاموشش کن تا پاک شن.', inCfg('safe')]] },
     shots: { t: 'عکس توی چت', of: ['عکس توی چت کانال، با Ctrl+V'], on: true, steps: [['#say', 'عکس رو این‌جا بچسبون', 'عکسی که کپی کردی رو با Ctrl+V بیار. اول خودت می‌بینیش، با Enter می‌ره.', inPanel('chat')], [popRow('عکس'), 'یا از روی کامپیوتر', 'از دکمه‌ی + یه عکس انتخاب کن.', inMore]] },
     vote: { t: 'رأی‌گیری', of: ['رأی‌گیری توی چت'], on: true, steps: [[popRow('رأی‌گیری'), 'از دکمه‌ی + شروع کن', 'رأی‌گیری توی چت همین کانال باز می‌شه.', inMore], ['#dlg', 'سؤال و گزینه‌ها', 'بقیه یکی رو می‌زنن، یا شماره‌ش رو توی چت می‌نویسن.', inVote]] },
     teams: { t: 'تیم‌کشی', of: ['تیم‌کشی شانسی'], on: true, steps: [[popRow('تیم‌کشی'), 'تیم‌کشی', 'آدم‌های کانال رو شانسی تیم می‌کنه و هر تیم رو می‌بره توی کانال خودش.', inMore]] },
   },
   'موزیک و ساندبورد': {
-    bot: { t: 'بات موزیک', of: ['عکس برای بات موزیک'], on: true, steps: [['#pMusic', 'یه بات بیار که آهنگ بذاره', 'میاد توی کانال. بعد با «افزودن فایل» آهنگ بذار تا همه با هم گوش بدن.', inPanel('music')]] },
+    bot: { t: 'بات موزیک', of: ['عکس برای بات موزیک', 'بات موزیک صفش یادش می‌مونه و از همون‌جا ادامه می‌ده'], on: true, steps: [['#pMusic', 'یه بات بیار که آهنگ بذاره', 'میاد توی کانال. بعد با «افزودن فایل» آهنگ بذار تا همه با هم گوش بدن.', inPanel('music')]] },
     songs: { t: 'فرمان‌های آهنگ توی چت', of: ['فرمان‌های آهنگ توی چت، مثل ‎!play و ‎!skip'], on: true, steps: [['#pMusic', 'اول بات رو بیار', 'بعد از «فرمان‌های چت» پوشه‌ی آهنگ‌هات رو انتخاب کن.', inPanel('music')], ['#say', 'توی چت بنویس ‎!play', 'اسم آهنگ رو جلوش بنویس. ‎!skip می‌ره بعدی، ‎!help بقیه‌ی فرمان‌ها رو می‌گه.', inPanel('chat')]] },
     apps: { t: 'پخش صدای یه برنامه', of: ['صدای یه برنامه از بات'], on: true, steps: [[() => rowOf('#pMusic', 'صدای یه برنامه') || $('#pMusic'), 'آهنگ از یه برنامه‌ی دیگه', 'بات رو بیار، «صدای یه برنامه» رو بزن و برنامه‌ای که آهنگ پخش می‌کنه رو انتخاب کن.', inPanel('music')]] },
     pads: { t: 'ساندبورد', of: ['ساندبورد: ۳۰ صدا و گروه‌های خودت', 'ساندبورد: صداهای معروف myinstants توی گروه‌ها'], on: true, steps: [['#pads .pad', 'یکی رو بزن', 'همه‌ی کانال می‌شنونش.', () => { kind = ''; panel('fx', true); drawPads(); }], ['#pop', 'راست‌کلیک: کلید و دسته', 'به هر صدا کلید بده، یا دسته‌ی خودت رو بساز.', inPad]] },

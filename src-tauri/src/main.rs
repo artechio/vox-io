@@ -26,10 +26,22 @@ fn save(p: PathBuf, s: &str) -> Result<(), String> {
 #[tauri::command]
 fn boot(a: State<App>) -> Value {
     let prefs = fs::read_to_string(a.dir.join("prefs.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(json!({}));
-    json!({ "prefs": prefs, "version": env!("CARGO_PKG_VERSION"), "audio": *a.eng.sh.cfg.lock().unwrap() })
+    json!({ "prefs": prefs, "version": env!("CARGO_PKG_VERSION"), "songs": a.eng.kept.songs(), "audio": *a.eng.sh.cfg.lock().unwrap() })
 }
 #[tauri::command]
 fn save_prefs(a: State<App>, prefs: Value) -> Result<(), String> { save(a.dir.join("prefs.json"), &serde_json::to_string_pretty(&prefs).unwrap_or_default()) }
+/// Conversations, one file for each server, locked with the account of Windows. The name of the file does not tell the address.
+fn chat_file(a: &App, address: &str) -> PathBuf { a.dir.join("chats").join(voxio_core::face::md5(address.trim().to_lowercase().as_bytes()) + ".dat") }
+#[tauri::command(async)]
+fn chats_load(a: State<App>, address: String) -> String { fs::read(chat_file(&a, &address)).ok().and_then(|b| sys::unlock(&b)).and_then(|b| String::from_utf8(b).ok()).unwrap_or_default() }
+#[tauri::command(async)]
+fn chats_save(a: State<App>, address: String, text: String) -> Result<(), String> {
+    let p = chat_file(&a, &address); let b = sys::lock(text.as_bytes()).ok_or("not locked")?; let t = p.with_extension("tmp");
+    fs::create_dir_all(a.dir.join("chats")).and_then(|_| fs::write(&t, b)).and_then(|_| fs::rename(&t, &p)).map_err(|e| e.to_string())
+}
+/// All of them, for good.
+#[tauri::command(async)]
+fn chats_forget(a: State<App>) -> Result<(), String> { let d = a.dir.join("chats"); if d.is_dir() { fs::remove_dir_all(d).map_err(|e| e.to_string()) } else { Ok(()) } }
 #[tauri::command(async)]
 fn devices() -> Value { json!({ "input": audio::devices(true), "output": audio::devices(false) }) }
 #[tauri::command(async)]
@@ -109,11 +121,7 @@ fn notify(a: State<App>, name: String, volume: f32) { a.eng.notify(&name, volume
 /// Programs that can be heard right now: [{ pid, name }].
 #[tauri::command(async)]
 fn audio_apps() -> Vec<Value> {
-    apps::sessions().into_iter().filter_map(|(pid, on)| {
-        let p = PathBuf::from(sys::path(pid)?);
-        let n = p.file_stem()?.to_string_lossy().into_owned();
-        Some(json!({ "pid": pid, "on": on, "name": match n.to_lowercase().as_str() { "msedge" => "Edge".into(), "chrome" => "Chrome".into(), "firefox" => "Firefox".into(), "opera" => "Opera".into(), "vlc" => "VLC".into(), _ => n } }))
-    }).collect()
+    apps::list().into_iter().map(|(pid, name, on)| json!({ "pid": pid, "on": on, "name": name })).collect()
 }
 #[tauri::command]
 fn disconnect(a: State<App>) { a.eng.disconnect() }
@@ -321,7 +329,8 @@ fn watch(eng: Arc<Engine>, keys: Arc<Mutex<Vec<Key>>>, emit: Emit, dir: PathBuf)
             eng.sh.whisper.store(now.iter().any(|a| a == "whisper"), Relaxed);
             // A key that was just picked in the settings is still down; that press was not meant for it.
             if ks != had { had = ks; held = now; continue; }
-            for a in &now { if a != "ptt" && !held.contains(a) { emit("hotkey", json!(a)); } }
+            // The page hears of the talk key, too: with the microphone switched off it says why nothing goes out.
+            for a in &now { if !held.contains(a) { emit("hotkey", json!(a)); } }
             held = now;
         }
     });
@@ -334,6 +343,8 @@ fn watch_game(eng: Arc<Engine>, show: Arc<AtomicBool>, emit: Emit, over: Arc<ove
     std::thread::spawn(move || {
         let mut cur: Option<(u32, String, game::Game)> = None;
         let (mut told, mut last, mut gone) = (None, 0, None);
+        // Programs we were told of already, and since when the one in front is there.
+        let (mut high, mut stays) = (std::collections::HashSet::new(), (0, 0u32));
         for n in 0u32.. {
             std::thread::sleep(Duration::from_millis(500));
             // Back after a while: the page sums up what happened since then.
@@ -342,6 +353,9 @@ fn watch_game(eng: Arc<Engine>, show: Arc<AtomicBool>, emit: Emit, over: Arc<ove
             let pid = sys::front();
             // A gamepad does not count as input, so with a game in front the page says it more quietly.
             if idle < GONE { if let Some(t) = gone.take() { emit("back", json!({ "from": t.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis() as u64, "playing": cur.as_ref().is_some_and(|c| c.0 == pid) })); } }
+            // Ten seconds, so a question of Windows or a look at the task manager does not count.
+            stays = if stays.0 == pid { (pid, stays.1 + 1) } else { (pid, 0) };
+            if stays.1 == 20 && pid != std::process::id() && !high.contains(&pid) && sys::above(pid) { high.insert(pid); tracing::warn!("the program in front runs as administrator: no keys"); emit("no_keys", json!({ "name": cur.as_ref().filter(|c| c.0 == pid).map(|c| c.2.name.clone()) })); }
             // Between two windows there is none for a moment.
             if pid != 0 { over.front(&app, overlay::Front { game: cur.is_some(), playing: cur.as_ref().is_some_and(|c| c.0 == pid), own: pid == std::process::id() }); }
             if n % 10 != 0 && (pid == last || pid == 0) { continue; }
@@ -393,7 +407,7 @@ fn main() {
             cfg.morph.clear(); // nobody wants to find out from others that they still sound like a robot
             let h = app.handle().clone();
             let emit: Emit = Arc::new(move |n, v| { let _ = h.emit(n, v); });
-            let eng = Engine::new(cfg, load_voice(&dir), emit.clone());
+            let eng = Engine::new(cfg, load_voice(&dir), voxio_core::keep::Keep::new(dir.join("music.json")), emit.clone());
             let keys = Arc::new(Mutex::new(vec![]));
             watch(eng.clone(), keys.clone(), emit.clone(), dir.clone());
             let show_game = Arc::new(AtomicBool::new(false)); // the page switches it on when the settings are read
@@ -416,7 +430,7 @@ fn main() {
             if h.state::<App>().hide.load(Relaxed) && tray::there(h) { let _ = w.hide(); } else { leave(h); }
         })
         .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, set_audio, protect, connect, disconnect, net, mutes, monitor, reveal, take_invite, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
-            bot_start, bot_stop, bot, pick, pick_folder, save_picture, set_keys, again, whisper_to, who_is_on, open_link, win,
+            chats_load, chats_save, chats_forget, bot_start, bot_stop, bot, pick, pick_folder, save_picture, set_keys, again, whisper_to, who_is_on, open_link, win,
             voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, support, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray])
         .run(tauri::generate_context!())
         .expect("could not start");
