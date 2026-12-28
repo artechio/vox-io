@@ -344,7 +344,7 @@ const EN = {
  "کسی اومد توی کانالت": "Someone joins your channel",
  "کسی از کانالت رفت": "Someone leaves your channel",
  "پیام کانال": "Channel message",
- "باز و بسته شدن میکروفون": "Mic on and off",
+ "باز و بسته شدن میکروفون و صدا": "Microphone or sound on and off", "صدای بقیه وصله": "You can hear again", "رفتی توی {0}": "You are in {0}", "صداهای تازه برای ورود، خروج و پیام": "New, softer sounds for joining, leaving and messages",
  "بفرست": "Send",
  "اگه لینک لابی استیم داری بذار. خالی باشه، دعوت فقط بازی رو باز می‌کنه.": "Paste a Steam lobby link if you have one. Left empty, the invitation only starts the game.",
  "این لینک لابی نیست": "That is not a lobby link",

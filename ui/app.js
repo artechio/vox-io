@@ -482,6 +482,7 @@ function onPeople(p) {
   note('server', p.what === 'joined' ? tr('{0} وصل شد', nm) : p.what === 'left' ? `${nm} ${left || tr('از سرور رفت')}${by}` : tr('{0} رفت به {1}', nm, iso(roomName(p.channel))) + (p.by && p.by !== p.name ? by : ''), p.what === 'joined' ? 'come' : p.what === 'moved' ? 'move' : /^Kick/.test(p.why || '') ? 'ban' : 'go',
     { what: p.what, uid: p.uid, name: p.real ?? p.name, bot: p.bot || isBot(p), room: p.what === 'moved' ? roomName(p.channel) : '', why: p.why, by: p.by && !self ? p.by : '' });
   if (p.id === state?.me && p.what === 'moved' && p.by && !self) mark('moved', { name: roomName(p.channel) });
+  if (p.id === state?.me && p.what === 'moved') ring('join', tr('رفتی توی {0}', iso(roomName(p.channel)))); // your own steps are heard, too
   if (!here || p.id === state.me) return; const pal = p.what === 'joined' && kept(p.uid) && !prefs.notify.off.includes('friend');
   // A moment later the game is known, and the channel they really went to.
   if (pal) mark('on', { uid: p.uid, name: p.name }); const bot = p.bot || isBot(p) || peers.get(p.id)?.bot;
@@ -693,7 +694,7 @@ $('#outBtn').onclick = async e => {
 };
 $('#vol input').oninput = e => { setAudio({ out_gain: +e.target.value }); drawVol(); };
 function setMute(v, quiet) { if (v !== muted && !quiet) ring(v ? 'mute' : 'unmute', v ? tr('میکروفون بسته') : tr('میکروفون باز')); muted = v; if (v && latched) { latched = false; call('latch', { on: false }); } if (!v && deaf) deaf = false; sendMutes(); }
-function setDeaf(v) { if (v === deaf) return; if (v) wasMuted = muted; deaf = v; muted = v ? true : wasMuted; sendMutes(); }
+function setDeaf(v) { if (v === deaf) return; ring(v ? 'deaf' : 'undeaf', v ? tr('صدای بقیه قطعه') : tr('صدای بقیه وصله')); if (v) wasMuted = muted; deaf = v; muted = v ? true : wasMuted; sendMutes(); }
 $('#mic').onclick = () => setMute(!muted); $('#ears').onclick = () => setDeaf(!deaf);
 $('#cfgBtn').onclick = () => openSettings();
 $('#leave').onclick = () => { leaving = true; call('disconnect'); };

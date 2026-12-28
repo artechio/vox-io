@@ -62,34 +62,47 @@ pub fn builtin(name: &str) -> Option<Vec<f32>> {
     };
     Some(mono.into_iter().flat_map(|v| { let v = v.clamp(-0.95, 0.95); [v, v] }).collect())
 }
-/// Short sounds for things that happen: rising is good news, falling is a goodbye.
+/// Short sounds for things that happen: rising is good news, falling is a goodbye. Soft and warm, a felt mallet in a small room, in the
+/// manner of Discord (his wish); the melodies and the sound are our own, nothing of theirs is in here.
 pub fn note(name: &str) -> Option<Vec<f32>> {
-    let tones: &[(f32, f32)] = match name { // pitch, start in seconds
-        "on" => &[(523.3, 0.0), (659.3, 0.09), (784.0, 0.18)],
-        "off" => &[(784.0, 0.0), (587.3, 0.11), (392.0, 0.22)],
-        "join" => &[(587.3, 0.0), (880.0, 0.08)],
-        "friend" => &[(659.3, 0.0), (880.0, 0.08), (1318.5, 0.16)],
-        "leave" => &[(880.0, 0.0), (587.3, 0.08)],
-        "pm" => &[(1046.5, 0.0), (1318.5, 0.07)],
-        "chat" => &[(987.8, 0.0)],
-        "poke" => &[(1174.7, 0.0), (1174.7, 0.12), (1568.0, 0.24)],
-        "mute" => &[(440.0, 0.0), (330.0, 0.06)],
-        "unmute" => &[(330.0, 0.0), (440.0, 0.06)],
+    // Pitch, start in seconds, loudness. All of them are taken from one scale (D major, five tones), so two in a row never clash.
+    let tones: &[(f32, f32, f32)] = match name {
+        "on" => &[(293.7, 0.0, 0.8), (440.0, 0.09, 0.9), (587.3, 0.18, 1.0)],
+        "off" => &[(587.3, 0.0, 0.9), (440.0, 0.11, 0.9), (293.7, 0.22, 1.0)],
+        "join" => &[(440.0, 0.0, 0.8), (659.3, 0.1, 1.0)],
+        "leave" => &[(659.3, 0.0, 0.8), (440.0, 0.1, 1.0)],
+        "friend" => &[(440.0, 0.0, 0.7), (587.3, 0.08, 0.8), (880.0, 0.16, 1.0)],
+        "pm" => &[(740.0, 0.0, 0.8), (987.8, 0.08, 1.0)],
+        "chat" => &[(740.0, 0.0, 0.8)],
+        "poke" => &[(880.0, 0.0, 0.9), (880.0, 0.12, 0.9), (1174.7, 0.24, 1.0)],
+        "mute" => &[(370.0, 0.0, 0.8), (293.7, 0.06, 0.9)],
+        "unmute" => &[(293.7, 0.0, 0.8), (370.0, 0.06, 0.9)],
+        "deaf" => &[(370.0, 0.0, 0.8), (293.7, 0.06, 0.8), (220.0, 0.12, 1.0)],
+        "undeaf" => &[(220.0, 0.0, 0.9), (293.7, 0.06, 0.8), (370.0, 0.12, 0.9)],
         _ => return None,
     };
-    let len = ((tones.last()?.1 + 0.32) * 48000.0) as usize;
-    Some((0..len).flat_map(|i| {
+    let len = ((tones.last()?.1 + 0.55) * 48000.0) as usize;
+    let dry: Vec<f32> = (0..len).map(|i| {
         let t = i as f32 / 48000.0;
-        let v: f32 = tones.iter().filter(|(_, at)| t >= *at).map(|(f, at)| { let u = t - at; ((TAU * f * u).sin() + 0.3 * (TAU * f * 2.0 * u).sin()) * (u / 0.004).min(1.0) * (-u * 16.0).exp() }).sum();
-        let v = v * 0.32 * ((len - i) as f32 / 480.0).min(1.0);
-        [v, v]
+        tones.iter().filter(|(_, at, _)| t >= *at).map(|(f, at, g)| {
+            // The mallet: the overtones are there for a moment only, high tones die away sooner; the octave below gives the body.
+            let u = t - at; let p = TAU * f * u; let fall = 7.0 + f / 110.0;
+            let v = (p + 0.9 * (-u * 45.0).exp() * (p * 2.0).sin()).sin() * (-u * fall).exp() + 0.22 * (p * 0.5).sin() * (-u * 14.0).exp() + 0.06 * (p * 4.0).sin() * (-u * 60.0).exp();
+            v * g * (u / 0.006).min(1.0)
+        }).sum()
+    }).collect();
+    // The room: a few soft echoes, others at the left than at the right.
+    let side = |taps: [(usize, f32); 4], i: usize| dry[i] + taps.iter().filter(|(d, _)| i >= *d).map(|(d, g)| dry[i - d] * g).sum::<f32>();
+    Some((0..len).flat_map(|i| {
+        let g = 0.34 * ((len - i) as f32 / 4800.0).min(1.0);
+        [side([(1103, 0.2), (2017, 0.14), (3391, 0.1), (5003, 0.06)], i) * g, side([(1327, 0.2), (2239, 0.14), (3109, 0.1), (5417, 0.06)], i) * g]
     }).collect())
 }
 #[cfg(test)]
 mod tests {
     #[test]
     fn notes_are_short_and_clean() {
-        for n in ["on", "off", "join", "friend", "leave", "pm", "chat", "poke", "mute", "unmute"] {
+        for n in ["on", "off", "join", "friend", "leave", "pm", "chat", "poke", "mute", "unmute", "deaf", "undeaf"] {
             let x = super::note(n).unwrap();
             assert!(x.len() < 48000 * 2 && x.iter().all(|v| v.abs() < 0.9) && x.iter().any(|v| v.abs() > 0.2) && x.last().unwrap().abs() < 0.01, "{n}");
         }
