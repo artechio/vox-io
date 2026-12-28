@@ -89,7 +89,7 @@ There is no telemetry. Besides your server, the app talks to:
 - **myinstants.com**, when you open a group of the soundboard, use a sound that is not on your computer yet, or search
 - **your saved servers**, once a minute while the start page is open, to show who is online. You can switch this off
 - **web streams**, when you play one, or when others do and you have allowed links in the bot’s chat commands
-- **artechio.github.io**, only in the browser of whoever opens an invite link. The address of your server stands behind the `#` of the link, and browsers do not send that part
+- **artechio.github.io**, only in the browser of whoever opens an invite link. The address of your server stands behind the `#` of the link, and browsers do not send that part. The page asks GitHub for the newest version and the number of downloads
 - **named.myteamspeak.com**, only when a server address has no dot in it, to look it up as a server nickname
 
 Settings, contacts and stats stay on your computer.
