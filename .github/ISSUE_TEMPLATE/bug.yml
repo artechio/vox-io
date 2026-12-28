@@ -5,6 +5,20 @@ body:
   - type: markdown
     attributes:
       value: "Everything here is public. Please take out server addresses, passwords and other people's names."
+  - type: dropdown
+    id: area
+    attributes:
+      label: What is it about?
+      options:
+        - Sound
+        - Chat
+        - Music and soundboard
+        - Connecting
+        - Overlay
+        - Look and settings
+        - Something else
+    validations:
+      required: true
   - type: textarea
     id: what
     attributes:
@@ -16,7 +30,8 @@ body:
     id: version
     attributes:
       label: Version of Vox I/O
-      placeholder: 0.10.0
+      description: It stands at the bottom of the settings.
+      placeholder: 0.20.0
     validations:
       required: true
   - type: textarea

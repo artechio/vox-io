@@ -2,6 +2,26 @@ name: Idea
 description: Something you would like the app to do
 labels: [enhancement]
 body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: What is it about?
+      options:
+        - Sound
+        - Chat
+        - Music and soundboard
+        - Connecting
+        - Overlay
+        - Look and settings
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Vox I/O
+      description: It stands at the bottom of the settings.
+      placeholder: 0.20.0
   - type: textarea
     id: goal
     attributes:
