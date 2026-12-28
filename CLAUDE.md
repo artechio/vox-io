@@ -89,9 +89,13 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - Sponsor: Artech I/O Studio, artechio.com. The app must say so (box on the start page, settings, installer, README).
 - The logo is Artech green (#00c49a) by default, also with the LED theme; other themes lend it their colour, at run time also in the taskbar (`paintLogo` in `extra.js`, `sys::icon`).
 - Logo and icon: `brand/logo.py` holds the equations and writes the SVG files, `brand/icons.py` makes `src-tauri/icons` from them. Icons under 48 px have five bars instead of seven.
-- GitHub: `brand/cover.py` draws the cover (the logo beside the app; run `brand/shots.py` first). He does not want "TS3" written on the cover or in the README, `brand/shots.py` takes the pictures of the README from the real interface with made-up people; run it again when the look changes. The social preview, description and topics of the repository can only be set by him.
+- GitHub: `brand/cover.py` draws the cover (the logo beside the app; run `brand/shots.py` first), `brand/shots.py` takes the pictures of the README from the real interface with made-up people; run it again when the look changes. He does not want "TS3" written on the cover or in the README. The social preview, description and topics of the repository can only be set by him.
 - Version is in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `installer/voxio.nsi`.
 - `vendor/tsclientlib` is patched: unreadable or missing values become defaults instead of dropping the whole message, and a move into an unknown channel still counts (`utils/ts-bookkeeping`).
+
+## Ideas for later (not started, build only when he says so)
+- Bridge to Discord: an official bot joins one voice channel there and carries the sound both ways between it and our channel. Never with the account of a user: Discord forbids that and may ban it. Limits: somebody creates the bot and an admin over there adds it, the app of one person has to stay open, everybody from Discord is heard under one name on our side, a little late. Try first: whether a bot of ours can take part in the end-to-end encryption of their voice channels. Google Meet: no public way for another app to join and talk, at most open the link.
+- Offered before and not chosen yet: the last seconds of a talk as a soundboard clip, a "come and play" call, settings for each game, a round soundboard over the game, a card with the week, signing with SignPath, subtitles and translation of voices in a game (he said not now).
 
 ## Voice on a real server
 Works: a tester's log of 0.10.0 shows voice both ways. The tester's microphone (laptop, built in) sounded dull, scratchy and far away. Fixed since, **not confirmed by the tester yet**: echo removal without an echo, hurried phrase starts, channels mixed together, the microphone thread starved by games (cpal `realtime`, 100 ms buffer), silence put into late sound. If it still sounds bad, `log.txt` (Settings → Error log) now says:
