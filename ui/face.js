@@ -16,7 +16,8 @@ function square(i, n, back) {
 }
 function faceDraw() { if (!state) return; drawRooms(); drawTiles(false); faceChat(); drawPeople(); overlay(); drawMini(); }
 /** Only the pictures in the chat: the rest of it, the place and what is selected stay. */
-function faceChat() { for (const e of $('#log').querySelectorAll('.msg')) { const a = e.querySelector(':scope>.av'), who = { name: e.m.name, uid: e.m.uid, bot: e.m.bot }; if (a && (a.querySelector('img')?.getAttribute('src') || '') !== faceOf(who)) a.replaceWith(av(who)); } }
+function faceChat() { for (const e of $('#log').querySelectorAll('.msg')) { const a = e.querySelector(':scope>.av'), who = { name: e.m.name, uid: e.m.uid, bot: e.m.bot }; if (a && (a.querySelector('img')?.getAttribute('src') || '') !== faceOf(who)) a.replaceWith(av(who)); }
+  for (const a of $('#log').querySelectorAll('.evp>.av')) if (a.who && (a.querySelector('img')?.getAttribute('src') || '') !== faceOf(a.who)) a.replaceWith(evFace(a.who)); }
 async function onFace({ uid, hash, data }) {
   const i = await load(data).catch(() => null); if (!i) return;
   const now = [...peers.values()].find(c => c.uid === uid); if (now && now.face !== hash && faces.get(uid)?.hash === now.face) return; // late; one that is early waits for the state that names it

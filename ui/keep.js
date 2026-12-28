@@ -64,13 +64,13 @@ function rowsOf(l, k) {
   const rows = [], day = (m, prev) => { const d = m.at.toDateString(); if (prev ? prev.at.toDateString() !== d : d !== new Date().toDateString()) { const t = dayName(m.at); rows.push(['d' + d + t, () => el('p.day', {}, t)]); } };
   if (k !== 'server') { l.forEach((m, i) => { const p = l[i - 1]; day(m, p); const c = joins(m, p); rows.push(['m' + m.no + c, () => line(m, c)]); }); return rows; }
   let g = null, prev = null, clock = ''; const time = m => { const t = clockOf(m.at); if (t === clock) return ''; clock = t; return t; };
-  const put = m => { const e = m.ev, t = time(m), row = g = { m, n: 1, last: m.at, what: e.what, why: e.why, by: e.by, who: [e], rooms: e.what === 'moved' ? [e.room] : [], t }; rows.push(row); };
+  const put = m => { const e = m.ev, t = time(m), row = g = { m, n: 1, all: [m], what: e.what, why: e.why, by: e.by, who: [e], rooms: e.what === 'moved' ? [e.room] : [], t }; rows.push(row); };
   for (const m of l) {
     const e = m.ev; if (prev && prev.at.toDateString() !== m.at.toDateString()) g = null; day(m, prev);
-    if (e && g && !e.by && !g.by && m.at - g.last < 3e5) {
+    if (e && g && !e.by && !g.by && m.at - g.m.at < 3e5) {
       // One person going round is one line, and so are several who do the same.
-      if (e.what === 'moved' && g.what !== 'left' && g.who.length === 1 && e.uid && g.who[0].uid === e.uid) { g.rooms.push(e.room); g.n++; g.last = m.at; prev = m; continue; }
-      if (e.what === g.what && e.why === g.why && g.rooms.length === (e.what === 'moved' ? 1 : 0) && g.rooms[0] === (e.what === 'moved' ? e.room : undefined) && !g.who.some(w => w.uid === e.uid)) { g.who.push(e); g.n++; g.last = m.at; prev = m; continue; }
+      if (e.what === 'moved' && g.what !== 'left' && g.who.length === 1 && e.uid && g.who[0].uid === e.uid) { g.rooms.push(e.room); g.n++; g.all.push(m); prev = m; continue; }
+      if (e.what === g.what && e.why === g.why && g.rooms.length === (e.what === 'moved' ? 1 : 0) && g.rooms[0] === (e.what === 'moved' ? e.room : undefined) && !g.who.some(w => w.uid === e.uid)) { g.who.push(e); g.n++; g.all.push(m); prev = m; continue; }
     }
     if (e) put(m); else { g = null; const c = joins(m, prev), t = m.note || m.system ? time(m) : (clock = '', ''); rows.push(['m' + m.no + c + t, () => m.icon === 'plug' ? el('p.day', {}, m.text, ' ', el('time', {}, clockOf(m.at))) : line(m, c, t)]); }
     prev = m;
@@ -79,13 +79,14 @@ function rowsOf(l, k) {
 }
 /** The sentence with something else than text in its gaps. */
 const fillIn = (key, ...kids) => tr(key, ...kids.map((_, i) => '\0' + i + '\0')).split('\0').map((t, i) => i % 2 ? kids[+t] : t);
-/** Who came, went or walked where. */
+const evFace = who => Object.assign(av(who), { who });
+/** Who came, went or walked where. Everything one by one is in the title. */
 function event(g) {
   const many = g.who.length > 1, names = g.who.slice(0, 3).flatMap((w, i) => [i ? tr('، ') : '', el('b', { dir: 'auto' }, nameFor(w.uid, w.name))]), rest = g.who.length - 3; if (rest > 0) names.push(' ', tr('و {0} نفر دیگه', fa(rest)));
   const way = g.rooms.slice(-4).flatMap((r, i) => [i ? ' › ' : g.rooms.length > 4 ? '… › ' : '', el('bdi', {}, r)]), who = el('span', {}, names), to = el('span', {}, way);
   const said = g.what === 'joined' ? way.length ? fillIn('{0} وصل شد و رفت به {1}', who, to) : fillIn(many ? '{0} وصل شدن' : '{0} وصل شد', who) : g.what === 'moved' ? fillIn(many ? '{0} رفتن به {1}' : '{0} رفت به {1}', who, to)
     : g.why === 'KickServer' ? [who, ' ', tr('رو از سرور انداختن بیرون')] : g.why === 'KickServerBan' ? [who, ' ', tr('رو بن کردن')] : g.why === 'LostConnection' ? [who, ' ', tr(many ? 'اتصالشون قطع شد' : 'اتصالش قطع شد')] : fillIn(many ? '{0} از سرور رفتن' : '{0} از سرور رفت', who);
-  return el('.ev' + (g.what === 'left' ? '.gone' : ''), { title: g.m.at.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en') }, el('.evp' + (many ? '.two' : ''), {}, g.who.slice(0, 2).map(w => av({ name: nameFor(w.uid, w.name), uid: w.uid, bot: w.bot }))), el('p', { dir: root.dir }, said, g.by ? [' ', el('small', {}, '(', el('bdi', {}, g.by), ')')] : ''), g.t ? el('time', {}, g.t) : '');
+  return el('.ev' + (g.what === 'left' ? '.gone' : ''), { title: g.all.map(m => [m.at.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en'), nameFor(m.ev.uid, m.ev.name), m.ev.room].filter(Boolean).join(' · ')).join('\n') }, el('.evp' + (many ? '.two' : ''), {}, g.who.slice(0, 2).map(w => evFace({ name: nameFor(w.uid, w.name), uid: w.uid, bot: w.bot }))), el('p', { dir: root.dir }, said, g.by ? [' ', el('small', {}, '(', el('bdi', {}, g.by), ')')] : ''), g.t ? el('time', {}, g.t) : '');
 }
 
 /* ---------- people with another program ---------- */
@@ -98,7 +99,8 @@ function invitation(c) {
   const text = l => tr('من با Vox I/O میام این‌جا؛ رایگانه و همین سرور رو باز می‌کنه:') + ` [URL]${l}[/URL]`; return links.map(text).find(t => pieces(t).length === 1) || text(INVITE);
 }
 async function recruit(c) {
-  const at = c.uid; if (!await ask(tr('{0} رو به Vox I/O دعوت کنی؟', iso(c.name)), { confirm: true, ok: tr('بفرست'), hint: tr('یه پیام خصوصی با لینک همین کانال براش می‌ره.') })) return;
+  if (ownPc(current.address)) return toast(tr('این آدرس فقط روی کامپیوتر خودته؛ با IP اینترنتت وصل شو'));
+  const at = c.uid; if (!await ask(tr('{0} رو به Vox I/O دعوت کنیم؟', iso(c.name)), { confirm: true, ok: tr('بفرست'), hint: tr('یه پیام خصوصی با لینک همین کانال براش می‌ره.') + (ownNet(current.address) ? ' ' + tr('این لینک فقط توی شبکه‌ی خودت کار می‌کنه.') : '') })) return;
   const now = state?.clients.find(x => x.uid === at); if (!now) return toast(tr('این آدم از سرور رفته')); asked3.add(at); net({ op: 'say', target: 'private', id: now.id, text: invitation(now) }); openChat(now.id);
 }
 const bringRow = (c, close) => foreign(c) ? el('button.text', { onclick: () => { close(); recruit(c); } }, asked3.has(c.uid) ? tr('دعوت دوباره به Vox I/O') : tr('دعوت به Vox I/O')) : '';

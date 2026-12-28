@@ -261,7 +261,9 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
     let mut told = mutes();
     // The question the server has not answered yet, and how often it refused. While it takes us for muted, it drops our voice without a word.
     let (mut asked, mut refused) = (None::<tsclientlib::MessageHandle>, 0u32);
-    let mut away = false;
+    let mut away = None::<String>;
+    // Seconds until it is said again: 1, 2, 4 … 32.
+    let mut wait = 0u32;
     let mut voice = Voice { peak: -100.0, ..Default::default() };
     let mut con = match options(&req, id).input_muted(told.0).output_muted(told.1).connect() {
         Ok(c) => c,
@@ -318,7 +320,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         }
                         emit("status", json!({ "state": "on" }));
                         // The button may have been pressed while we were connecting.
-                        refused = 0; asked = None; if told != mutes() { if let Ok(h) = say_mutes(&mut con, &sh) { asked = Some(h); told = mutes(); } }
+                        refused = 0; asked = None; if told != mutes() { if let Ok(h) = say_mutes(&mut con, &sh, &away) { asked = Some(h); told = mutes(); } }
                         if tag(&sh) != "vox-io" { let _ = on_cmd(&mut con, NetCmd::Game, &sh, &emit); }
                     }
                     sign.look(&mut con, &emit, &req.address);
@@ -343,7 +345,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 }
                 Some(Ok(StreamItem::MessageResult(h, r))) if asked == Some(h) => { asked = None; match r {
                     Ok(_) => refused = 0,
-                    Err(e) => { refused += 1; tracing::warn!("microphone state refused: {:?}", e.error); if refused > MUTE_TRIES { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })); } }
+                    Err(e) => { refused += 1; wait = 1 << (refused - 1).min(5); tracing::warn!("microphone state refused: {:?}", e.error); if refused == MUTE_TRIES { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })); } }
                 } }
                 Some(Ok(StreamItem::MessageResult(h, r))) => if desk.answer(&con, h, r.as_ref().err().map(|e| format!("{:?}", e.error)), &emit) || line.answer(h, r.is_err()) || shots.told(h, r.as_ref().err().map(|e| format!("{:?}", e.error)).as_deref(), &mut con, &emit) {} else if let Err(e) = r { if shots.answer(h, &format!("{:?}", e.error), &mut con, &emit) {} else if sign.msg == Some(h) { sign.failed(e.error, &emit, &req.address) } else if !faces.answer(h, &format!("{:?}", e.error), &emit) { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })) } },
                 Some(Ok(StreamItem::IdentityLevelIncreasing(l))) => emit("status", json!({ "state": "identity", "level": l })),
@@ -367,7 +369,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 Some(Ok(_)) => {}
             },
             // Talk power is for the server to judge. Refusing here on a stale copy made us silent for good.
-            Some(p) = arx.recv() => if sh.muted.load(Relaxed) || away { voice.held += 1; } else {
+            Some(p) = arx.recv() => if sh.muted.load(Relaxed) || away.is_some() { voice.held += 1; } else {
                 match con.send_audio(p) {
                     Ok(()) => { if voice.sent == 0 { tracing::warn!("first voice packet sent"); } voice.sent += 1; }
                     Err(e) => { voice.failed += 1; voice.fail(e.to_string()); }
@@ -377,7 +379,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 None | Some(NetCmd::Quit) => { if sh.gen.load(Relaxed) == gen { *sh.sink.lock().unwrap() = None; emit("status", json!({ "state": "off" })); } voice.report(&sh); say_goodbye(&mut con).await; return; }
                 // Not connected yet: sent as soon as we are.
                 Some(NetCmd::Mutes | NetCmd::Game) if !up => {}
-                Some(NetCmd::Mutes) => match say_mutes(&mut con, &sh) { Ok(h) => { asked = Some(h); refused = 0; let now = mutes(); if told.1 != now.1 { line.blame.clear(); } told = now; } Err(e) => { let (code, detail) = err_code(&e); emit("error", json!({ "code": code, "detail": detail })); } },
+                Some(c @ (NetCmd::Mutes | NetCmd::Away { .. })) => match { if let NetCmd::Away { on, text } = c { away = on.then_some(text); } say_mutes(&mut con, &sh, &away) } { Ok(h) => { asked = Some(h); refused = 0; let now = mutes(); if told.1 != now.1 { line.blame.clear(); } told = now; } Err(e) => { let (code, detail) = err_code(&e); emit("error", json!({ "code": code, "detail": detail })); } },
                 Some(NetCmd::Face) => faces.check(),
                 Some(NetCmd::Admin { no, ask }) => desk.ask(&mut con, no, ask, &emit),
                 Some(NetCmd::Look { key, channel, path, password }) => shots.push(Job::Get { key, channel, path, pass: password }, &mut con, &emit),
@@ -386,13 +388,12 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                     (r, _) => emit("shot_sent", json!({ "no": no, "ok": false, "code": if r.is_err() { "kind" } else { "lost" } })),
                 },
                 Some(c) => {
-                    let gone = match &c { NetCmd::Away { on, .. } => *on, _ => away };
-                    if let Err(e) = on_cmd(&mut con, c, &sh, &emit) { let (code, detail) = err_code(&e); emit("error", json!({ "code": code, "detail": detail })); } else { away = gone; }
+                    if let Err(e) = on_cmd(&mut con, c, &sh, &emit) { let (code, detail) = err_code(&e); emit("error", json!({ "code": code, "detail": detail })); }
                 }
             },
             Some(d) = frx.recv() => faces.done(d, &mut con, &emit),
             Some(d) = srx.recv() => shots.done(d, &mut con, &req.address, &emit),
-            _ = pics.tick() => if up { if asked.is_none() && (1..=MUTE_TRIES).contains(&refused) { if let Ok(h) = say_mutes(&mut con, &sh) { asked = Some(h); told = mutes(); } } desk.look(&con, &emit); shots.tick(&mut con, &emit); let mine = sh.face.lock().unwrap().clone(); faces.tick(&mut con, &mine, &emit) },
+            _ = pics.tick() => if up { if asked.is_none() && refused > 0 { wait = wait.saturating_sub(1); if wait == 0 { if let Ok(h) = say_mutes(&mut con, &sh, &away) { asked = Some(h); told = mutes(); } } } desk.look(&con, &emit); shots.tick(&mut con, &emit); let mine = sh.face.lock().unwrap().clone(); faces.tick(&mut con, &mine, &emit) },
             _ = log.tick() => voice.report(&sh),
             _ = tick.tick() => {
                 voice.peak = voice.peak.max(f32::from_bits(sh.mic_db.load(Relaxed)));
@@ -466,10 +467,11 @@ fn move_client(con: &mut Connection, id: ClientId, ch: ChannelId, password: &str
     c2s::OutClientMoveMessage::new(&mut std::iter::once(c2s::OutClientMovePart { client_id: id, channel_id: ch, channel_password: pw })).send_with_result(con).map(|_| ())
 }
 
-/// How often it is said again, once a second, before the user hears of it. A server that is asked too much at once refuses for a moment.
+/// How often the server may refuse before the user hears of it; we go on asking. A server that is asked too much at once refuses for a moment.
 const MUTE_TRIES: u32 = 5;
-fn say_mutes(con: &mut Connection, sh: &Shared) -> Result<tsclientlib::MessageHandle, Error> {
-    let u = con.get_state()?.client_update().set_input_muted(sh.muted.load(Relaxed)).set_output_muted(sh.deaf.load(Relaxed)); u.send_with_result(con)
+/// Microphone, ears and away in one: with any of them wrong the server throws our voice away.
+fn say_mutes(con: &mut Connection, sh: &Shared, away: &Option<String>) -> Result<tsclientlib::MessageHandle, Error> {
+    let u = con.get_state()?.client_update().set_input_muted(sh.muted.load(Relaxed)).set_output_muted(sh.deaf.load(Relaxed)).set_away(away.as_deref()); u.send_with_result(con)
 }
 fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(), Error> {
     let s = con.get_state()?;
@@ -480,14 +482,13 @@ fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(
             s.send_message(t, &text).send_with_result(con)?;
         }
         NetCmd::Poke { id, text } => { s.send_message(MessageTarget::Poke(ClientId(id)), &text).send_with_result(con)?; }
-        NetCmd::Away { on, text } => { let u = s.client_update().set_away(on.then_some(text.as_str())); u.send_with_result(con)?; }
+        NetCmd::Mutes | NetCmd::Away { .. } => {} // see `say_mutes`
         NetCmd::Rename { name } => { let u = s.client_update().set_name(&name); u.send_with_result(con)?; }
         NetCmd::Volume { id, volume } => { sh.mix.lock().unwrap().volumes.insert(ClientId(id), volume.clamp(0.0, 3.0)); }
         NetCmd::Board { id, on } => { let b = &mut sh.mix.lock().unwrap().clean.board_off; if on { b.remove(&ClientId(id)); } else { b.insert(ClientId(id)); } }
         NetCmd::Undo { id, on } => sh.mix.lock().unwrap().clean.undo_echo(ClientId(id), on),
         NetCmd::Bright { id, on } => sh.mix.lock().unwrap().clean.brighten(ClientId(id), on),
         NetCmd::Clean { id, on } => { let p = &mut sh.mix.lock().unwrap().clean.pick; match on { Some(v) => { p.insert(ClientId(id), v); } None => { p.remove(&ClientId(id)); } } }
-        NetCmd::Mutes => { say_mutes(con, sh)?; }
         NetCmd::Game => {
             let t = tag(sh);
             // Sent without waiting for an answer: a server that refuses it is not worth an error on screen.

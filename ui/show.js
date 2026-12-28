@@ -10,7 +10,7 @@ const point = e => ({ preventDefault() {}, stopPropagation() {}, currentTarget: 
 const inCfg = tab => Object.assign(async () => { if ($('#cfg').open) $(`#cfg [data-tab=${tab}]`).click(); else { cfgTab = tab; await openSettings(); } }, { box: '#cfg' });
 const inPanel = p => () => { if (p === 'chat') tab = 'channel'; panel(p, true); }, inPerson = () => { const e = nameIn(); if (e) { e.scrollIntoView({ block: 'nearest' }); person(someone().id, e); } }, inMore = () => { tab = 'channel'; panel('chat', true); moreMenu($('#more')); };
 /** Somebody without Vox I/O, if there is one. */
-const inForeign = () => { const c = state.clients.find(foreign), e = c && $(`#rooms .who[data-id="${c.id}"]`); if (e) { e.scrollIntoView({ block: 'nearest' }); person(c.id, e); } else inPerson(); };
+const inForeign = () => { const c = state.clients.find(foreign), e = c && $(`#rooms .who[data-id="${c.id}"]`); if (e) { e.scrollIntoView({ block: 'nearest' }); person(c.id, e); } };
 const inRoom = () => { const c = state.channels.find(c => c.id === mine()?.channel), e = $('#rooms .room.here'); if (c && e) { e.scrollIntoView({ block: 'nearest' }); roomMenu(c, point(e)); } };
 const inVote = Object.assign(() => { if (!$('#dlg').open) startVote(); }, { box: '#dlg' });
 const inMe = () => { const e = $('#rooms .who.me'); e?.scrollIntoView({ block: 'nearest' }); person(state.me, e || $('#mic')); }, inOut = () => $('#outBtn').onclick({ currentTarget: $('#outBtn') });
@@ -52,7 +52,7 @@ const SHOW = {
     poke: { t: 'سیخونک', on: true, steps: [[popRow('سیخونک'), 'حواسش نیست؟', 'با سیخونک خبرش کن. یه پیام کوتاه هم می‌تونی باهاش بفرستی.', inPerson]] },
     drag: { t: 'کشیدن آدم‌ها به کانال دیگه', of: ['کشیدن آدم‌ها به کانال دیگه'], on: true, steps: [[nameIn, 'اسمش رو بکش', 'بندازش روی یه کانال دیگه تا بره اون‌جا. سرور باید اجازه‌ش رو بهت داده باشه.']] },
     invite: { t: 'لینک دعوت', of: ['لینک دعوت، که دوستت رو یه‌راست میاره توی کانالت'], on: true, steps: [[() => rowOf('#pPeople', 'لینک دعوت'), 'دوستت رو بیار این‌جا', 'لینک کانالت رو کپی می‌کنه. بفرستش؛ دوستت بزنه، میاد همین‌جا.', inPanel('people')], [popRow('لینک دعوت'), 'یا یه کانال دیگه', 'روی هر کانال راست‌کلیک کن و لینکش رو بگیر.', inRoom]] },
-    bring: { t: 'دعوت به Vox I/O', of: ['دعوت بچه‌های تیم‌اسپیک به Vox I/O'], on: true, steps: [[() => $('#rooms .ts') || nameIn(), 'کی با تیم‌اسپیک اومده؟', 'کنار اسمش یه TS کوچیک می‌بینی.'], [popRow('دعوت به Vox I/O'), 'دعوتش کن', 'یه پیام خصوصی با لینک همین کانال براش می‌ره.', inForeign]] },
+    bring: { t: 'دعوت به Vox I/O', of: ['دعوت بچه‌های تیم‌اسپیک به Vox I/O'], on: true, steps: [['#rooms .ts', 'کی با تیم‌اسپیک اومده؟', 'هرکی با تیم‌اسپیک اومده باشه، کنار اسمش یه TS کوچیک داره.'], [popRow('دعوت به Vox I/O'), 'دعوتش کن', 'روی اسمش راست‌کلیک کن و «دعوت به Vox I/O» رو بزن. لینک همین کانال براش می‌ره.', inForeign]] },
     signs: { t: 'کی میکروفون یا صداش بسته‌ست', of: ['میکروفون و صدای بسته، کنار اسم‌ها'], on: true, steps: [[() => $('#rooms .who:has(.shut svg)') || nameIn(), 'علامت کنار اسم', 'میکروفون یا هدفون خط‌خورده یعنی اون بسته‌ست.']] },
     away: { t: 'نیستم', on: true, steps: [[() => rowOf('#pop', 'نیستم') || rowOf('#pop', 'برگشتم'), 'داری می‌ری؟', 'روی اسم خودت راست‌کلیک کن و این رو بزن. بقیه می‌بینن نیستی.', inMe]] },
     stats: { t: 'آمار', of: ['آمار: با کی بودی و چی بازی کردی'], on: true, steps: [[() => rowOf('#pPeople', 'آمار'), 'آمارت این‌جاست', 'فقط روی کامپیوتر خودت می‌مونه.', inPanel('people')]] },

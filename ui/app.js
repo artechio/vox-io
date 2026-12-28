@@ -396,7 +396,7 @@ function onChat(m) {
 }
 const plain = t => t.replace(SHOTS, (all, l, n) => shotOf(l) ? tr('عکس') : n).replace(/\[url=([^\]]*)\]([\s\S]*?)\[\/url\]/gi, (_, u, x) => x === u ? u : `${x} ${u}`).replace(/\[\/?(url|b|i|u|s|color|size|center|left|right|img|list|hr|\*)(=[^\]]*)?\]/gi, '');
 const rich = t => plain(t).split(/((?:https?:\/\/|steam:\/\/(?:run|joinlobby)\/)[^\s<>"']+)/).map((p, i) => i % 2 ? p.startsWith('steam:') ? el('button.play', { type: 'button', title: p, onclick: () => call('open_link', { url: p }) }, p.includes('joinlobby') ? tr('برو توی بازی') : tr('بازی رو باز کن')) : el('a', { href: '#', dir: 'ltr', onclick: e => { e.preventDefault(); openUrl(p); } }, LINK.test(p) ? inviteText(p) : p) : p);
-const chatName = k => k === 'channel' ? tr('کانال') : k === 'server' ? tr('سرور') : peers.get(k)?.name || chats.get(k)?.find(m => m.from === k || m.name && !m.mine)?.name || nameFor(chatUid.get(k), past?.list.get('u:' + chatUid.get(k))?.name) || tr('رفته');
+const chatName = k => k === 'channel' ? tr('کانال') : k === 'server' ? tr('سرور') : peers.get(k)?.name || nameFor(chatUid.get(k), past?.list.get('u:' + chatUid.get(k))?.name) || chats.get(k)?.findLast(m => m.from === k || m.name && !m.mine)?.name || tr('رفته');
 function drawTabs() {
   const own = [...chats.keys()].filter(k => typeof k === 'number');
   $('#chatTabs').replaceChildren(...[...chats.keys()].map(k => { const b = el('button' + (fresh.has(k) ? '.new' : ''), { role: 'tab', ariaSelected: String(k === tab), dir: 'auto', onclick: () => { tab = k; drawChat(); $('#sayIn').focus(); } }, chatName(k));
@@ -416,7 +416,7 @@ function reunite(clients) {
   for (const [k, u] of chatUid) { if (!chats.has(k) || peers.get(k)?.uid === u) continue; const c = clients.find(c => c.uid === u); if (c || peers.has(k)) moves.push([k, c ? c.id : --parked, u, chats.get(k), fresh.has(k)]); }
   if (!moves.length) return;
   for (const [k] of moves) { chats.delete(k); chatUid.delete(k); fresh.delete(k); }
-  for (const [k, n, u, l, f] of moves) { chats.set(n, [...l, ...(chats.get(n) || [])]); chatUid.set(n, u); if (f) fresh.add(n); if (here === k) tab = n; }
+  for (const [k, n, u, l, f] of moves) { const now = chats.get(n) || [], have = new Set(now.map(m => +m.at + m.text)); chats.set(n, [...l.filter(m => !have.has(+m.at + m.text)), ...now].sort((a, b) => a.at - b.at)); chatUid.set(n, u); if (f) fresh.add(n); if (here === k) tab = n; }
   drawChat();
 }
 /** A click on a Windows notification, perhaps an old one: only to the same person on the same server. */
@@ -428,7 +428,7 @@ function words(m) { const l = m.vote ? [] : shotsIn(m.text), t = l.length ? noSh
 const joins = (m, prev) => !m.note && !m.system && !!prev && !prev.note && !prev.system && prev.from === m.from && prev.uid === m.uid && m.at - prev.at < 3e5 && prev.at.toDateString() === m.at.toDateString();
 /** `cont`: goes on under the same name. `time`: said at the end of a line of the log. */
 function line(m, cont, time) {
-  if (m.note || m.system) return el('p.note', m.note ? { dir: m.dir } : {}, m.icon && svg(I[m.icon]), el('span', {}, rich(m.text)), time && el('time', {}, time));
+  if (m.note || m.system) return el('p.note', m.note ? { dir: m.dir } : {}, m.icon && svg(I[m.icon]), el('span', m.note ? {} : { dir: 'auto' }, rich(m.text)), time && [' ', el('time', {}, time)]);
   const who = { name: m.name, uid: m.uid, bot: m.bot };
   const e = dye(el('.msg' + (cont ? '.cont' : ''), {}, cont ? null : av(who), el('div', {}, cont ? null : el('header', {}, el('span', { dir: 'auto' }, m.name), el('time', {}, fa(m.at.toTimeString().slice(0, 5)))), m.vote ? voteCard(m.vote) : words(m))), who); e.m = m; return e;
 }
@@ -463,12 +463,14 @@ async function copy(t, said) {
   try { await navigator.clipboard.writeText(t); } catch { const a = el('textarea', { value: t, style: 'position:fixed;opacity:0' }), host = document.querySelector('dialog[open]') || body; host.append(a); a.select(); document.execCommand('copy'); a.remove(); }
   toast(said || tr('کپی شد'));
 }
+/** A line of the log as text: without the letter in the picture. */
+const saidIn = x => { const c = x.cloneNode(true); c.querySelector('.evp')?.remove(); c.querySelector('time')?.before(' '); return c.textContent.replace(/\s+/g, ' ').trim(); };
 /** Fields keep the menu of Windows (cut, copy, paste). In the chat there is a small one of our own. */
 addEventListener('contextmenu', e => {
   if (e.target.closest('input:not([type=range],[type=checkbox]),textarea')) return;
-  e.preventDefault(); const at = e.target.closest('#log .msg,#log .note'); if (!at) return;
+  e.preventDefault(); const at = e.target.closest('#log .msg,#log .note,#log .ev,#log .day'); if (!at) return;
   const p = $('#pop'), sel = String(getSelection()).trim(), link = e.target.closest('a')?.textContent, pic = e.target.closest('.shot'), b = (t, v) => el('button.text', { onclick: () => { p.hidePopover(); copy(v); } }, t);
-  p.replaceChildren(...[pic && at.m?.uid && at.m.uid === mine()?.uid && !shots.get(pic.s.key)?.gone && el('button.text.del', { onclick: () => { p.hidePopover(); dropShot(pic.s); } }, tr('پاک کردن عکس از سرور')), sel && b(tr('کپی بخش انتخاب‌شده'), sel), link && b(tr('کپی لینک'), link), b(tr('کپی پیام'), at.m ? plain(at.m.text) : at.textContent.trim()), b(tr('کپی کل گفتگو'), [...$('#log').children].map(x => x.m ? `${x.m.name}: ${plain(x.m.text)}` : x.textContent.trim()).join('\n'))].filter(Boolean));
+  p.replaceChildren(...[pic && at.m?.uid && at.m.uid === mine()?.uid && !shots.get(pic.s.key)?.gone && el('button.text.del', { onclick: () => { p.hidePopover(); dropShot(pic.s); } }, tr('پاک کردن عکس از سرور')), sel && b(tr('کپی بخش انتخاب‌شده'), sel), link && b(tr('کپی لینک'), link), b(tr('کپی پیام'), at.m ? plain(at.m.text) : saidIn(at)), b(tr('کپی کل گفتگو'), [...$('#log').children].map(x => x.m ? `${x.m.name}: ${plain(x.m.text)}` : saidIn(x)).join('\n'))].filter(Boolean));
   place(p, { getBoundingClientRect: () => ({ right: e.clientX + 130, top: e.clientY - 28 }) });
 });
 const iso = t => '\u2068' + t + '\u2069'; // keeps a Latin name from flipping the sentence
@@ -579,7 +581,8 @@ $('#fxAdd').onclick = async () => {
 function grab(at) {
   call('set_keys', { keys: [] });
   return new Promise(res => {
-    let up; const done = v => { if (up) removeEventListener('keyup', up, true); removeEventListener('keydown', kd, true); removeEventListener('mousedown', md, true); res(v); };
+    let up; const done = v => { if (up) removeEventListener('keyup', up, true); removeEventListener('keydown', kd, true); removeEventListener('mousedown', md, true); removeEventListener('blur', off); res(v); }, off = () => done(undefined); // in another window no key would reach us, and all the others would stay off
+    addEventListener('blur', off);
     const kd = e => { e.preventDefault(); e.stopPropagation(); if (e.code === 'Escape') return done(undefined); if (e.code === 'Backspace') return done(null);
       const solo = /^(Control|Shift|Alt|Meta)/.test(e.code); if (solo) { if (up) removeEventListener('keyup', up, true); up = u => { if (u.code === e.code) { done({ vk: e.keyCode, name: e.code.replace(/(Left|Right)$/, '') }); } }; addEventListener('keyup', up, true); return; }
       done({ vk: e.keyCode, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, name: e.code.replace(/^(Key|Digit)/, '').replace('Numpad', 'Num ') }); };
@@ -591,21 +594,21 @@ function pushKeys() {
   const k = Object.entries(prefs.keys).filter(([, v]) => v).map(([action, v]) => ({ action, ...v })); for (const p of prefs.pads) if (p.key) k.push({ action: 'pad:' + p.id, ...p.key });
   call('set_keys', { keys: k });
 }
-function onHotkey(a) { if (a === 'ptt') return talkKey(); if (a === 'mute') setMute(!muted); else if (a === 'deaf') setDeaf(!deaf); else if (a === 'over') overToggle(); else if (a === 'morph') morphKey(); else if (a === 'again') sayAgain(); else if (a === 'whisper') { whisperKey(); talkKey(); } else if (a.startsWith('pad:') && state) { const p = prefs.pads.find(p => 'pad:' + p.id === a); if (p) hit(p); } }
+function onHotkey(a) { if (a === 'ptt') { if (prefs.audio.mode === 'ptt') talkKey(); return; } if (a === 'mute') setMute(!muted); else if (a === 'deaf') setDeaf(!deaf); else if (a === 'over') overToggle(); else if (a === 'morph') morphKey(); else if (a === 'again') sayAgain(); else if (a === 'whisper') { whisperKey(); talkKey(); } else if (a.startsWith('pad:') && state) { const p = prefs.pads.find(p => 'pad:' + p.id === a); if (p) hit(p); } }
 
 /* ---------- music ---------- */
-let musicSig = '', botSongs = 0; // how many songs wait in the queue while the bot is away
+let musicSig = '', botSongs = 0, botAll = 0; // what is in the queue while the bot is away: still to come, and all
 function onMusic(m) {
   if (m.state === 'off') { if (m.code && m.code !== 'None') toast(m.code === 'ClientNicknameInuse' ? tr('اسم بات رو یکی برداشته؛ عوضش کن') : tr('بات نیومد: {0}', errText(m))); m = { state: 'off' }; }
-  // Said again when it goes on with a program after a pause of days: nobody should send out a sound without knowing.
-  if (m.live && m.playing && music.state !== 'on' && m.state === 'on') toast(tr('بات داره صدای {0} رو پخش می‌کنه', iso(m.queue[m.cur])));
-  if (m.state === 'on') { botSongs = m.queue.length; if (music.state === 'on' && m.volume != null && m.volume !== music.volume && m.volume !== prefs.botVolume) { prefs.botVolume = m.volume; save(); } }
+  // Whenever the sound of a program begins to go out, also after a pause of days: nobody should send it without knowing.
+  const sends = m => m.state === 'on' && m.live && m.playing && !m.waiting ? m.queue[m.cur] : ''; if (sends(m) && sends(m) !== sends(music)) { const t = tr('بات داره صدای {0} رو پخش می‌کنه', iso(sends(m))); toast(t); if (prefs.notify.win && !document.hasFocus()) winNote(t, ''); }
+  if (m.state === 'on') { botAll = m.queue.length; botSongs = m.repeat ? botAll : m.cur == null ? 0 : botAll - m.cur; if (music.state === 'on' && m.volume != null && m.volume !== music.volume && m.volume !== prefs.botVolume) { prefs.botVolume = m.volume; save(); } }
   const live = !!music.live !== !!m.live; const came = music.state !== 'on' && m.state === 'on'; music = m; if (came) sendRules(); if (live && state) quietBot(state.clients); $('#musicOn').hidden = !m.playing; drawMusic(); const w = JSON.stringify([m.state, m.cur, m.playing, m.queue?.[m.cur]]); if (w !== onMusic.last) { onMusic.last = w; drawTiles(); drawMini(); }
 }
 function drawMusic() {
-  const m = music, box = $('#pMusic'), here = mine()?.channel, sig = JSON.stringify([m.state, m.queue, m.cur, m.playing, m.repeat, m.dur, m.channel === here, m.by, m.state === 'off' && botSongs]);
+  const m = music, box = $('#pMusic'), here = mine()?.channel, sig = JSON.stringify([m.state, m.queue, m.cur, m.playing, m.repeat, m.dur, m.channel === here, m.by, m.waiting, m.state === 'off' && [botSongs, botAll]]);
   if (sig === musicSig) { if ($('#mpos')) tickMusic(); return; } musicSig = sig;
-  if (m.state === 'off') return box.replaceChildren(el('.phead', {}, el('h2', {}, tr('بات موزیک'))), el('.off', {}, el('p', {}, tr('بات یه عضو جدا می‌شه و توی کانال آهنگ پخش می‌کنه. همه با ‎!play و ‎!skip توی چت کنترلش می‌کنن.')), botSongs ? el('p.left', {}, botSongs === 1 ? tr('یه آهنگ از دفعه‌ی قبل توی صفه') : tr('{0} آهنگ از دفعه‌ی قبل توی صفه', fa(botSongs))) : '', el('button.go', { onclick: startBot }, tr('بات رو بیار')),
+  if (m.state === 'off') return box.replaceChildren(el('.phead', {}, el('h2', {}, tr('بات موزیک'))), el('.off', {}, el('p', {}, tr('بات یه عضو جدا می‌شه و توی کانال آهنگ پخش می‌کنه. همه با ‎!play و ‎!skip توی چت کنترلش می‌کنن.')), botSongs ? el('p.left', {}, botSongs === 1 ? tr('یه آهنگ از دفعه‌ی قبل توی صفه') : tr('{0} آهنگ از دفعه‌ی قبل توی صفه', fa(botSongs))) : '', el('button.go', { onclick: startBot }, tr('بات رو بیار')), botAll ? sure(tr('خالی کردن صف'), () => { call('bot_forget'); botSongs = botAll = 0; drawMusic(); }) : '',
     el('button.text', { onclick: async () => { const n = await ask(tr('اسم بات'), { value: prefs.botName }); if (n?.trim().length >= 3) { prefs.botName = n.trim(); save(); } } }, tr('تغییر اسم بات'))));
   if (m.state === 'connecting') return box.replaceChildren(el('.phead', {}, el('h2', {}, tr('بات موزیک'))), el('.off', {}, el('p', {}, tr('داره میاد…')), el('button.text', { onclick: () => call('bot_stop') }, tr('بی‌خیال'))));
   const q = m.queue, b = (d, label, cmd, c = '', extra = {}) => el('button' + c, { ariaLabel: label, title: label, onclick: () => bot(cmd), ...extra }, svg(d)), sc = $('#queue')?.scrollTop || 0, all = box.scrollTop;
@@ -622,7 +625,7 @@ function drawMusic() {
       m.channel !== here && el('button.text.wide', { onclick: () => bot({ op: 'come', channel: Number(here) }) }, tr('بیاد پیش من'))));
   $('#queue').scrollTop = sc; box.scrollTop = all; tickMusic();
 }
-function tickMusic() { const m = music; $('#mpos').textContent = m.live && m.playing ? (m.quiet ? tr('از این برنامه صدایی نمیاد؛ پخشش کن') : tr('کانال داره می‌شنوه')) : m.cur == null ? '' : mmss(m.pos) + (m.dur ? tr(' از ') + mmss(m.dur) : ''); $('#mbar').style.setProperty('--p', m.dur ? Math.min(1, m.pos / m.dur) : 0); }
+function tickMusic() { const m = music; $('#mpos').textContent = m.waiting && m.playing ? tr('منتظره {0} باز شه', iso(m.queue[m.cur])) : m.live && m.playing ? (m.quiet ? tr('از این برنامه صدایی نمیاد؛ پخشش کن') : tr('کانال داره می‌شنوه')) : m.cur == null ? '' : mmss(m.pos) + (m.dur ? tr(' از ') + mmss(m.dur) : ''); $('#mbar').style.setProperty('--p', m.dur ? Math.min(1, m.pos / m.dur) : 0); }
 /** What others may do with the bot from the chat. Your own `!play` always works; it knows you by your identity. */
 function sendRules() { bot({ op: 'rules', ...prefs.botRules, owner: mine()?.uid || '', fa: lang === 'fa' }); }
 function botRules(at) {
@@ -666,7 +669,7 @@ $('#outBtn').onclick = async e => {
 };
 $('#vol input').oninput = e => { setAudio({ out_gain: +e.target.value }); drawVol(); };
 function setMute(v, quiet) { if (v !== muted && !quiet) ring(v ? 'mute' : 'unmute', v ? tr('میکروفون بسته') : tr('میکروفون باز')); muted = v; if (v && latched) { latched = false; call('latch', { on: false }); } if (!v && deaf) deaf = false; sendMutes(); }
-function setDeaf(v) { if (v) wasMuted = muted; deaf = v; muted = v ? true : wasMuted; sendMutes(); }
+function setDeaf(v) { if (v === deaf) return; if (v) wasMuted = muted; deaf = v; muted = v ? true : wasMuted; sendMutes(); }
 $('#mic').onclick = () => setMute(!muted); $('#ears').onclick = () => setDeaf(!deaf);
 $('#cfgBtn').onclick = () => openSettings();
 $('#leave').onclick = () => { leaving = true; call('disconnect'); };
@@ -831,7 +834,7 @@ async function appear() { void body.offsetHeight; await Promise.race([document.f
   const b = await call('boot'), p = b.prefs || {};
   const known = !!p.lang; prefs = { theme: 'artech', servers: [], rail: 'right', nickname: '', volumes: {}, clean: {}, boards: {}, undo: {}, bright: {}, people: {}, whisper: {}, seen: [], look: true, game: true, face: '', faceSum: '', faceGone: [], keepRooms: true, keepChat: true, panel: 'chat', botName: 'بات موزیک', botVolume: .5, ...p, botRules: { songs: true, links: false, folder: '', ...p.botRules }, stats: { on: true, days: {}, names: {}, ...p.stats }, notify: { mode: 'sound', volume: .6, voice: '', deaf: false, win: p.notify?.mode !== 'off', back: true, off: ['chat'], ...p.notify }, morph: MORPHS[p.morph] ? p.morph : 'robot', enter: p.enter || '', keys: { ptt: null, mute: null, deaf: null, whisper: null, again: null, morph: null, over: null, ...p.keys }, over: { ...OVER, ...p.over }, shut: p.shut === 'tray' ? 'tray' : 'quit', mini: { pin: true, at: null, ...p.mini }, pads: p.pads || structuredClone(PADS), audio: { duck: true, ...b.audio, ...p.audio, morph: '' } };
   // Sounds that came later join once; what the user took out stays out.
-  botSongs = b.songs || 0; version = b.version || ''; if (!known) prefs.news = version; const since = { 4: PADS.length, 3: PADS.length, 2: 30 }[prefs.padSet] ?? 6;
+  [botSongs, botAll] = b.songs || [0, 0]; version = b.version || ''; if (!known) prefs.news = version; const since = { 4: PADS.length, 3: PADS.length, 2: 30 }[prefs.padSet] ?? 6;
   if (p.pads && !(prefs.padSet > 3)) for (const x of p.pads) for (const k of since < PADS.length ? ['meme', 'mood', 'own'] : ['own']) if (x.kind === KINDS[k] || x.kind === EN[KINDS[k]]) x.kind = k; // a group of the user that is one of ours now
   if (p.pads) prefs.pads = [...p.pads, ...structuredClone(PADS.slice(since)).filter(d => !p.pads.some(x => x.path === d.path))];
   // Up to 0.18 our own clips filled the groups; now those of the site do and ours have one group. What the user brought stands first.

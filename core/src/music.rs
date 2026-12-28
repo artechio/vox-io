@@ -34,7 +34,9 @@ pub enum MusicCmd {
 /// Something to play. `by` and `name` are empty when the owner added it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Song { pub loc: String, pub by: String, pub name: String, /** Named by somebody else, so it is opened with care. */ pub care: bool }
+pub struct Song { pub loc: String, pub by: String, pub name: String, /** Named by somebody else, so it is opened with care. */ pub care: bool,
+    /// A program from an earlier day: it is heard again only when the owner says so, never because its turn came or somebody wrote `!play`.
+    #[serde(skip)] pub ask: bool }
 /// Who writes in the chat.
 #[derive(Clone, Default)]
 pub struct Who { pub uid: String, pub name: String, pub owner: bool }
@@ -78,12 +80,13 @@ enum Msg { /** How long it is, and where it begins. */ Meta(Option<f32>, f32), P
 fn listen(pid: u32, name: String, wait: bool, stop: Arc<AtomicBool>) -> Receiver<Msg> {
     let (tx, rx) = sync_channel(8);
     std::thread::spawn(move || {
-        let _ = tx.send(Msg::Meta(None, 0.0));
+        let mut waited = 0;
         let pid = loop {
             if let Some(p) = apps::find(pid, &name) { break p; }
-            if !wait { let _ = tx.send(Msg::Fail("the program is closed".into())); return; }
+            waited += 1; if !wait || waited > 100 { let _ = tx.send(Msg::Fail("the program is closed".into())); return; }
             for _ in 0..15 { if stop.load(Relaxed) { return; } std::thread::sleep(Duration::from_millis(200)); }
         };
+        let _ = tx.send(Msg::Meta(None, 0.0)); // from here on it is heard, and the owner is told
         let mut heard = false;
         tracing::warn!("program sound: listening");
         let r = apps::capture(pid, |f| !stop.load(Relaxed) && match f { Some(f) => { if !heard && loud(&f) { heard = true; tracing::warn!("program sound: first sound"); } !matches!(tx.try_send(Msg::Pcm(f)), Err(TrySendError::Disconnected(_))) } None => true });
@@ -136,6 +139,8 @@ pub struct Player {
     rx: Option<Receiver<Msg>>,
     stop: Arc<AtomicBool>,
     fails: usize,
+    /// A program that is not open yet.
+    waiting: bool,
     /// 20 ms pieces without a sound, while a program is played.
     still: u32,
     pub dirty: bool,
@@ -152,22 +157,30 @@ pub struct Player {
 
 impl Player {
     pub fn new(volume: f32) -> Self {
-        Self { queue: vec![], cur: None, playing: false, repeat: false, volume, pos: 0.0, dur: None, rx: None, stop: Default::default(), fails: 0, still: 0, dirty: true, error: None, theirs: false, later: None, votes: HashSet::new(), rules: Rules::default(), seed: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) | 1 }
+        Self { queue: vec![], cur: None, playing: false, repeat: false, volume, pos: 0.0, dur: None, rx: None, stop: Default::default(), fails: 0, waiting: false, still: 0, dirty: true, error: None, theirs: false, later: None, votes: HashSet::new(), rules: Rules::default(), seed: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) | 1 }
     }
     /// The queue of the last time. It does not play before `wake`.
     pub fn recall(&mut self, k: Kept) {
         self.later = k.cur.filter(|c| *c < k.queue.len()).map(|c| (c, if k.pos.is_finite() { k.pos.max(0.0) } else { 0.0 }, k.playing)); self.queue = k.queue; self.repeat = k.repeat;
+        for (i, s) in self.queue.iter_mut().enumerate() { s.ask = apps::parse(&s.loc).is_some() && !self.later.is_some_and(|l| l.0 == i && l.2); }
+        if self.later.is_some_and(|l| self.queue[l.0].ask) { self.later = None; }
     }
     pub fn wake(&mut self) { if let (Some((i, pos, on)), None) = (self.later.take(), self.cur) { self.begin(i, Some(pos)); self.playing = on; } }
     pub fn kept(&self) -> Kept { Kept { queue: self.queue.clone(), cur: self.cur, pos: self.pos, playing: self.playing, repeat: self.repeat } }
-    pub fn start(&mut self, i: usize) { self.begin(i, None) }
+    /// From here, past what only the owner may start.
+    pub fn start(&mut self, mut i: usize) { while self.queue.get(i).is_some_and(|s| s.ask) { i += 1; } self.begin(i, None) }
+    /// The same from the owner's own window: the song it leads to may be a program of an earlier day.
+    pub fn order(&mut self, c: MusicCmd) {
+        let i = match &c { MusicCmd::Toggle if self.cur.is_none() => Some(0), MusicCmd::Next => Some(self.cur.map_or(0, |c| c + 1)), MusicCmd::Prev => self.cur.map(|c| c.saturating_sub(1)), MusicCmd::Jump { index } => Some(*index), _ => None };
+        if let Some(s) = i.and_then(|i| self.queue.get_mut(i)) { s.ask = false; } self.apply(c);
+    }
     fn begin(&mut self, i: usize, from: Option<f32>) {
         self.stop.store(true, Relaxed);
-        self.rx = None; self.still = 0; self.pos = 0.0; self.dur = None; self.dirty = true; self.votes.clear();
+        self.rx = None; self.waiting = false; self.still = 0; self.pos = 0.0; self.dur = None; self.dirty = true; self.votes.clear();
         if i >= self.queue.len() { self.cur = None; self.playing = false; return; }
         self.stop = Default::default();
         self.rx = Some(decode(self.queue[i].loc.clone(), self.queue[i].care, from, self.stop.clone()));
-        self.cur = Some(i); self.playing = true;
+        self.waiting = apps::parse(&self.queue[i].loc).is_some(); self.cur = Some(i); self.playing = true;
     }
     pub fn skip(&mut self) {
         let n = self.cur.map_or(0, |c| c + 1);
@@ -179,12 +192,12 @@ impl Player {
             MusicCmd::Add { items } => for loc in items { self.add(Song { loc, ..Default::default() }); }
             MusicCmd::Listen { pid, name } => {
                 let loc = format!("app:{pid}:{name}"); let i = self.queue.iter().position(|s| apps::parse(&s.loc).is_some_and(|a| a.1 == name));
-                let i = match i { Some(i) => { self.queue[i].loc = loc; i } None => { self.queue.push(Song { loc, ..Default::default() }); self.queue.len() - 1 } };
+                let i = match i { Some(i) => { self.queue[i].loc = loc; self.queue[i].ask = false; i } None => { self.queue.push(Song { loc, ..Default::default() }); self.queue.len() - 1 } };
                 self.fails = 0; self.start(i);
             }
-            MusicCmd::Toggle => if self.cur.is_none() { self.start(0) } else { self.playing = !self.playing },
+            MusicCmd::Toggle => if self.cur.is_none() { self.fails = 0; self.start(0) } else { self.playing = !self.playing },
             MusicCmd::Next => { self.fails = 0; self.skip() }
-            MusicCmd::Prev => { let c = self.cur.unwrap_or(0); self.start(if self.pos > 3.0 { c } else { c.saturating_sub(1) }) }
+            MusicCmd::Prev => { self.fails = 0; let c = self.cur.unwrap_or(0); self.start(if self.pos > 3.0 { c } else { c.saturating_sub(1) }) }
             MusicCmd::Jump { index } => { self.fails = 0; self.start(index) }
             MusicCmd::Remove { index } => if index < self.queue.len() {
                 self.queue.remove(index);
@@ -206,7 +219,7 @@ impl Player {
         self.still += 1;
         loop {
             match self.rx.as_ref()?.try_recv() {
-                Ok(Msg::Meta(d, at)) => { self.dur = d; self.pos = at; self.dirty = true; }
+                Ok(Msg::Meta(d, at)) => { self.dur = d; self.pos = at; self.waiting = false; self.dirty = true; }
                 Ok(Msg::Pcm(mut p)) => {
                     self.pos += 0.02; if self.pos > 1.0 { self.fails = 0; }
                     if loud(&p) { self.still = 0; }
@@ -224,7 +237,7 @@ impl Player {
     }
     fn flop(&mut self, e: &str) { let Some(s) = self.cur.and_then(|c| self.queue.get(c)) else { return }; self.theirs = !s.by.is_empty() || s.care; if self.fails < 3 { self.error = Some(format!("{}\n{e}", title(&s.loc))); } self.fails += 1; /* a whole folder that is gone is said three times, not two hundred */ self.skip(); }
     pub fn view(&self, state: &str, channel: Option<u64>) -> serde_json::Value {
-        json!({ "state": state, "queue": self.queue.iter().map(|q| title(&q.loc)).collect::<Vec<_>>(), "by": self.queue.iter().map(|q| &q.name).collect::<Vec<_>>(), "cur": self.cur, "playing": self.playing, "live": self.cur.is_some_and(|c| apps::parse(&self.queue[c].loc).is_some()), "quiet": self.still > 150, "repeat": self.repeat,
+        json!({ "state": state, "queue": self.queue.iter().map(|q| title(&q.loc)).collect::<Vec<_>>(), "by": self.queue.iter().map(|q| &q.name).collect::<Vec<_>>(), "cur": self.cur, "playing": self.playing, "live": self.cur.is_some_and(|c| apps::parse(&self.queue[c].loc).is_some()), "waiting": self.waiting, "quiet": self.still > 150, "repeat": self.repeat,
             "volume": self.volume, "pos": self.pos, "dur": self.dur, "channel": channel.map(|c| c.to_string()) })
     }
     fn t(&self, en: &str, fa: &str) -> String { if self.rules.fa { fa } else { en }.into() }
@@ -240,7 +253,7 @@ impl Player {
     fn put(&mut self, loc: String, care: bool, who: &Who) -> String {
         let old = (self.queue.len() + 1).saturating_sub(ALL).min(self.played()); self.queue.drain(..old); self.cur = self.cur.map(|c| c - old);
         let name = title(&loc); let n = self.queue[self.upcoming()].len(); let idle = self.cur.is_none();
-        self.add(Song { loc, by: if who.owner { String::new() } else { who.uid.clone() }, name: if who.owner { String::new() } else { tidy(&who.name) }, care });
+        self.add(Song { loc, by: if who.owner { String::new() } else { who.uid.clone() }, name: if who.owner { String::new() } else { tidy(&who.name) }, care, ask: false });
         if idle { format!("▶ {}", tidy(&name)) } else { format!("+ {} ({})", tidy(&name), n + 1) }
     }
     /// What the search in the folder found; it may take a moment, so it comes back on its own.
@@ -365,7 +378,7 @@ pub async fn run(req: ConnectReq, id: Identity, channel: Option<u64>, volume: f3
             c = rx.recv() => match c {
                 None | Some(MusicCmd::Quit) => { if woken { keep.put(me, p.kept()); } net::say_goodbye(&mut con).await; break; }
                 Some(MusicCmd::Come { channel, password }) => { let _ = net::move_to(&mut con, ChannelId(channel), &password); }
-                Some(c) => p.apply(c),
+                Some(c) => p.order(c),
             },
             Some((words, file, who)) = wrx.recv() => { looking -= 1; let t = p.found(&words, file, &who); tell(&mut con, &t); }
             Some(d) = frx.recv() => faces.done(d, &mut con, &quiet),
@@ -444,7 +457,10 @@ mod tests {
         let app = |n: &str| Song { loc: format!("app:4294967295:{n}"), ..Default::default() }; let mut p = Player::new(1.0);
         p.recall(Kept { queue: vec![app("Spotify"), app("Chrome")], cur: Some(0), playing: true, ..Default::default() }); p.wake();
         for _ in 0..30 { assert!(p.frame().is_none()); std::thread::sleep(Duration::from_millis(2)); } assert!(p.cur == Some(0) && p.playing && p.error.is_none());
-        p.apply(MusicCmd::Next); assert_eq!(pull(&mut p, 1), 0); assert!(p.cur.is_none() && p.error.take().unwrap().starts_with("Chrome"));
+        // Its turn alone, or a word in the chat, does not bring back a program of an earlier day.
+        assert!(p.waiting && p.view("on", None)["waiting"] == true); p.apply(MusicCmd::Next); assert!(p.cur.is_none()); p.chat("!play", &who("a"), &[]); assert_ne!(p.cur, Some(1)); p.start(0); p.playing = true; p.queue[1].ask = true;
+        let mut q = Player::new(1.0); q.recall(Kept { queue: vec![app("Chrome")], cur: Some(0), playing: false, ..Default::default() }); q.wake(); assert!(q.cur.is_none()); q.chat("!resume", &who("a"), &[]); assert!(q.cur.is_none()); q.order(MusicCmd::Toggle); assert_eq!(q.cur, Some(0));
+        p.order(MusicCmd::Next); assert_eq!(pull(&mut p, 1), 0); assert!(p.cur.is_none() && p.error.take().unwrap().starts_with("Chrome"));
         p.apply(MusicCmd::Listen { pid: 5, name: "Spotify".into() }); assert!(p.queue.len() == 2 && p.cur == Some(0) && p.queue[0].loc == "app:5:Spotify"); p.apply(MusicCmd::Listen { pid: 6, name: "VLC".into() }); assert_eq!((p.queue.len(), p.cur), (3, Some(2)));
     }
     #[test]

@@ -18,10 +18,11 @@ function writeInvite(s, c, password, key) {
 }
 
 /* ---------- giving one ---------- */
+const hostOf = a => a.trim().replace(/:\d+$/, '').toLowerCase(), ownPc = a => /^(localhost|127\..*|\[?::1\]?|0\.0\.0\.0)$/.test(hostOf(a)), ownNet = a => /^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hostOf(a));
 /** `c`: the channel it leads to, or nothing for the server alone. Without a password it is copied at once. */
 async function share(s, c) {
-  const host = s.address.trim().replace(/:\d+$/, '').toLowerCase(); if (/^(localhost|127\..*|\[?::1\]?|0\.0\.0\.0)$/.test(host)) return toast(tr('این آدرس فقط روی کامپیوتر خودته؛ با IP اینترنتت وصل شو'));
-  const done = t => copy(t, /^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) ? tr('کپی شد؛ فقط توی شبکه‌ی خودت کار می‌کنه') : tr('لینک دعوت کپی شد'));
+  if (ownPc(s.address)) return toast(tr('این آدرس فقط روی کامپیوتر خودته؛ با IP اینترنتت وصل شو'));
+  const done = t => copy(t, ownNet(s.address) ? tr('کپی شد؛ فقط توی شبکه‌ی خودت کار می‌کنه') : tr('لینک دعوت کپی شد'));
   if (!readInvite(writeInvite(s, c))) return toast(tr('از این آدرس لینک نمی‌شه ساخت'));
   const lock = c?.locked && (roomPass.get(c.id) || s.rooms?.[c.id]); if (!s.password && !lock) return done(writeInvite(s, c));
   const d = $('#dlg'), box = el('input.sw', { type: 'checkbox' }); d.onclose = null; d.classList.remove('own');

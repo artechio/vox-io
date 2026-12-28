@@ -159,6 +159,8 @@ fn bot_start(a: State<App>, name: String, volume: f32) -> Result<(), String> {
 #[tauri::command]
 fn bot_stop(a: State<App>) { a.eng.bot_stop() }
 #[tauri::command]
+fn bot_forget(a: State<App>) { a.eng.kept.forget() }
+#[tauri::command]
 fn bot(a: State<App>, cmd: MusicCmd) { a.eng.bot(cmd) }
 #[tauri::command(async)]
 fn pick(app: tauri::AppHandle, window: Window) -> Vec<String> {
@@ -430,7 +432,7 @@ fn main() {
             if h.state::<App>().hide.load(Relaxed) && tray::there(h) { let _ = w.hide(); } else { leave(h); }
         })
         .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, set_audio, protect, connect, disconnect, net, mutes, monitor, reveal, take_invite, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
-            chats_load, chats_save, chats_forget, bot_start, bot_stop, bot, pick, pick_folder, save_picture, set_keys, again, whisper_to, who_is_on, open_link, win,
+            chats_load, chats_save, chats_forget, bot_start, bot_stop, bot_forget, bot, pick, pick_folder, save_picture, set_keys, again, whisper_to, who_is_on, open_link, win,
             voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, support, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray])
         .run(tauri::generate_context!())
         .expect("could not start");
