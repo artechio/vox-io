@@ -6,17 +6,17 @@ const chatWith = (c, text) => { const now = stillHere(c); if (!now) return false
 /** Silent for the user alone. The loudness from before is kept, so it comes back as it was. */
 function hushBot(c, on) {
   const h = prefs.hushed ??= {}; if (on) { h[c.uid] = prefs.volumes[c.uid] || 1; prefs.volumes[c.uid] = 0; } else { prefs.volumes[c.uid] = h[c.uid] || 1; delete h[c.uid]; }
-  const now = nowOf(c); if (now && !(isBot(now) && music.live)) net({ op: 'volume', id: now.id, volume: prefs.volumes[c.uid] }); save(); drawTiles();
+  const now = nowOf(c); if (now && !(isBot(now) && music.live)) net({ op: 'volume', id: now.id, volume: loudOf(now, prefs.volumes[c.uid]) }); save(); drawTiles();
 }
 function botMenu(c, at) {
-  const p = $('#pop'), close = () => p.hidePopover(), own = isBot(c), near = c.channel === mine()?.channel, vol = prefs.volumes[c.uid] ?? 1;
+  const p = $('#pop'), close = () => p.hidePopover(), own = isBot(c), near = c.channel === mine()?.channel, vol = prefs.volumes[c.uid] ?? 1; let before = vol || prefs.hushed?.[c.uid] || 1;
   const row = (ic, t, go, cls = '') => el('button.text' + cls, { ic, onclick: () => { close(); go(); } }, t), key = (d, t, go, cls = '', extra = {}) => el('button' + cls, { ariaLabel: t, title: t, onclick: go, ...extra }, svg(d));
   const out = el('output', {}, pct(Math.round(vol * 100))), ear = el('input', { type: 'range', min: 0, max: 200, step: 5, value: Math.round(vol * 100), oninput: e => {
-    const x = e.target.value / 100; out.textContent = pct(e.target.value); if (c.uid) { prefs.volumes[c.uid] = x; if (x && prefs.hushed) delete prefs.hushed[c.uid]; } if (!own || !music.live) net({ op: 'volume', id: c.id, volume: x }); hush.replaceChildren(...sign()); save(); }, onchange: () => drawTiles() });
+    const x = e.target.value / 100; out.textContent = pct(e.target.value); if (c.uid) { prefs.volumes[c.uid] = x; if (x) delete prefs.hushed?.[c.uid]; else (prefs.hushed ??= {})[c.uid] = before; } if (!own || !music.live) net({ op: 'volume', id: c.id, volume: loudOf(c, x) }); hush.replaceChildren(...sign()); save(); }, onchange: e => { before = e.target.value / 100 || before; drawTiles(); } });
   const still = () => (prefs.volumes[c.uid] ?? 1) === 0, sign = () => [svg(still() ? I.spk : I.hush), still() ? tr('صداش برام وصل شه') : tr('صداش برام قطع شه')];
   const hush = el('button.text.ic', { onclick: () => { hushBot(c, !still()); ear.value = Math.round(prefs.volumes[c.uid] * 100); fill(ear); out.textContent = pct(+ear.value); hush.replaceChildren(...sign()); } }, ...sign());
   // An own bot that plays a program is silent for its owner, who hears the program itself.
-  const mineToo = own && music.live ? [] : [el('label.row', {}, tr('صدا برای من'), ear, out), c.uid ? hush : ''];
+  const mineToo = own && music.live ? [] : [ruled.has(c.id + ' ' + c.uid) ? el('p', {}, tr('مدیر بات موزیک رو توی این کانال بسته')) : '', el('label.row', {}, tr('صدا برای من'), ear, out), c.uid ? hush : ''];
   const run = own ? [
     el('p.song', { dir: 'auto' }), el('.ctl', {}, key(I.prev, tr('قبلی'), () => bot({ op: 'prev' })), key(I.play, tr('پخش'), () => bot({ op: 'toggle' }), '.main'), key(I.next, tr('بعدی'), () => bot({ op: 'next' }))),
     el('label.row', {}, tr('صدا برای همه'), el('input', { type: 'range', min: 0, max: 1, step: .02, value: music.volume, oninput: e => { prefs.botVolume = +e.target.value; bot({ op: 'volume', volume: prefs.botVolume }); save(); } })),

@@ -217,6 +217,7 @@ async def layouts(q, a, u):
 async def allowed(q, a, u):
     """What an admin allows in a channel: written with the button, read by the other one, and longest as it gets."""
     g, h = a.g, u.g; d = chan(q, 'Dota')['cid']; info = lambda: q(f'channelinfo cid={d}')[0].get('channel_name_phonetic', '')
+    if any(x.get('permsid') == 'i_channel_needed_join_power' for x in q(f'channelpermlist cid={d} -permsid')): q(f'channeldelperm cid={d} permsid=i_channel_needed_join_power') # left by another test
     await a.menu(await a.row('Dota'), 'Music and soundboard'); await g.locator('.desk .seg').nth(0).locator('button', has_text='Nobody').click(); await g.locator('.desk .seg').nth(1).locator('button', has_text='Some').click(); await g.locator('.desk .rows:not([hidden]) .sw').first.click(); await g.click('#dlg > .acts .go'); await until_(lambda: 'vox:m0,b' in info(), 'written'); print('   ', info())
     await until_(lambda: h.evaluate("d=>!may('m',d,mine())&&!may('b',d,mine())", d), 'read by the other one'); assert not await g.evaluate("d=>may('m',d,mine())", d)
     q(f"channeledit cid={d} channel_name_phonetic=Doh\\sta"); await until_(lambda: h.evaluate("d=>may('m',d,mine())&&may('b',d,mine())", d), 'free again'); t = await g.evaluate("()=>ruleText('Doh ta',{m:[46655,46654,46653],b:[46652,46651,46650]})"); assert len(t) == 29, t

@@ -15,9 +15,12 @@ const noBots = () => toast(tr('مدیر بات موزیک رو توی این ک�
 const ruleSaid = c => { const r = ruleOf(c); return [r.m && tr(r.m.length ? 'بات موزیک فقط برای بعضی گروه‌ها' : 'بدون بات موزیک'), r.b && tr(r.b.length ? 'ساندبورد فقط برای بعضی گروه‌ها' : 'بدون ساندبورد')].filter(Boolean).join(tr('، ')); };
 
 /** Looked at with every state. Our own bot goes; what others send against the rule is not heard here. */
-const ruled = new Map(); let sentOff = '';
+const ruled = new Map(); let sentOff = '', padsOk = true;
+/** The loudness for the engine: nothing where the rule silences somebody, whatever the user chose; that comes back with the rule gone. */
+const loudOf = (c, x) => ruled.has(c.id + ' ' + c.uid) ? 0 : x;
 function keepRules(first) {
-  if (first) ruled.clear(); if (!state || lost) return; const here = mine()?.channel;
+  if (first) ruled.clear(); if (!state || lost) return; const here = mine()?.channel, pads = mayHere('b'); if (!first && padsOk && !pads) call('fx_stop').then(pollFx); padsOk = pads; // a clip does not follow into a channel without them
+  if (ruled.size) { const l = new Set(state.clients.map(c => c.id + ' ' + c.uid)); for (const k of ruled.keys()) if (!l.has(k)) ruled.delete(k); }
   if (music.state === 'on' && music.channel && !may('m', music.channel, mine())) { if (sentOff !== music.channel) { sentOff = music.channel; noBots(); call('bot_stop'); } } else sentOff = '';
   for (const c of state.clients) {
     if (c.id === state.me || isBot(c)) continue; const key = c.id + ' ' + c.uid, l = c.bot && c.channel === here ? ruleOf(state.channels.find(x => x.id === here)).m : null;
@@ -30,7 +33,7 @@ function keepRules(first) {
 function allowPage(c) {
   const page = deskPage(tr('موزیک و ساندبورد، {0}', roomTitle(c))), r = ruleOf(c), groups = (state.sgroups || []).filter(g => g.id !== state.first?.s), foot = page.box.nextElementSibling, shut = foot.querySelector('.go');
   const how = {}, part = (k, t) => {
-    how[k] = !r[k] ? 'all' : r[k].length ? 'some' : 'none'; const on = new Set(r[k] || []), list = el('.rows'); how[k + 'on'] = on;
+    how[k] = !r[k] ? 'all' : r[k].length ? 'some' : 'none'; const on = new Set((r[k] || []).filter(id => groups.some(g => g.id === id))), list = el('.rows'); how[k + 'on'] = on;
     const show = () => { list.hidden = how[k] !== 'some'; list.replaceChildren(...groups.map(g => el('label.row.aim', {}, g.icon && icons.get(g.icon) ? ico(g.icon, '') : '', el('span', { dir: 'auto' }, g.name), el('input.sw', { type: 'checkbox', checked: on.has(g.id), onchange: e => { if (e.target.checked && on.size >= RULE_MOST) { e.target.checked = false; return toast(tr('حداکثر {0} گروه', fa(RULE_MOST))); } on[e.target.checked ? 'add' : 'delete'](g.id); } })))); };
     show(); return [el('h3', {}, tr(t)), Object.assign(seg(how[k], [['all', tr('همه')], ['some', tr('چند گروه')], ['none', tr('هیچ‌کس')]], v => { how[k] = v; show(); }), { ariaLabel: tr(t) }), list];
   };

@@ -1482,7 +1482,7 @@ const EN = {
   "سرورت آماده‌ست": "Your server is ready",
   "چیزی ساخته نشد.": "Nothing was created.",
   "سرور همه‌ی آیکن‌ها رو قبول نکرد.": "The server did not take all the icons.",
-  "{0} کانال موند، چون یکی توشه": "Channels left because somebody is in them: {0}",
+  "{0} کانال موند، چون خالی نیست": "Channels left because they are in use: {0}",
   "برداشته شد": "Undone",
   "سرورت رو با یه کلیک بچین": "Set up your server with one click",
   "یه قالب انتخاب کن یا لینک قالب دیسکورد رو بده. قبلش می‌بینی چی ساخته می‌شه.": "Choose a template or give the link of one from Discord. You see what will be made first.",

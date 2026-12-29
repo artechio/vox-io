@@ -172,7 +172,7 @@ function onStatus(s) {
     if (current && !current.gone && !prefs.servers.includes(current)) { prefs.servers = [...prefs.servers.filter(x => spotOf(x.address) !== spotOf(current.address)), current]; if (current.password && !current.password.startsWith('dpapi:')) current.password = ''; }
     if (current?.password && !current.password.startsWith('dpapi:')) current.password = '';
     save(); $('#net').textContent = ''; drawServers(); ring('on', tr('وصل شدی'));
-  } else if (s.state === 'reconnecting') { toSig = botQuiet = ''; aimTell?.(true); moving = wanted = dragged = null; $('#pop').hidePopover(); /* its numbers mean somebody else afterwards */ mark('cut'); unseen.clear(); const down = s.code === 'Serverstop', t = down ? tr('سرور خاموش شد؛ روشن که بشه، خودش وصل می‌شه') : tr('اتصال قطع شد؛ داره دوباره وصل می‌شه…'); ring('off', tr(down ? 'سرور خاموش شد' : 'اتصال قطع شد')); note('server', (down ? t : tr('اتصال قطع شد؛ دوباره وصل می‌شه')) + because(s), 'plug'); $('#net').textContent = t; talk = {}; paint(); keepUids(); peers.clear(); }
+  } else if (s.state === 'reconnecting') { toSig = botQuiet = ''; ruled.clear(); aimTell?.(true); moving = wanted = dragged = null; $('#pop').hidePopover(); /* its numbers mean somebody else afterwards */ mark('cut'); unseen.clear(); const down = s.code === 'Serverstop', t = down ? tr('سرور خاموش شد؛ روشن که بشه، خودش وصل می‌شه') : tr('اتصال قطع شد؛ داره دوباره وصل می‌شه…'); ring('off', tr(down ? 'سرور خاموش شد' : 'اتصال قطع شد')); note('server', (down ? t : tr('اتصال قطع شد؛ دوباره وصل می‌شه')) + because(s), 'plug'); $('#net').textContent = t; talk = {}; paint(); keepUids(); peers.clear(); }
   else if (s.state === 'identity') { const t = tr('سرور سطح امنیت {0} می‌خواد؛ چند دقیقه طول می‌کشه…', fa(s.level)); hello(t, true); $('#helloMsg').append(' ', el('button.text', { type: 'button', onclick: () => $('#leave').click() }, tr('بی‌خیال'))); $('#net').textContent = t; }
   else if (s.state === 'off') { if (state) { note('server', tr('اتصال قطع شد'), 'plug'); if (!leaving) ring('off', tr('اتصال قطع شد')); }
     body.dataset.view = 'hello'; wipe(); drawServers(); drawSupport(); setTimeout(lookAround, 3000);
@@ -413,7 +413,7 @@ function person(id, at) {
       el('label.row', { title: tr('وقتی صداش بم و گنگه') }, tr('شفاف کردن صداش'), el('input.sw', { type: 'checkbox', checked: !!prefs.bright[c.uid], onchange: e => { const on = e.target.checked; if (c.uid) { if (on) prefs.bright[c.uid] = true; else delete prefs.bright[c.uid]; } net({ op: 'bright', id, on }); save(); } })),
       ...(c.uid ? whisperRow(c) : []),
       echoing.has(id) ? el('p', {}, tr('الان ازش اکو میاد')) : '',
-      c.vox ? el('label.row', {}, tr('ساندبوردش'), el('input.sw', { type: 'checkbox', checked: prefs.boards[c.uid] !== false, onchange: e => { const on = e.target.checked; if (c.uid) { if (on) delete prefs.boards[c.uid]; else prefs.boards[c.uid] = false; } net({ op: 'board', id, on }); save(); } })) : '',
+      c.vox ? el('label.row', {}, tr('ساندبوردش'), el('input.sw', { type: 'checkbox', checked: prefs.boards[c.uid] !== false, onchange: e => { const on = e.target.checked; if (c.uid) { if (on) delete prefs.boards[c.uid]; else prefs.boards[c.uid] = false; } net({ op: 'board', id, on: on && !ruled.has(id + ' ' + c.uid) }); save(); } })) : '',
       el('button.text', { ic: 'chat', onclick: () => { close(); openPerson(c.uid, id); } }, tr('پیام خصوصی')), seeFace(c, close),
       bringRow(c, close), ...personRows(c.uid, c.real ?? c.name, close),
       el('button.text', { ic: 'zap', onclick: async () => { close(); const t = await ask(tr('به {0} سیخونک بزن', c.name), { ok: tr('بزن'), placeholder: tr('بیا دیگه') }); const now = t != null && stillHere(c); if (now) net({ op: 'poke', id: now.id, text: t }); } }, tr('سیخونک')),
@@ -641,7 +641,7 @@ async function hit(p) {
   if (p.path && await play()) return; if (!p.src) return toast(tr('«{0}» پخش نشد؛ فایلش جابه‌جا شده؟', padName(p)));
   // Not here yet, or its file is gone. A joke that comes late is none: then it only says that it is there now.
   if (pressed.has(p.id)) return; pressed.add(p.id); const at = performance.now(); if (!bringing.has(p)) p.path = ''; const ok = await bring(p); pressed.delete(p.id);
-  if (!prefs.pads.includes(p)) return; if (!ok) return toast(tr('«{0}» از سایت نیومد', padName(p)));
+  if (!prefs.pads.includes(p)) return; if (!mayHere('b')) return toast(tr('مدیر ساندبورد رو توی این کانال بسته')); if (!ok) return toast(tr('«{0}» از سایت نیومد', padName(p)));
   if (performance.now() - at > 2500 || muted || !state) return toast(tr('«{0}» حاضره؛ دوباره بزن', padName(p))); if (!await play()) toast(tr('«{0}» پخش نشد', padName(p)));
 }
 /** Fetches the clip of a pad that is only a link so far. */
