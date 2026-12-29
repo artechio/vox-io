@@ -7,7 +7,7 @@ const faceOf = c => { if (c.uid && c.uid === mine()?.uid && (prefs.face || faceG
 /** The button that opens a picture in its real size. The drawing of the bot has none. */
 function seeFace(c, close) {
   const url = faceOf(c); if (!url || url === 'bot.svg') return '';
-  return el('button.text', { onclick: () => { const f = faces.get(c.uid); close(); bigShot(f?.url === url && f.full || url, c.name); } }, tr('دیدن عکس'));
+  return el('button.text', { ic: 'eye', onclick: () => { const f = faces.get(c.uid); close(); bigShot(f?.url === url && f.full || url, c.name); } }, tr('دیدن عکس'));
 }
 /** Taken away here; the server may need a moment, or was not visited since. */
 const faceGone = sum => !!sum && prefs.faceGone.includes(sum);

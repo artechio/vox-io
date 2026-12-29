@@ -1,5 +1,10 @@
 # What is new
 
+## 0.25.0
+- Ready-made icons for channels and groups: logos of games and plenty of signs
+- Icons for all channels with one click, by their names
+- Icons beside what the menus offer
+
 ## 0.24.0
 - Whisper to a whole channel or group
 - Channel commanders, with a star beside the name

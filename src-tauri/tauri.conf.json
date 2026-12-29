@@ -1,5 +1,5 @@
 {
-  "productName": "VoxIO", "version": "0.24.0", "identifier": "com.artechio.voxio",
+  "productName": "VoxIO", "version": "0.25.0", "identifier": "com.artechio.voxio",
   "build": { "frontendDist": "../ui" },
   "app": {
     "withGlobalTauri": true,

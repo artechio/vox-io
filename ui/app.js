@@ -5,6 +5,7 @@ const $ = s => document.querySelector(s), body = document.body;
 function el(tag, props, ...kids) {
   const [t, ...cls] = tag.split('.'), e = document.createElement(t || 'div');
   if (cls.length) e.className = cls.join(' ');
+  if (props && 'ic' in props) { const { ic, ...rest } = props; props = rest; if (ic) { e.classList.add('ic'); e.append(svg(I[ic])); } }
   for (const [k, v] of Object.entries(props || {})) k in e && k !== 'list' ? (e[k] = v) : e.setAttribute(k, v);
   if (props?.type === 'range') queueMicrotask(() => fill(e));
   e.append(...kids.flat().filter(k => k != null && k !== false));
@@ -19,6 +20,13 @@ const I = {
   bell: ['M5 13.500V9a5 5 0 0 1 10 0v4.500l1.500 1.500h-13z', 'M8.500 17.500h3'], come: ['M11 3.5h4.500v13H11', 'M3 10h8.500M8 6.500l3.5 3.5L8 13.500'], go: ['M8.500 3.5H4.500v13h4', 'M8.500 10H17M13.500 6.500L17 10l-3.5 3.500'], move: 'M3 10h13.500M11.500 5l5 5-5 5', plug: ['M10 3v6', 'M6 5.500a6 6 0 1 0 8 0'], ban: ['M10 3a7 7 0 1 0 0 14a7 7 0 0 0 0-14z', 'M5.200 5.200l9.6 9.600'],
   pin: ['M7 3h6l-.8 5.500 2.800 3H5l2.800-3z', 'M10 11.500V17'], grow: ['M11.500 3.500h5v5M16.500 3.500l-6 6', 'M8.500 16.500h-5v-5M3.500 16.500l6-6'], x: 'M5 5l10 10M15 5L5 15',
   prev: 'M4 4h2.2v12H4zM16.5 4v12L7 10z', rew: 'M10 5v10l-7-5zM17 5v10l-7-5z', fwd: 'M10 5v10l7-5zM3 5v10l7-5z', next: 'M13.8 4H16v12h-2.2zM3.5 4v12L13 10z', play: 'M5.5 3.5v13L16.5 10z', pause: 'M5 4h3.6v12H5zM11.4 4H15v12h-3.6z', chat: 'M4 4.500h12a1.5 1.5 0 0 1 1.5 1.500v7a1.5 1.5 0 0 1-1.5 1.500H9l-4 3v-3H4A1.5 1.5 0 0 1 2.5 13V6A1.5 1.5 0 0 1 4 4.500z', fx: ['M3.5 3.500h5v5h-5zM11.5 3.500h5v5h-5zM3.5 11.500h5v5h-5z', 'M14 11.500v5M11.5 14h5'], music: ['M7.5 15V4.500L16 3v10', 'M5.3 17a2.2 2 0 1 0 0-4 2.2 2 0 0 0 0 4zM13.8 15a2.2 2 0 1 0 0-4 2.2 2 0 0 0 0 4z'], cfg: ['M3 6h7M14 6h3M3 14h3M10 14h7', 'M12 4v4M8 12v4'], out: ['M8 3.500H4.500v13H8', 'M12 6.500l3.5 3.5-3.5 3.500M15 10H8'], mix: ['M3 6h3.500l7 8H17M3 14h3.500l2-2.300M11.500 8.300l2-2.300H17', 'M15 4l2 2-2 2M15 12l2 2-2 2'], weak: ['M4 13v3M8 10v6M12 7v9', 'M15 5l3 3M18 5l-3 3'], rep: 'M4 9V7.5A2.5 2.5 0 0 1 6.5 5H15l-2.5-2.500M16 11v1.500a2.5 2.5 0 0 1-2.5 2.500H5l2.5 2.5', plus: 'M10 4v12M4 10h12', spk: ['M3 8v4h3l4 3.500V4.500L6 8z', 'M13 7.500a3.5 3.5 0 0 1 0 5M15.300 5a7 7 0 0 1 0 10'], dark: ['M2.5 10s2.8-4.7 7.5-4.7 7.5 4.7 7.5 4.7-2.8 4.7-7.5 4.7S2.5 10 2.5 10z', 'M4 16L16 4'], lock: ['M5 9h10v7H5z', 'M7 9V6.500a3 3 0 0 1 6 0V9'],
+  /* for the menus and the pages of the windows */
+  pen: ['M4 16l.8-3.4L13.4 4a1.5 1.5 0 0 1 2.2 0l.4.4a1.5 1.5 0 0 1 0 2.200l-8.600 8.600z', 'M12 5.500l2.500 2.500'], pic: ['M3 4.500h14v11H3z', 'M3 13.500l4-3.500 3.500 3 2.500-2 4 3.500', 'M13 6.700a.8.8 0 1 0 0 1.600a.8.8 0 0 0 0-1.600z'], bin: ['M4 5.500h12M8 5.500v-2h4v2', 'M5.500 5.500l.7 11h7.600l.7-11', 'M8.500 8.500v5M11.500 8.500v5'],
+  copy: ['M7 7h9.500v9.500H7z', 'M13 7V3.500H3.500V13H7'], info: ['M10 3a7 7 0 1 0 0 14a7 7 0 0 0 0-14z', 'M10 9.500v4M10 6.300v.9'], zap: 'M11 2.500L4.500 11.500H10L9 17.500l6.500-9H10z', game: ['M6.500 6h7a4 4 0 0 1 4 4.300l-.3 2.700a2 2 0 0 1-3.600.9l-1.100-1.400h-5l-1.100 1.400a2 2 0 0 1-3.600-.9l-.3-2.700a4 4 0 0 1 4-4.300z', 'M7 8.300v2.600M5.700 9.600h2.600M12.700 9.600h1'],
+  guard: ['M10 2.500l6 2.200v4.800c0 4-2.600 6.700-6 8-3.400-1.300-6-4-6-8V4.700z', 'M7.500 9.800l1.900 1.900 3.300-3.600'], key: ['M7 9.500a3.500 3.500 0 1 0 0 7a3.500 3.500 0 0 0 0-7z', 'M9.500 10.500l7-7M13.700 6.300l2.300 2.300'], moon: 'M16.500 11.800A7 7 0 1 1 8.200 3.500a5.600 5.600 0 0 0 8.300 8.300z', sun: ['M10 7a3 3 0 1 0 0 6a3 3 0 0 0 0-6z', 'M10 2.500v1.500M10 16v1.500M2.500 10H4M16 10h1.500M4.700 4.700l1 1M14.300 14.300l1 1M15.300 4.700l-1 1M5.700 14.300l-1 1'],
+  vote: 'M4.500 16.500v-6M10 16.500v-13M15.500 16.500v-9', team: ['M6 4.500a2.200 2.200 0 1 0 0 4.400a2.200 2.200 0 0 0 0-4.400zM14 4.500a2.200 2.200 0 1 0 0 4.400a2.200 2.200 0 0 0 0-4.400z', 'M2.500 15.500c0-2.300 1.400-3.700 3.500-3.700s3.500 1.400 3.500 3.700M10.500 15.500c0-2.300 1.400-3.700 3.500-3.700s3.500 1.400 3.500 3.700'], user: ['M10 3.500a3 3 0 1 0 0 6a3 3 0 0 0 0-6z', 'M4 16.500c0-2.800 2.400-4.300 6-4.300s6 1.500 6 4.300'], again: ['M4.200 11a6 6 0 1 0 1.500-5.200', 'M5.500 2.500v3.500H9'],
+  flag: 'M5 17.500V3.500h10.500l-2.200 3.500 2.200 3.500H5', eye: ['M2.500 10s2.800-4.700 7.500-4.700 7.500 4.700 7.500 4.700-2.800 4.700-7.500 4.700S2.500 10 2.500 10z', 'M10 8a2 2 0 1 0 0 4a2 2 0 0 0 0-4z'], look: ['M10 3a7 7 0 1 0 0 14a7 7 0 0 0 0-14z', 'M10 3v14M10 6.500h5.800M10 10h7M10 13.500h5.800'], keys: ['M2.500 5.500h15v9h-15z', 'M5.500 8.500h.8M8.700 8.500h.8M11.900 8.500h.8M14.500 8.500h.3M7 11.500h6'], layer: ['M10 3l7 3.500-7 3.500-7-3.500z', 'M3 10l7 3.500 7-3.500', 'M3 13.500l7 3.500 7-3.500'],
+  wave: 'M3 8.500v3M6.500 5.500v9M10 3v14M13.500 6.500v7M17 8.500v3', clock: ['M10 3a7 7 0 1 0 0 14a7 7 0 0 0 0-14z', 'M10 6v4l2.700 1.800'], find: ['M9 3.500a5.500 5.500 0 1 0 0 11a5.500 5.500 0 0 0 0-11z', 'M13 13l4 4'], tag: ['M3.500 3.500h6.500l6.500 6.500-6.500 6.500L3.500 10z', 'M6.800 6.300v1'], list: ['M7 5.500h9.500M7 10h9.500M7 14.500h9.500', 'M3.300 5.500h1M3.300 10h1M3.300 14.500h1'], hush: ['M3 8v4h3l4 3.500V4.500L6 8z', 'M13.500 8a3 3 0 0 1 0 4'],
 };
 let lang = 'fa';
 /** Persian is the key, English is looked up. {0} {1} are filled in after the lookup. */
@@ -107,9 +115,9 @@ function drawServers() {
     el('button.sv.add', { type: 'button', title: tr('سرور تازه'), ariaLabel: tr('سرور تازه'), onclick: () => live ? serverForm() : ($('#connect').address.value = '', $('#connect').address.focus()) }, svg(I.plus)));
 }
 function serverMenu(s, at) {
-  const p = $('#pop'), close = () => p.hidePopover(), b = (t, f, c = '') => el('button.text' + c, { onclick: () => { close(); f(); } }, t);
+  const p = $('#pop'), close = () => p.hidePopover(), b = (ic, t, f, c = '') => el('button.text' + c, { ic, onclick: () => { close(); f(); } }, t);
   p.replaceChildren(el('h2', { dir: 'auto' }, s.title || s.address), el('p', { dir: 'ltr' }, s.address),
-    s === current && state ? b(tr('مدیریت سرور'), manage) : '', s === current && state ? b(tr('قطع اتصال'), () => $('#leave').click()) : b(tr('وصل شو'), () => join(s)), b(tr('ویرایش'), () => serverForm(s)), b(tr('لینک دعوت'), () => share(s)), b(tr('کپی آدرس'), () => copy(s.address)), b(tr('پاک کردن از لیست'), () => dropServer(s), '.del'));
+    s === current && state ? b('guard', tr('مدیریت سرور'), manage) : '', s === current && state ? b('out', tr('قطع اتصال'), () => $('#leave').click()) : b('plug', tr('وصل شو'), () => join(s)), b('pen', tr('ویرایش'), () => serverForm(s)), b('web', tr('لینک دعوت'), () => share(s)), b('copy', tr('کپی آدرس'), () => copy(s.address)), b('bin', tr('پاک کردن از لیست'), () => dropServer(s), '.del'));
   place(p, at);
 }
 function dropServer(s) { s.gone = true; prefs.servers = prefs.servers.filter(x => x !== s); save(); drawSaved(); drawServers(); }
@@ -384,34 +392,34 @@ async function awayText(was) {
 function person(id, at) {
   const c = peers.get(id); if (!c) return; const p = $('#pop'), close = () => p.hidePopover();
   if (id === state.me) p.replaceChildren(el('h2', { dir: 'auto' }, c.name),
-    el('button.text', { onclick: () => { close(); pickFace(); } }, faceOf(c) ? tr('عوض کردن عکس') : tr('عکس بذار')),
-    faceOf(c) ? el('button.text', { onclick: () => { close(); setFace(''); } }, tr('برداشتن عکس')) : '', seeFace(c, close),
-    el('button.text', { onclick: async () => { close(); const name = (await ask(tr('اسم تازه'), { value: c.name, min: 3, max: 30 }))?.trim(); if (name == null) return; if (name.length < 3) return toast(tr('اسم باید حداقل ۳ حرف باشه')); wanted = { name, server: current }; net({ op: 'rename', name }); } }, tr('تغییر اسم')),
+    el('button.text', { ic: 'pic', onclick: () => { close(); pickFace(); } }, faceOf(c) ? tr('عوض کردن عکس') : tr('عکس بذار')),
+    faceOf(c) ? el('button.text', { ic: 'bin', onclick: () => { close(); setFace(''); } }, tr('برداشتن عکس')) : '', seeFace(c, close),
+    el('button.text', { ic: 'pen', onclick: async () => { close(); const name = (await ask(tr('اسم تازه'), { value: c.name, min: 3, max: 30 }))?.trim(); if (name == null) return; if (name.length < 3) return toast(tr('اسم باید حداقل ۳ حرف باشه')); wanted = { name, server: current }; net({ op: 'rename', name }); } }, tr('تغییر اسم')),
     el('label.row', {}, tr('تغییر صدا'), el('select', { onchange: e => setMorph(e.target.value) }, el('option', { value: '' }, tr('صدای خودم')), Object.entries(MORPHS).map(([k, t]) => el('option', { value: k, selected: k === prefs.audio.morph }, tr(t))))),
-    game?.app ? el('button.text', { onclick: () => { close(); invite(null); } }, tr('دعوت کانال به {0}', game.name)) : '',
-    el('button.text', { onclick: () => { close(); net({ op: 'away', on: c.away == null, text: '' }); } }, c.away == null ? tr('نیستم') : tr('برگشتم')),
-    el('button.text', { onclick: () => { close(); awayText(c.away); } }, c.away == null ? tr('نیستم، با متن…') : tr('عوض کردن متن…')),
-    el('button.text', { title: tr('یه ستاره کنار اسمت میاد، و بقیه می‌تونن با همه‌ی فرمانده‌ها پچ‌پچ کنن.'), onclick: () => { close(); net({ op: 'commander', on: !c.boss }); } }, c.boss ? tr('دیگه فرمانده نباشم') : tr('فرمانده‌ی کانال شو')),
-    el('button.text', { onclick: async () => { close(); const token = await ask(tr('کلید مدیر'), { dir: 'ltr', ok: tr('ثبت کن'), hint: tr('همون کلیدی که سرور بار اول نشون داد، یا مدیر بهت داده.') }); if (token?.trim()) net({ op: 'key', token }); } }, tr('کلید مدیر دارم')));
+    game?.app ? el('button.text', { ic: 'game', onclick: () => { close(); invite(null); } }, tr('دعوت کانال به {0}', game.name)) : '',
+    el('button.text', { ic: c.away == null ? 'moon' : 'sun', onclick: () => { close(); net({ op: 'away', on: c.away == null, text: '' }); } }, c.away == null ? tr('نیستم') : tr('برگشتم')),
+    el('button.text', { ic: 'pen', onclick: () => { close(); awayText(c.away); } }, c.away == null ? tr('نیستم، با متن…') : tr('عوض کردن متن…')),
+    el('button.text', { ic: 'star', title: tr('یه ستاره کنار اسمت میاد، و بقیه می‌تونن با همه‌ی فرمانده‌ها پچ‌پچ کنن.'), onclick: () => { close(); net({ op: 'commander', on: !c.boss }); } }, c.boss ? tr('دیگه فرمانده نباشم') : tr('فرمانده‌ی کانال شو')),
+    el('button.text', { ic: 'key', onclick: async () => { close(); const token = await ask(tr('کلید مدیر'), { dir: 'ltr', ok: tr('ثبت کن'), hint: tr('همون کلیدی که سرور بار اول نشون داد، یا مدیر بهت داده.') }); if (token?.trim()) net({ op: 'key', token }); } }, tr('کلید مدیر دارم')));
   else {
     // Automatic unless the user says otherwise; only their word is stored.
     const self = (t, op, title = '') => el('.own', { title: title && tr(title) }, el('span', {}, tr(t)), Object.assign(seg(String(prefs[op][c.uid] ?? 'auto'), [['auto', tr('خودکار')], ['true', tr('روشن')], ['false', tr('خاموش')]], x => {
       const on = x === 'auto' ? null : x === 'true'; if (c.uid) { if (on == null) delete prefs[op][c.uid]; else prefs[op][c.uid] = on; } net({ op, id, on }); save(); }), { ariaLabel: tr(t) }));
     const v = Math.round((prefs.volumes[c.uid] ?? 1) * 100), out = el('output', {}, pct(v));
     p.replaceChildren(el('h2', { dir: 'auto' }, c.name), c.real && c.real !== c.name ? el('p', { dir: 'auto' }, tr('اسم خودش: {0}', iso(c.real))) : '', c.game ? el('p', { dir: 'auto' }, tr('توی {0}', c.game)) : '', c.groups.length ? el('p', { dir: 'auto' }, c.groups.join(tr('، '))) : '',
-      troubles.has(id) ? el('p.weak', {}, tr(TROUBLE[troubles.get(id)[0]]) + tr('؛ حدود {0} صداش نمی‌رسه', pct(troubles.get(id)[1]))) : '', c.begs != null && !c.granted && c.begs ? el('p', { dir: 'auto' }, tr('اجازه‌ی حرف زدن می‌خواد') + ': ' + c.begs) : '', c.begs != null && !c.granted ? el('button.text', { onclick: () => { close(); net({ op: 'grant', id, on: true }); } }, tr('اجازه‌ی حرف زدن بده')) : '',
+      troubles.has(id) ? el('p.weak', {}, tr(TROUBLE[troubles.get(id)[0]]) + tr('؛ حدود {0} صداش نمی‌رسه', pct(troubles.get(id)[1]))) : '', c.begs != null && !c.granted && c.begs ? el('p', { dir: 'auto' }, tr('اجازه‌ی حرف زدن می‌خواد') + ': ' + c.begs) : '', c.begs != null && !c.granted ? el('button.text', { ic: 'mic', onclick: () => { close(); net({ op: 'grant', id, on: true }); } }, tr('اجازه‌ی حرف زدن بده')) : '',
       el('label.row', {}, tr('صدا'), el('input', { type: 'range', min: 0, max: 200, step: 5, value: v, oninput: e => { const x = e.target.value / 100; out.textContent = pct(e.target.value); if (c.uid) prefs.volumes[c.uid] = x; if (!isBot(c) || !music.live) /* see quietBot */ net({ op: 'volume', id, volume: x }); save(); }, onchange: () => drawTiles() }), out),
       isBot(c) || c.bot ? '' : self('حذف نویزش', 'clean'), isBot(c) || c.bot ? '' : self('حذف اکوش', 'undo', 'وقتی صدای خودت ازش برمی‌گرده'),
       isBot(c) || c.bot ? '' : el('label.row', { title: tr('وقتی صداش بم و گنگه') }, tr('شفاف کردن صداش'), el('input.sw', { type: 'checkbox', checked: !!prefs.bright[c.uid], onchange: e => { const on = e.target.checked; if (c.uid) { if (on) prefs.bright[c.uid] = true; else delete prefs.bright[c.uid]; } net({ op: 'bright', id, on }); save(); } })),
       ...(!isBot(c) && !c.bot && c.uid ? whisperRow(c) : []),
       echoing.has(id) ? el('p', {}, tr('الان ازش اکو میاد')) : '',
       c.vox && !isBot(c) ? el('label.row', {}, tr('ساندبوردش'), el('input.sw', { type: 'checkbox', checked: prefs.boards[c.uid] !== false, onchange: e => { const on = e.target.checked; if (c.uid) { if (on) delete prefs.boards[c.uid]; else prefs.boards[c.uid] = false; } net({ op: 'board', id, on }); save(); } })) : '',
-      el('button.text', { onclick: () => { close(); openPerson(c.uid, id); } }, tr('پیام خصوصی')), seeFace(c, close),
+      el('button.text', { ic: 'chat', onclick: () => { close(); openPerson(c.uid, id); } }, tr('پیام خصوصی')), seeFace(c, close),
       bringRow(c, close), ...(isBot(c) ? [] : personRows(c.uid, c.real ?? c.name, close)),
-      el('button.text', { onclick: async () => { close(); const t = await ask(tr('به {0} سیخونک بزن', c.name), { ok: tr('بزن'), placeholder: tr('بیا دیگه') }); const now = t != null && stillHere(c); if (now) net({ op: 'poke', id: now.id, text: t }); } }, tr('سیخونک')),
-      game?.app && !isBot(c) ? el('button.text', { onclick: () => { close(); invite(c); } }, tr('دعوت به {0}', game.name)) : '',
-      c.app ? el('button.text', { onclick: () => { close(); call('open_link', { url: 'steam://run/' + c.app }); } }, tr('باز کردن {0}', c.game)) : '',
-      el('button.text', { onclick: () => moderate(c, at) }, tr('مدیریت…')));
+      el('button.text', { ic: 'zap', onclick: async () => { close(); const t = await ask(tr('به {0} سیخونک بزن', c.name), { ok: tr('بزن'), placeholder: tr('بیا دیگه') }); const now = t != null && stillHere(c); if (now) net({ op: 'poke', id: now.id, text: t }); } }, tr('سیخونک')),
+      game?.app && !isBot(c) ? el('button.text', { ic: 'game', onclick: () => { close(); invite(c); } }, tr('دعوت به {0}', game.name)) : '',
+      c.app ? el('button.text', { ic: 'play', onclick: () => { close(); call('open_link', { url: 'steam://run/' + c.app }); } }, tr('باز کردن {0}', c.game)) : '',
+      el('button.text', { ic: 'guard', onclick: () => moderate(c, at) }, tr('مدیریت…')));
   }
   place(p, at);
 }
@@ -541,8 +549,8 @@ const saidIn = x => { const c = x.cloneNode(true); c.querySelector('.evp')?.remo
 addEventListener('contextmenu', e => {
   if (e.target.closest('input:not([type=range],[type=checkbox]),textarea')) return;
   e.preventDefault(); const at = e.target.closest('#log .msg,#log .note,#log .ev,#log .day'); if (!at) return;
-  const p = $('#pop'), sel = String(getSelection()).trim(), a = e.target.closest('a'), link = a && (a.dataset.url ?? a.textContent), pic = e.target.closest('.shot'), b = (t, v) => el('button.text', { onclick: () => { p.hidePopover(); copy(v); } }, t);
-  p.replaceChildren(...[pic && at.m?.uid && at.m.uid === mine()?.uid && !shots.get(pic.s.key)?.gone && el('button.text.del', { onclick: () => { p.hidePopover(); dropShot(pic.s); } }, tr('پاک کردن عکس از سرور')), sel && b(tr('کپی بخش انتخاب‌شده'), sel), link && b(tr('کپی لینک'), link), b(tr('کپی پیام'), at.m ? plain(at.m.text) : saidIn(at)), b(tr('کپی کل گفتگو'), [...$('#log').children].map(x => x.m ? `${x.m.name}: ${plain(x.m.text)}` : saidIn(x)).join('\n'))].filter(Boolean));
+  const p = $('#pop'), sel = String(getSelection()).trim(), a = e.target.closest('a'), link = a && (a.dataset.url ?? a.textContent), pic = e.target.closest('.shot'), b = (ic, t, v) => el('button.text', { ic, onclick: () => { p.hidePopover(); copy(v); } }, t);
+  p.replaceChildren(...[pic && at.m?.uid && at.m.uid === mine()?.uid && !shots.get(pic.s.key)?.gone && el('button.text.del', { ic: 'bin', onclick: () => { p.hidePopover(); dropShot(pic.s); } }, tr('پاک کردن عکس از سرور')), sel && b('copy', tr('کپی بخش انتخاب‌شده'), sel), link && b('web', tr('کپی لینک'), link), b('copy', tr('کپی پیام'), at.m ? plain(at.m.text) : saidIn(at)), b('list', tr('کپی کل گفتگو'), [...$('#log').children].map(x => x.m ? `${x.m.name}: ${plain(x.m.text)}` : saidIn(x)).join('\n'))].filter(Boolean));
   place(p, { getBoundingClientRect: () => ({ right: e.clientX + 130, top: e.clientY - 28 }) });
 });
 const iso = t => '\u2068' + t + '\u2069'; // keeps a Latin name from flipping the sentence
@@ -613,7 +621,7 @@ async function look(q, page = 1) {
 function whichGroup(b, then) {
   const m = $('#pop'), to = k => { m.hidePopover(); if (k) then(k); };
   m.replaceChildren(el('h2', {}, tr('بره توی کدوم دسته؟')), ...groups().filter(k => k !== 'own').map(k => el('button.text', { dir: 'auto', ariaCurrent: k === into ? 'true' : null, onclick: () => to(k) }, kindName(k))),
-    el('button.text', { onclick: async () => { m.hidePopover(); to(await newGroup()); } }, tr('دسته‌ی تازه…')));
+    el('button.text', { ic: 'plus', onclick: async () => { m.hidePopover(); to(await newGroup()); } }, tr('دسته‌ی تازه…')));
   place(m, b); (m.querySelector('[aria-current]') || m.querySelector('button')).focus();
 }
 const taking = new Set(); // links on their way into a group
@@ -651,12 +659,12 @@ async function stock(k) { let bad = 0; for (const p of prefs.pads.filter(p => ki
 function padMenu(p, at) {
   const m = $('#pop'), close = () => m.hidePopover();
   m.replaceChildren(el('h2', { dir: 'auto' }, padName(p)), el('label.row', {}, tr('بلندی'), el('input', { type: 'range', min: 0, max: 1.5, step: .05, value: p.volume, oninput: e => { p.volume = +e.target.value; save(); } })),
-    el('button.text', { onclick: async () => { close(); const n = await ask(tr('اسم صدا'), { value: padName(p) }); if (n?.trim()) { p.name = n.trim(); save(); drawPads(); } } }, tr('تغییر اسم')),
+    el('button.text', { ic: 'pen', onclick: async () => { close(); const n = await ask(tr('اسم صدا'), { value: padName(p) }); if (n?.trim()) { p.name = n.trim(); save(); drawPads(); } } }, tr('تغییر اسم')),
     el('label.row', {}, tr('دسته'), el('select', { onkeydown: e => { if (/^Arrow(Up|Down)$/.test(e.key) && !e.target.matches(':open')) { e.preventDefault(); e.target.showPicker(); } }, onchange: async e => { const v = e.target.value; close(); const to = v || await newGroup(); if (!to) return; p.kind = to; if (kind) kind = p.kind; save(); drawPads(); } },
       ...groups().map(k => el('option', { value: k, selected: k === kindOf(p) }, kindName(k))), el('option', { value: '' }, tr('دسته‌ی تازه…')))),
-    el('button.text', { onclick: async e => { const b = e.currentTarget; if (b.rec) return; b.rec = true; b.textContent = tr('کلیدش رو بزن…'); const k = await grab(b); if (k !== undefined) p.key = k; sameKey(k); save(); pushKeys(); drawPads(); close(); } }, p.key ? tr('کلید: {0}', keyName(p.key)) : tr('کلید میانبر')),
-    el('button.text', { onclick: () => { close(); prefs.enter = prefs.enter === p.id ? '' : p.id; if (prefs.enter) bring(p); save(); drawPads(); if (prefs.enter) toast(tr('از این به بعد با «{0}» وارد می‌شی', padName(p))); } }, prefs.enter === p.id ? tr('دیگه صدای ورودم نباشه') : tr('صدای ورودم باشه')),
-    el('button.text.del', { onclick: () => { close(); if (prefs.enter === p.id) prefs.enter = ''; prefs.pads.splice(prefs.pads.indexOf(p), 1); if (p.src && p.path && !prefs.pads.some(x => x.path === p.path)) call('sound_drop', { path: p.path }); save(); pushKeys(); drawPads(); } }, tr('حذف')));
+    el('button.text', { ic: 'keys', onclick: async e => { const b = e.currentTarget; if (b.rec) return; b.rec = true; b.textContent = tr('کلیدش رو بزن…'); const k = await grab(b); if (k !== undefined) p.key = k; sameKey(k); save(); pushKeys(); drawPads(); close(); } }, p.key ? tr('کلید: {0}', keyName(p.key)) : tr('کلید میانبر')),
+    el('button.text', { ic: 'come', onclick: () => { close(); prefs.enter = prefs.enter === p.id ? '' : p.id; if (prefs.enter) bring(p); save(); drawPads(); if (prefs.enter) toast(tr('از این به بعد با «{0}» وارد می‌شی', padName(p))); } }, prefs.enter === p.id ? tr('دیگه صدای ورودم نباشه') : tr('صدای ورودم باشه')),
+    el('button.text.del', { ic: 'bin', onclick: () => { close(); if (prefs.enter === p.id) prefs.enter = ''; prefs.pads.splice(prefs.pads.indexOf(p), 1); if (p.src && p.path && !prefs.pads.some(x => x.path === p.path)) call('sound_drop', { path: p.path }); save(); pushKeys(); drawPads(); } }, tr('حذف')));
   place(m, at);
 }
 /** Files go to the group on screen; where there is none, it is asked for first. */
@@ -736,7 +744,7 @@ function botRules(at) {
   const p = $('#pop'), R = prefs.botRules, sw = k => el('input.sw', { type: 'checkbox', checked: R[k], onchange: e => { R[k] = e.target.checked; save(); sendRules(); } }), dir = el('span.val', { dir: 'auto' });
   const draw = () => { dir.textContent = R.folder ? R.folder.split(/[\\/]/).filter(Boolean).pop() : tr('انتخاب نشده'); }; draw();
   p.replaceChildren(el('h2', {}, tr('فرمان‌های چت')), el('label.row', {}, tr('بقیه آهنگ اضافه کنن'), sw('songs')), el('label.row', { title: tr('سایتی که لینکش رو می‌دن، IP تو رو می‌بینه.') }, tr('با لینک هم'), sw('links')),
-    el('.row', {}, tr('پوشه‌ی آهنگ‌ها'), dir), el('button.text', { onclick: async () => { const f = await call('pick_folder'); if (f) { R.folder = f; save(); sendRules(); draw(); } } }, tr('انتخاب پوشه')),
+    el('.row', {}, tr('پوشه‌ی آهنگ‌ها'), dir), el('button.text', { ic: 'dir', onclick: async () => { const f = await call('pick_folder'); if (f) { R.folder = f; save(); sendRules(); draw(); } } }, tr('انتخاب پوشه')),
     el('p', {}, tr('هرکی اسم آهنگ رو بگه، بات توی این پوشه دنبالش می‌گرده.')), el('.cmdlist', {}, BOTCMDS.flatMap(([c, t]) => [el('code', { dir: 'ltr' }, c), el('span', {}, tr(t))])));
   place(p, at);
 }
@@ -778,7 +786,7 @@ $('#outBtn').onclick = async e => {
   p.replaceChildren(el('label.row', {}, tr('بلندی'), el('input', { type: 'range', min: 0, max: 2, step: .05, value: prefs.audio.out_gain, oninput: e => { setAudio({ out_gain: +e.target.value }); drawVol(); vol.textContent = pct(Math.round(e.target.value * 100)); } }), vol), el('h2', {}, tr('خروجی صدا')), ...[{ id: null, name: tr('پیش‌فرض ویندوز') }, ...output].map(d => el('button.text.dev', { dir: 'auto', ariaPressed: String(d.id === cur), onclick: () => { p.hidePopover(); setAudio({ output: d.id }); } }, d.name)),
     el('h2', { className: 'mid' }, tr('چی بشنوی؟')), ...[['hear_music', 'موزیک بات‌ها'], ['hear_fx', 'ساندبورد بقیه'], ['duck', 'موزیک موقع حرف کم شه']].map(([k, t]) => el('label.row', {}, tr(t), el('input.sw', { type: 'checkbox', checked: prefs.audio[k], onchange: e => setAudio({ [k]: e.target.checked }) }))),
     el('p', {}, tr('فقط برای خودت قطع می‌شه. ساندبورد کسایی که Vox I/O ندارن جدا نمی‌شه.')));
-  p.append(el('button.text', { onclick: () => { p.hidePopover(); sayAgain(); } }, tr('چی گفت؟ ده ثانیه‌ی آخر'))); place(p, at);
+  p.append(el('button.text', { ic: 'again', onclick: () => { p.hidePopover(); sayAgain(); } }, tr('چی گفت؟ ده ثانیه‌ی آخر'))); place(p, at);
 };
 $('#vol input').oninput = e => { setAudio({ out_gain: +e.target.value }); drawVol(); };
 function setMute(v, quiet) { if (v !== muted && !quiet) ring(v ? 'mute' : 'unmute', v ? tr('میکروفون بسته') : tr('میکروفون باز')); muted = v; if (v) unlatch(); if (v && deaf) wasMuted = true; if (!v && deaf) deaf = false; sendMutes(); }

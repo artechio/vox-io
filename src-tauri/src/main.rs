@@ -298,6 +298,9 @@ fn file_save(app: tauri::AppHandle, window: Window, a: State<App>, channel: u64,
 /// The picture of the server, as a data URL. Asked for only when the user wants to see such pictures.
 #[tauri::command(async)]
 fn banner(url: String) -> Result<String, String> { voxio_core::web::banner(&url).inspect_err(|e| tracing::warn!("server banner: {e}")) }
+/// Ready-made icons for an admin, from the repository of the project.
+#[tauri::command(async)]
+fn icon_pack(name: String) -> Result<voxio_core::packs::Pack, String> { voxio_core::packs::get(&name).map_err(|e| { tracing::warn!("icons: {e}"); e.to_string() }) }
 /// A picture of the chat, saved where the user wants it. Only what `shots::read` takes for a picture.
 #[tauri::command(async)]
 fn save_picture(app: tauri::AppHandle, window: Window, data: String, name: String) -> Result<bool, String> {
@@ -599,7 +602,7 @@ fn main() {
             if h.state::<App>().hide.load(Relaxed) && tray::there(h) { let _ = w.hide(); } else { leave(h); }
         })
         .invoke_handler(guard(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_state, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, set_audio, protect, connect, disconnect, net, mutes, monitor, reveal, take_invite, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
-            chats_load, chats_save, chats_forget, bot_start, bot_stop, bot_forget, bot, pick, pick_folder, save_picture, file_send, file_save, banner, set_keys, again, whisper_to, who_is_on, open_link, win,
+            chats_load, chats_save, chats_forget, bot_start, bot_stop, bot_forget, bot, pick, pick_folder, save_picture, file_send, file_save, banner, icon_pack, set_keys, again, whisper_to, who_is_on, open_link, win,
             voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, support, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray]))
         .run(tauri::generate_context!())
         .expect("could not start");

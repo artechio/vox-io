@@ -153,4 +153,4 @@ function teams() {
     can ? el('button.text', { type: 'button', onclick: back }, tr('همه رو برگردون')) : '', el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال'))));
   deal(); d.onclose = () => d.classList.remove('own'); d.showModal();
 }
-function moreMenu(at) { const p = $('#pop'), b = (t, f) => el('button.text', { onclick: () => { p.hidePopover(); f(); } }, t); p.replaceChildren(b(tr('عکس'), pickShot), b(tr('رأی‌گیری'), startVote), b(tr('تیم‌کشی'), teams), b(tr('پچ‌پچ با کی؟'), whisperList), b(tr('چی گفت؟'), sayAgain)); place(p, at); }
+function moreMenu(at) { const p = $('#pop'), b = (ic, t, f) => el('button.text', { ic, onclick: () => { p.hidePopover(); f(); } }, t); p.replaceChildren(b('pic', tr('عکس'), pickShot), b('vote', tr('رأی‌گیری'), startVote), b('team', tr('تیم‌کشی'), teams), b('hush', tr('پچ‌پچ با کی؟'), whisperList), b('again', tr('چی گفت؟'), sayAgain)); place(p, at); }

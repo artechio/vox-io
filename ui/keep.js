@@ -123,7 +123,7 @@ async function recruit(c) {
   const at = c.uid; if (!await ask(tr('{0} رو به Vox I/O دعوت کنیم؟', iso(c.name)), { confirm: true, ok: tr('بفرست'), hint: tr('یه پیام خصوصی با لینک همین کانال براش می‌ره.') + (ownNet(current.address) ? ' ' + tr('این لینک فقط توی شبکه‌ی خودت کار می‌کنه.') : '') })) return;
   const now = state?.clients.find(x => x.uid === at); if (!now) return toast(tr('این آدم از سرور رفته')); asked3.add(at); net({ op: 'say', target: 'private', id: now.id, text: invitation(now) }); openPerson(now.uid, now.id);
 }
-const bringRow = (c, close) => foreign(c) ? el('button.text', { onclick: () => { close(); recruit(c); } }, asked3.has(c.uid) ? tr('دعوت دوباره به Vox I/O') : tr('دعوت به Vox I/O')) : '';
+const bringRow = (c, close) => foreign(c) ? el('button.text', { ic: 'web', onclick: () => { close(); recruit(c); } }, asked3.has(c.uid) ? tr('دعوت دوباره به Vox I/O') : tr('دعوت به Vox I/O')) : '';
 
 /* ---------- a talk key that does nothing ---------- */
 let muteSaid = 0;
