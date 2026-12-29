@@ -49,6 +49,8 @@ pub enum NetCmd {
     Info { id: u16 },
     /// Asks for the right to talk where it is needed, or takes that back.
     Beg { on: bool, #[serde(default)] text: String },
+    /// A sign beside the name; people can whisper to all who have it.
+    Commander { on: bool },
     /// Everything about the server itself, answered with the number.
     Admin { no: u32, ask: desk::Ask },
     /// A picture into the chat of the channel; `data` is a data URL.
@@ -184,14 +186,14 @@ fn snapshot(con: &Connection, now: &Groups, sure: bool) -> Option<Value> {
         let g = game::read(&c.metadata);
         json!({ "id": c.id.0, "db": c.database_id.0, "name": c.name, "channel": c.channel.0.to_string(), "uid": c.uid.as_ref().map(|u| u.to_string()),
             "mic": !c.input_muted && c.input_hardware_enabled, "ears": !c.output_muted && c.output_hardware_enabled,
-            "away": c.away_message, "rec": c.is_recording, "groups": groups, "gids": c.server_groups.iter().map(|g| g.0).collect::<Vec<_>>(), "cg": c.channel_group.0, "desc": c.description, "country": c.country_code, "power": c.talk_power, "first": c.is_priority_speaker, "granted": c.talk_power_granted, "begs": c.talk_power_request.as_ref().map(|r| r.message.clone()), "vox": is_vox(c), "raw": game::is_raw(&c.metadata), "face": (!c.avatar_hash.is_empty()).then_some(&c.avatar_hash), "bot": c.metadata == "vox-io-bot", "game": g.as_ref().map(|g| &g.name), "app": g.as_ref().and_then(|g| g.app) })
+            "away": c.away_message, "rec": c.is_recording, "groups": groups, "gids": c.server_groups.iter().map(|g| g.0).collect::<Vec<_>>(), "cg": c.channel_group.0, "desc": c.description, "country": c.country_code, "power": c.talk_power, "first": c.is_priority_speaker, "boss": c.is_channel_commander, "granted": c.talk_power_granted, "begs": c.talk_power_request.as_ref().map(|r| r.message.clone()), "vox": is_vox(c), "raw": game::is_raw(&c.metadata), "face": (!c.avatar_hash.is_empty()).then_some(&c.avatar_hash), "bot": c.metadata == "vox-io-bot", "game": g.as_ref().map(|g| &g.name), "app": g.as_ref().and_then(|g| g.app) })
     }).collect();
     clients.sort_by_key(|c| c["name"].as_str().unwrap_or("").to_lowercase());
     let mut sg: Vec<_> = s.server_groups.values().filter(|g| g.group_type == GroupType::Regular && now.s.contains(&g.id.0)).collect();
     sg.sort_by_key(|g| (g.sort_id, g.id.0));
     let mut cg: Vec<_> = s.channel_groups.values().filter(|g| g.group_type == GroupType::Regular && now.c.contains(&g.id.0)).collect();
     cg.sort_by_key(|g| (g.sort_id, g.id.0));
-    Some(json!({ "sgroups": sg.iter().map(|g| json!({ "id": g.id.0, "name": g.name, "icon": real(g.icon.0).then_some(g.icon.0) })).collect::<Vec<_>>(), "cgroups": cg.iter().map(|g| json!({ "id": g.id.0, "name": g.name, "icon": real(g.icon.0).then_some(g.icon.0) })).collect::<Vec<_>>(), "mail": s.clients.get(&s.own_client).map_or(0, |c| c.unread_messages), "first": { "s": s.server.default_server_group.0, "c": s.server.default_channel_group.0 }, "banner": (!s.server.hostbanner_gfx_url.is_empty()).then(|| json!({ "gfx": s.server.hostbanner_gfx_url, "link": s.server.hostbanner_url, "every": s.server.hostbanner_gfx_interval.whole_seconds() })), "server": s.server.name, "me": s.own_client.0, "channels": channels, "clients": clients }))
+    Some(json!({ "sgroups": sg.iter().map(|g| json!({ "id": g.id.0, "name": g.name, "icon": real(g.icon.0).then_some(g.icon.0) })).collect::<Vec<_>>(), "cgroups": cg.iter().map(|g| json!({ "id": g.id.0, "name": g.name, "icon": real(g.icon.0).then_some(g.icon.0) })).collect::<Vec<_>>(), "mail": s.clients.get(&s.own_client).map_or(0, |c| c.unread_messages), "first": { "s": s.server.default_server_group.0, "c": s.server.default_channel_group.0 }, "banner": (!s.server.hostbanner_gfx_url.is_empty()).then(|| json!({ "gfx": s.server.hostbanner_gfx_url, "link": s.server.hostbanner_url, "every": s.server.hostbanner_gfx_interval.whole_seconds() })), "button": (!s.server.hostbutton_url.is_empty()).then(|| json!({ "text": s.server.hostbutton_tooltip, "link": s.server.hostbutton_url, "gfx": s.server.hostbutton_gfx_url })), "server": s.server.name, "me": s.own_client.0, "channels": channels, "clients": clients }))
 }
 
 /// Counts voice in both directions, so the log can tell where it gets lost. No names, no addresses.
@@ -347,6 +349,8 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
     let mut faces = Faces::new(ftx);
     let mut sign = Sign::default();
     let mut pics = tokio::time::interval(Duration::from_millis(1000));
+    // Channel commander, which a server forgets with the line: what the user wants, whether it is being said again, the question about it, and when to ask once more.
+    let (mut boss, mut regain, mut crown, mut crowns) = (false, false, None, (0u32, 0u32));
     let mut peek = 0u8; // seconds until all channels are asked for again
     pics.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -384,6 +388,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         emit("status", json!({ "state": "on" }));
                         // The button may have been pressed while we were connecting.
                         refused = 0; asked = None; if told != mutes() { if let Ok(h) = say_mutes(&mut con, &sh, &away) { asked = Some(h); told = mutes(); } }
+                        regain = boss; crowns = (0, 0); crown = if boss { commander(&mut con, true).ok() } else { None };
                         if tag(&sh) != "vox-io" { let _ = on_cmd(&mut con, NetCmd::Game, &sh, &emit); }
                     }
                     sign.look(&mut con, &emit, &req.address);
@@ -412,6 +417,12 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                     Ok(_) => refused = 0,
                     Err(e) => { refused += 1; wait = 1 << (refused - 1).min(5); tracing::warn!("microphone state refused: {:?}", e.error); if refused == MUTE_TRIES { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })); } }
                 } }
+                // Right after coming back a server may find all our questions too much at once.
+                Some(Ok(StreamItem::MessageResult(h, r))) if crown == Some(h) => { crown = None; match r {
+                    Err(e) if regain && crowns.0 < 5 && format!("{:?}", e.error) == "ClientIsFlooding" => { crowns = (crowns.0 + 1, 2 << crowns.0); }
+                    Err(e) => { regain = false; dirty = true; emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })); }
+                    Ok(_) => { regain = false; dirty = true; }
+                } }
                 Some(Ok(StreamItem::MessageResult(h, r))) if said.iter().any(|s| s.0 == h) => { let i = said.iter().position(|s| s.0 == h).unwrap(); let no = said.remove(i).1; if let Err(e) = r { unsaid(&emit, no, &format!("{:?}", e.error), &e.to_string()); } }
                 Some(Ok(StreamItem::MessageResult(h, r))) => if desk.answer(&con, h, r.as_ref().err().map(|e| format!("{:?}", e.error)), r.as_ref().err().and_then(|e| e.missing_permission).map(|p| p.0), &emit) || line.answer(h, r.is_err()) || shots.told(h, r.as_ref().err().map(|e| format!("{:?}", e.error)).as_deref(), &mut con, &emit) {} else if let Err(e) = r { let code = format!("{:?}", e.error); if shots.answer(h, &code, &mut con, &emit) || icons.answer(h, &code, &mut con, &emit) || disk.answer(h, &code, &mut con, &emit) {} else if sign.msg == Some(h) { sign.failed(e.error, &emit, &req.address) } else if !faces.answer(h, &format!("{:?}", e.error), &emit) { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string(), "lack": e.missing_permission.map(|p| p.0) })) } },
                 Some(Ok(StreamItem::IdentityLevelIncreasing(l))) => emit("status", json!({ "state": "identity", "level": l })),
@@ -421,7 +432,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                     up = false; faces.lost(); shots.lost(&emit); icons.lost(&emit); disk.lost(&emit); desk.lost(&emit); line.lost(&emit); sign.icon = None;
                     *sh.sink.lock().unwrap() = None;
                     // Everybody may come back under another number.
-                    sh.mix.lock().unwrap().leave(); soft.clear(); sh.to.lock().unwrap().clear();
+                    sh.mix.lock().unwrap().leave(); soft.clear(); *sh.to.lock().unwrap() = Default::default();
                     emit("status", match why { TemporaryDisconnectReason::Serverstop(t) => json!({ "state": "reconnecting", "code": "Serverstop", "text": t }), _ => json!({ "state": "reconnecting" }) });
                 }
                 Some(Ok(StreamItem::MessageEvent(InMessage::PluginCommand(m)))) => for p in m.iter() {
@@ -447,7 +458,8 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 None | Some(NetCmd::Quit) => { if sh.gen.load(Relaxed) == gen { *sh.sink.lock().unwrap() = None; emit("status", json!({ "state": "off" })); } voice.report(&sh); if up { disk.leave(&mut con); } disk.lost(&emit); say_goodbye(&mut con).await; return; }
                 // Not connected yet: sent as soon as we are.
                 Some(NetCmd::Mutes | NetCmd::Game) if !up => {}
-                Some(c @ (NetCmd::Mutes | NetCmd::Away { .. })) => match { if let NetCmd::Away { on, text } = c { away = on.then_some(text); } say_mutes(&mut con, &sh, &away) } { Ok(h) => { asked = Some(h); refused = 0; let now = mutes(); if told.1 != now.1 { line.blame.clear(); } told = now; } Err(e) => { let (code, detail) = err_code(&e); emit("error", json!({ "code": code, "detail": detail })); } },
+                Some(c @ NetCmd::Commander { .. }) if regain => { regain = false; crown = None; crowns = (0, 0); if let Err(e) = on_cmd(&mut con, c, &sh, &emit) { tracing::warn!("commander: {e}"); } }
+                Some(c @ (NetCmd::Mutes | NetCmd::Away { .. })) => match { if let NetCmd::Away { on, text } = c { away = on.then(|| text.chars().take(AWAY_MAX).collect()); } say_mutes(&mut con, &sh, &away) } { Ok(h) => { asked = Some(h); refused = 0; let now = mutes(); if told.1 != now.1 { line.blame.clear(); } told = now; } Err(e) => { let (code, detail) = err_code(&e); emit("error", json!({ "code": code, "detail": detail })); } },
                 Some(NetCmd::Say { target, id, text, no: Some(no) }) => match say(&mut con, &target, id, &text) { Ok(h) => said.push((h, no)), Err(e) => { let (code, detail) = err_code(&e); if con.get_state().is_err() { unsaid(&emit, no, "offline", "") } else { unsaid(&emit, no, &code, &detail) } } },
                 Some(NetCmd::Face) => faces.check(),
                 Some(NetCmd::Admin { no, ask }) => desk.ask(&mut con, no, ask, &emit),
@@ -468,12 +480,12 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
             Some(d) = srx.recv() => shots.done(d, &mut con, &req.address, &emit),
             Some(d) = irx.recv() => icons.done(d, &mut con, &emit),
             Some(d) = drx.recv() => disk.done(d, &mut con, &emit),
-            _ = pics.tick() => if up { if peek > 0 { peek -= 1; if peek == 0 { if let Ok(sub) = con.get_state().map(|s| s.server.set_subscribed(true)) { let _ = sub.send(&mut con); } } } icons.tick(&mut con, &emit); disk.tick(&mut con, &emit); if asked.is_none() && refused > 0 { wait = wait.saturating_sub(1); if wait == 0 { if let Ok(h) = say_mutes(&mut con, &sh, &away) { asked = Some(h); told = mutes(); } } } desk.look(&con, &emit); sign.look(&mut con, &emit, &req.address); shots.tick(&mut con, &emit); let mine = sh.face.lock().unwrap().clone(); faces.tick(&mut con, &mine, &emit) },
+            _ = pics.tick() => if up { if crowns.1 > 0 { crowns.1 -= 1; if crowns.1 == 0 && regain { crown = commander(&mut con, true).ok(); } } if peek > 0 { peek -= 1; if peek == 0 { if let Ok(sub) = con.get_state().map(|s| s.server.set_subscribed(true)) { let _ = sub.send(&mut con); } } } icons.tick(&mut con, &emit); disk.tick(&mut con, &emit); if asked.is_none() && refused > 0 { wait = wait.saturating_sub(1); if wait == 0 { if let Ok(h) = say_mutes(&mut con, &sh, &away) { asked = Some(h); told = mutes(); } } } desk.look(&con, &emit); sign.look(&mut con, &emit, &req.address); shots.tick(&mut con, &emit); let mine = sh.face.lock().unwrap().clone(); faces.tick(&mut con, &mine, &emit) },
             _ = log.tick() => voice.report(&sh),
             _ = tick.tick() => {
                 voice.peak = voice.peak.max(f32::from_bits(sh.mic_db.load(Relaxed)));
                 if up && !seen && came.elapsed() > SETTLED { seen = true; dirty = true; }
-                if dirty && up { voice.room(&con);
+                if dirty && up { voice.room(&con); if !regain { boss = con.get_state().ok().and_then(|s| s.clients.get(&s.own_client)).is_some_and(|c| c.is_channel_commander); }
                     if let Ok(s) = con.get_state() {
                         let hifi = |c: &data::Client| s.channels.get(&c.channel).is_some_and(|h| h.codec == tsclientlib::Codec::OpusMusic) && c.metadata != "vox-io-bot";
                         let raw = s.clients.values().filter(|c| game::is_raw(&c.metadata)).map(|c| c.id).collect();
@@ -560,6 +572,8 @@ fn move_client(con: &mut Connection, id: ClientId, ch: ChannelId, password: &str
     c2s::OutClientMoveMessage::new(&mut std::iter::once(c2s::OutClientMovePart { client_id: id, channel_id: ch, channel_password: pw })).send_with_result(con).map(|_| ())
 }
 
+/// Letters. More is refused, and then our microphone would be refused with it, over and over.
+const AWAY_MAX: usize = 80;
 /// How often the server may refuse before the user hears of it; we go on asking. A server that is asked too much at once refuses for a moment.
 const MUTE_TRIES: u32 = 5;
 /// Microphone, ears and away in one: with any of them wrong the server throws our voice away.
@@ -572,6 +586,11 @@ fn say(con: &mut Connection, target: &str, id: u16, text: &str) -> Result<tsclie
 }
 /// The page still has the text and says that it did not get through.
 fn unsaid(emit: &Emit, no: u32, code: &str, detail: &str) { emit("said", json!({ "no": no, "code": code, "detail": detail })); }
+/// A change of ourselves that changes nothing.
+fn blank() -> c2s::OutClientUpdatePart<'static> {
+    c2s::OutClientUpdatePart { name: None, input_muted: None, output_muted: None, is_away: None, away_message: None, input_hardware_enabled: None, output_hardware_enabled: None, is_channel_commander: None, avatar_hash: None, phonetic_name: None, talk_power_request: None, talk_power_request_message: None, is_recording: None, badges: None, metadata: None }
+}
+fn commander(con: &mut Connection, on: bool) -> Result<tsclientlib::MessageHandle, Error> { c2s::OutClientUpdateMessage::new(&mut std::iter::once(c2s::OutClientUpdatePart { is_channel_commander: Some(on), ..blank() })).send_with_result(con) }
 fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(), Error> {
     let s = con.get_state()?;
     match c {
@@ -589,8 +608,7 @@ fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(
         NetCmd::Game => {
             let t = tag(sh);
             // Sent without waiting for an answer: a server that refuses it is not worth an error on screen.
-            c2s::OutClientUpdateMessage::new(&mut std::iter::once(c2s::OutClientUpdatePart { metadata: Some(t.into()), name: None, input_muted: None, output_muted: None, is_away: None, away_message: None, input_hardware_enabled: None,
-                output_hardware_enabled: None, is_channel_commander: None, avatar_hash: None, phonetic_name: None, talk_power_request: None, talk_power_request_message: None, is_recording: None, badges: None })).send(con)?;
+            c2s::OutClientUpdateMessage::new(&mut std::iter::once(c2s::OutClientUpdatePart { metadata: Some(t.into()), ..blank() })).send(con)?;
         }
         NetCmd::Kick { id, server, text } => {
             let reason = if server { Reason::KickServer } else { Reason::KickChannel };
@@ -616,9 +634,9 @@ fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(
         NetCmd::Info { id } => { c2s::OutClientConnectionInfoRequestMessage::new(&mut std::iter::once(c2s::OutClientConnectionInfoRequestPart { client_id: ClientId(id) })).send_with_result(con)?; }
         NetCmd::Key { token } => { c2s::OutTokenUseMessage::new(&mut std::iter::once(c2s::OutTokenUsePart { token: token.trim().into() })).send_with_result(con)?; }
         NetCmd::Beg { on, text } => {
-            c2s::OutClientUpdateMessage::new(&mut std::iter::once(c2s::OutClientUpdatePart { talk_power_request: Some(on), talk_power_request_message: on.then(|| text.into()), name: None, input_muted: None, output_muted: None, is_away: None, away_message: None, input_hardware_enabled: None,
-                output_hardware_enabled: None, is_channel_commander: None, avatar_hash: None, phonetic_name: None, is_recording: None, badges: None, metadata: None })).send_with_result(con)?;
+            c2s::OutClientUpdateMessage::new(&mut std::iter::once(c2s::OutClientUpdatePart { talk_power_request: Some(on), talk_power_request_message: on.then(|| text.into()), ..blank() })).send_with_result(con)?;
         }
+        NetCmd::Commander { on } => { commander(con, on)?; }
         NetCmd::Admin { .. } | NetCmd::Picture { .. } | NetCmd::Look { .. } | NetCmd::Face | NetCmd::Quit => {}
     }
     let _ = emit;

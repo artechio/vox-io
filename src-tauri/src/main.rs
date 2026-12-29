@@ -45,7 +45,7 @@ fn load_prefs(dir: &Path) -> Option<Value> { load(&dir.join("prefs.json"), |s| s
 fn afresh(eng: &Engine) {
     eng.disconnect();
     *eng.sh.sink.lock().unwrap() = None; // before the microphone opens again: the old line may still be saying goodbye
-    eng.set_mutes(false, false); eng.whisper_to(vec![]);
+    eng.set_mutes(false, false); eng.whisper_to(vec![], vec![]);
     for x in [&eng.sh.latch, &eng.sh.monitor, &eng.sh.ptt, &eng.sh.whisper] { x.store(false, Relaxed); }
     *eng.sh.job.lock().unwrap() = Job::None;
     let mut c = eng.sh.cfg.lock().unwrap().clone(); if !c.morph.is_empty() { c.morph.clear(); eng.set_cfg(c); }
@@ -313,7 +313,7 @@ fn set_keys(a: State<App>, keys: Vec<Key>) { *a.keys.lock().unwrap() = keys; a.e
 fn again(a: State<App>) -> bool { a.eng.again() }
 /// Who hears what is said while the key for whispering is down.
 #[tauri::command]
-fn whisper_to(a: State<App>, ids: Vec<u16>) { a.eng.whisper_to(ids) }
+fn whisper_to(a: State<App>, ids: Vec<u16>, rooms: Vec<u64>) { a.eng.whisper_to(ids, rooms) }
 /// Who is on a server, without connecting to it.
 #[tauri::command]
 async fn who_is_on(address: String) -> Result<Vec<Value>, String> { voxio_core::query::who(&address).await.map_err(Into::into) }
@@ -342,7 +342,7 @@ fn toast(window: Window, title: String, text: String, chat: Value) {
     if let Err(e) = toast::show(&title, &text, move || { wake(w.app_handle()); let _ = w.emit("toast", chat.clone()); }) { tracing::warn!("notification: {e}"); }
 }
 #[tauri::command]
-fn open_link(url: String) { if url.starts_with("https://") || url.starts_with("http://") || game::steam_link(&url) { let _ = open::that_detached(url); } }
+fn open_link(url: String) { let low = url.get(..8).unwrap_or(&url).to_ascii_lowercase(); if low.starts_with("https://") || low.starts_with("http://") || game::steam_link(&url) { let _ = open::that_detached(url); } }
 #[tauri::command]
 fn open_log(a: State<App>) { let _ = open::that_detached(a.dir.join("log.txt")); }
 #[tauri::command]

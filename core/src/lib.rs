@@ -138,7 +138,7 @@ impl Engine {
         req.identity = saved.clone();
         *self.last.lock().unwrap() = req.clone();
         *self.here.lock().unwrap() = None;
-        { let mut m = self.sh.mix.lock().unwrap(); m.leave(); m.past = Default::default(); } self.whisper_to(vec![]);
+        { let mut m = self.sh.mix.lock().unwrap(); m.leave(); m.past = Default::default(); } self.whisper_to(vec![], vec![]);
         let (tx, rx) = unbounded_channel();
         *self.net.lock().unwrap() = Some(tx);
         let (sh, e, here) = (self.sh.clone(), self.emit.clone(), self.here.clone());
@@ -210,7 +210,7 @@ impl Engine {
         let y = m.past.take(); if y.is_empty() { return false; } let d: Vec<f32> = y.iter().flat_map(|v| [v * g; 2]).collect(); let n = d.len();
         m.fx.push(Fx { id: audio::AGAIN.into(), data: Arc::new(d), local: 0, mic: n, vol: 1.0 }); true
     }
-    pub fn whisper_to(&self, ids: Vec<u16>) { *self.sh.to.lock().unwrap() = ids.into_iter().take(50).collect(); }
+    pub fn whisper_to(&self, ids: Vec<u16>, rooms: Vec<u64>) { *self.sh.to.lock().unwrap() = audio::Whom::new(ids, rooms); }
     /// Every transfer of a file has its own number, also over several connections.
     pub fn file_no(&self) -> u32 { static NO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1); NO.fetch_add(1, Relaxed) }
     pub fn try_no(&self) -> u32 { self.tries.fetch_add(1, Relaxed) + 1 }

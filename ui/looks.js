@@ -43,6 +43,20 @@ async function getBanner() {
   drawBanner(); clearTimeout(bannerT); if (every > 0) bannerT = setTimeout(function again() { if (document.hidden || small) bannerT = setTimeout(again, 30000); else getBanner(); }, Math.min(86400, Math.max(60, every)) * 1000);
 }
 
+/* ---------- the button of the server ---------- */
+/** A link the admin chose, beside the name of the server. Its picture is fetched like the banner, or not at all; without one there is a sign. */
+let hostGfx = '', hostImg = null;
+function drawHostBtn() {
+  const h = state?.button, b = $('#hostBtn'), ok = !!h && /^https?:\/\//i.test(h.link), gfx = ok && prefs.banner !== false ? h.gfx : ''; if (gfx !== hostGfx) { hostGfx = gfx; hostImg = null; if (gfx) getHostImg(); }
+  b.hidden = !ok; if (!ok) return b.replaceChildren(); const t = h.text.trim() || h.link.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0];
+  b.replaceChildren(hostImg || svg(I.web), el('span', { dir: 'auto' }, t)); b.title = t === h.link ? t : t + '\n' + h.link; b.ariaLabel = tr('{0}؛ {1} رو باز می‌کنه', t, h.link); b.onclick = () => call('open_link', { url: h.link });
+}
+async function getHostImg() {
+  const key = hostGfx; let i = null; try { i = new Image(); i.src = await call('banner', { url: key }); await i.decode(); } catch { i = null; } if (key !== hostGfx || !i?.width) return;
+  // Drawn once, like the banner; twice as large as it is shown.
+  const k = Math.min(1, 32 / i.height, 160 / i.width), c = el('canvas', { width: Math.max(1, Math.round(i.width * k)), height: Math.max(1, Math.round(i.height * k)), ariaHidden: 'true' }); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); hostImg = c; drawHostBtn();
+}
+
 /* ---------- moving channels with the mouse ---------- */
 let held = null; // the channel that is being dragged
 // While something is dragged the pointer says nothing. If it does, the end was missed, and the list would wait for it forever.
@@ -70,4 +84,4 @@ async function putRoom(c, to, undo = true) {
   const at = current, was = { parent: c.parent ?? '0', after: c.order ?? '0' }; if (!await desk({ do: 'place', channel: Number(c.id), parent: Number(to.parent), after: Number(to.after) }) || !undo || current !== at) return;
   toast(tr('«{0}» جابه‌جا شد', roomTitle(c)), [tr('برش گردون'), () => { const now = current === at && state?.channels.find(x => x.id === c.id); if (now) putRoom(now, was, false); }]);
 }
-function leftLooks() { icons.clear(); held = null; bannerKey = ''; bannerImg = null; clearTimeout(bannerT); drawBanner(); for (const no of [...iconWait.keys()]) onIconPut({ no, code: 'lost' }); }
+function leftLooks() { icons.clear(); held = null; bannerKey = ''; bannerImg = null; clearTimeout(bannerT); drawBanner(); drawHostBtn(); for (const no of [...iconWait.keys()]) onIconPut({ no, code: 'lost' }); }

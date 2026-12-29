@@ -2,18 +2,58 @@
 /* Things for a group: whispering, hearing the last words once more, votes in the chat, and two teams. */
 
 /* ---------- whisper ---------- */
-/** `prefs.whisper`: uid → true. Only these people hear you while the key is down, wherever they are; the rule itself is in core/src/audio.rs. */
-let whispering = new Set(), toSig = ''; const whisperSaid = new Map();
-const confidants = () => (state?.clients || []).filter(c => c.id !== state.me && !isBot(c) && !c.bot && prefs.whisper[c.uid]);
-function whisperTo() { if (lost) return; const ids = confidants().map(c => c.id), sig = ids.join(); if (sig === toSig) return; toSig = sig; call('whisper_to', { ids }); }
-const whisperPick = () => { const b = keyBtn('whisper'); if (!prefs.keys.whisper) b.textContent = tr('انتخاب کلید'); return b; };
-function whisperRow(c) {
-  // The switch only chooses who hears it; without the key nothing changes, so the key stands right here.
-  const how = el('.how'), draw = () => how.replaceChildren(...(prefs.whisper[c.uid] ? [el('p', {}, tr('این کلید رو نگه دار و حرف بزن. بدونش همه می‌شنون.')), whisperPick()] : []));
-  draw(); return [el('label.row', { title: tr('وقتی کلید پچ‌پچ رو نگه داری، فقط کسایی که این رو براشون روشن کردی صدات رو می‌شنون.') }, tr('پچ‌پچ'), el('input.sw', { type: 'checkbox', checked: !!prefs.whisper[c.uid], onchange: e => {
-    if (e.target.checked) prefs.whisper[c.uid] = true; else delete prefs.whisper[c.uid]; save(); whisperTo(); draw(); } })), how];
+/** Only these hear you while the key is down, wherever they are; the rule itself is in core/src/audio.rs. `prefs.whisper`: uid → true. What belongs to one server lies with it,
+    as `current.whisper`: { rooms: id → true, groups: id → true, boss: true for all channel commanders }. A channel is named to the server, a group is its people whom we see. */
+let whispering = new Set(), toSig = ''; const whisperSaid = new Map(), WHISPER_MAX = 60, WHISPER_ROOMS = 10; // as in `Whom`
+const aims = () => current?.whisper || {}, aimRooms = () => (state?.channels || []).filter(c => aims().rooms?.[c.id]).slice(0, WHISPER_ROOMS), aimGroups = () => (state?.sgroups || []).filter(g => aims().groups?.[g.id]);
+const reachable = () => (state?.clients || []).filter(c => c.id !== state.me && !isBot(c) && !c.bot);
+/** People by themselves, those picked by hand first. Whoever sits in a chosen channel hears it there, and must not hear it twice. */
+function aimPeople() {
+  const rooms = new Set(aimRooms().map(c => c.id)), groups = aimGroups().map(g => g.id), by = c => !!prefs.whisper[c.uid];
+  return reachable().filter(c => !rooms.has(c.channel) && (by(c) || aims().boss && c.boss || groups.some(g => c.gids?.includes(g)))).sort((a, b) => by(b) - by(a));
 }
-function whisperKey() { if (state && !confidants().length) toast(tr('کسی برای پچ‌پچ نیست؛ روی اسمش راست‌کلیک کن و «پچ‌پچ» رو روشن کن')); }
+const confidants = () => aimPeople().slice(0, WHISPER_MAX);
+/** Whom it reaches now, in words: an empty channel or a group of which nobody is here does not count. A channel we cannot look into may have somebody. */
+const aimHeard = () => { const l = reachable(); return aimRooms().filter(r => r.dark || l.some(c => c.channel === r.id)); };
+function aimText() {
+  const l = reachable(), all = aimPeople().length;
+  return [...aimHeard().map(roomTitle), ...aimGroups().filter(g => l.some(c => c.gids?.includes(g.id))).map(g => g.name), aims().boss && l.some(c => c.boss) && tr('فرمانده‌ها'), ...l.filter(c => prefs.whisper[c.uid]).map(c => c.name)].filter(Boolean).map(iso).join(tr('، ')) + (all > WHISPER_MAX ? ' ' + tr('(فقط {0} نفر از {1} نفر)', WHISPER_MAX, all) : '');
+}
+const aimed = () => aimPeople().length > 0 || aimHeard().length > 0, aimChosen = () => aimRooms().length > 0 || aimGroups().length > 0 || !!aims().boss || reachable().some(c => prefs.whisper[c.uid]);
+let aimTell = null; // refreshes the open list; true: the line is down
+function whisperTo() { if (lost) return; aimTell?.(); const ids = confidants().map(c => c.id), rooms = aimRooms().map(c => Number(c.id)), sig = ids.join() + '/' + rooms.join(); if (sig === toSig) return; toSig = sig; call('whisper_to', { ids, rooms }); drawDock(); }
+const whisperPick = () => { const b = keyBtn('whisper'); if (!prefs.keys.whisper) b.textContent = tr('انتخاب کلید'); return b; };
+/** A switch for one of them. `k`: rooms, groups or boss. False if there is no place for one more. */
+function aim2(k, id, on) {
+  if (!current) return false; if (k === 'rooms' && on && aimRooms().length >= WHISPER_ROOMS) { toast(tr('بیشتر از {0} کانال نمی‌شه', WHISPER_ROOMS)); return false; }
+  const w = current.whisper ??= {}; if (k === 'boss') { if (on) w.boss = true; else delete w.boss; } else if (on) (w[k] ??= {})[id] = true; else if (w[k]) delete w[k][id]; save(); whisperTo(); }
+function aimPerson(c, on) { if (on) prefs.whisper[c.uid] = true; else delete prefs.whisper[c.uid]; save(); whisperTo(); }
+function whisperSwitch(title, is, set) {
+  // The switch only chooses who hears it; without the key nothing changes, so the key stands right here.
+  const how = el('.how'), draw = () => how.replaceChildren(...(is() ? [el('p', {}, tr('این کلید رو نگه دار و حرف بزن. بدونش همه می‌شنون.')), whisperPick()] : []));
+  draw(); return [el('label.row', { title }, tr('پچ‌پچ'), el('input.sw', { type: 'checkbox', checked: is(), onchange: e => { if (set(e.target.checked) === false) e.target.checked = !e.target.checked; draw(); } })), how];
+}
+const whisperRow = c => whisperSwitch(tr('وقتی کلید پچ‌پچ رو نگه داری، فقط کسایی که این رو براشون روشن کردی صدات رو می‌شنون.'), () => !!prefs.whisper[c.uid], on => aimPerson(c, on));
+const roomWhisper = c => whisperSwitch(tr('وقتی کلید پچ‌پچ رو نگه داری، همه‌ی این کانال صدات رو می‌شنون.'), () => !!aims().rooms?.[c.id], on => aim2('rooms', c.id, on));
+/** Everybody it can go to, in one place. */
+function whisperList() {
+  const d = $('#dlg'), sum = el('p.hint', { role: 'status' }), box = el('.desk', { tabIndex: 0 }); let was = '';
+  const row = (t, l, on, set) => el('label.row.aim', {}, el('span', { dir: 'auto' }, t), l.length ? el('em', {}, fa(l.length)) : '', el('input.sw', { type: 'checkbox', checked: on, onchange: e => { if (state && set(e.target.checked) === false) e.target.checked = !e.target.checked; tell(); } }));
+  const part = (t, l) => l.length ? [el('h3', {}, tr(t)), ...l] : [];
+  const tell = down => {
+    if (!state || !box.isConnected && was) return; sum.textContent = down ? tr('کسی نمی‌شنوه') : aimed() ? tr('به {0} می‌رسه', aimText()) : aimChosen() ? tr('کسایی که انتخاب کردی الان اینجا نیستن.') : tr('هنوز کسی رو انتخاب نکردی.');
+    // Drawn anew only when it would look different, at the same place and with the same switch in focus.
+    const S = state, ppl = reachable(), sig = JSON.stringify([S.sgroups, S.channels.map(c => [c.id, c.name]), ppl.map(c => [c.uid, c.name, c.channel, c.boss, c.gids]), prefs.whisper, aims()]); if (sig === was) return; was = sig;
+    const top = box.scrollTop, at = [...box.querySelectorAll('input')].indexOf(document.activeElement);
+    box.replaceChildren(...part('گروه‌ها', [row(tr('فرمانده‌های کانال‌ها'), ppl.filter(c => c.boss), !!aims().boss, on => aim2('boss', 0, on)), ...(S.sgroups || []).map(g => row(g.name, ppl.filter(c => c.gids?.includes(g.id)), !!aims().groups?.[g.id], on => aim2('groups', g.id, on)))]),
+      ...part('کانال‌ها', S.channels.filter(c => !(c.depth === 0 && spacer(c.name))).map(c => row(c.name, ppl.filter(x => x.channel === c.id), !!aims().rooms?.[c.id], on => aim2('rooms', c.id, on)))),
+      ...part('آدم‌ها', ppl.filter(c => c.uid).map(c => row(c.name, [], !!prefs.whisper[c.uid], on => aimPerson(c, on)))));
+    box.scrollTop = top; if (at >= 0) box.querySelectorAll('input')[at]?.focus({ preventScroll: true });
+  };
+  tell(); d.classList.add('own'); d.replaceChildren(el('h2', {}, tr('پچ‌پچ با کی؟')), el('label.row', {}, tr('کلیدی که نگه می‌داری'), whisperPick()), box, sum, el('.acts', {}, el('button.go', { type: 'button', onclick: () => d.close() }, tr('بستن'))));
+  aimTell = tell; d.onclose = () => { d.classList.remove('own'); aimTell = null; }; if (!d.open) d.showModal();
+}
+function whisperKey() { if (state && !aimed()) toast(aimChosen() ? tr('کسایی که انتخاب کردی الان اینجا نیستن.') : tr('کسی برای پچ‌پچ نیست؛ روی اسمش راست‌کلیک کن و «پچ‌پچ» رو روشن کن')); }
 function onWhispers(ids) {
   for (const id of ids) { const c = peers.get(id), k = c?.uid || id; if (!c || whispering.has(id) || Date.now() - (whisperSaid.get(k) ?? 0) < 30000) continue; whisperSaid.set(k, Date.now()); const t = tr('{0} داره باهات پچ‌پچ می‌کنه', iso(c.name)); toast(t); note('channel', t, 'ear'); }
   whispering = new Set(ids); if (state) { drawTiles(false); overlay(); }
@@ -113,4 +153,4 @@ function teams() {
     can ? el('button.text', { type: 'button', onclick: back }, tr('همه رو برگردون')) : '', el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال'))));
   deal(); d.onclose = () => d.classList.remove('own'); d.showModal();
 }
-function moreMenu(at) { const p = $('#pop'), b = (t, f) => el('button.text', { onclick: () => { p.hidePopover(); f(); } }, t); p.replaceChildren(b(tr('عکس'), pickShot), b(tr('رأی‌گیری'), startVote), b(tr('تیم‌کشی'), teams), b(tr('چی گفت؟'), sayAgain)); place(p, at); }
+function moreMenu(at) { const p = $('#pop'), b = (t, f) => el('button.text', { onclick: () => { p.hidePopover(); f(); } }, t); p.replaceChildren(b(tr('عکس'), pickShot), b(tr('رأی‌گیری'), startVote), b(tr('تیم‌کشی'), teams), b(tr('پچ‌پچ با کی؟'), whisperList), b(tr('چی گفت؟'), sayAgain)); place(p, at); }

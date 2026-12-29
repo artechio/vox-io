@@ -478,9 +478,11 @@ impl Connection {
 		let client = self.get_mut_client(client_id)?;
 
 		if let Some(is_away) = msg.is_away {
-			if is_away != client.away_message.is_some() {
-				let away =
-					if is_away { Some(msg.away_message.clone().unwrap_or_default()) } else { None };
+			// Vox I/O: another text for somebody who is already away counts, too.
+			let away = is_away.then(|| {
+				msg.away_message.clone().or_else(|| client.away_message.clone()).unwrap_or_default()
+			});
+			if away != client.away_message {
 				events.push(Event::PropertyChanged {
 					id: PropertyId::ClientAwayMessage(client_id),
 					old: PropertyValue::OptionString(client.away_message.take()),

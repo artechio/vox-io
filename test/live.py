@@ -178,6 +178,25 @@ async def watch(q, a, u):
     # moved out of the channel it arrived in, it still sees who is there
     await until_(lambda: h.evaluate("n=>state.clients.some(c=>c.name===n)&&!state.channels.some(c=>c.dark)", a.name), 'still seen'); q(f'clientmove clid={clid} cid=1')
     await h.evaluate("()=>{deskTab='people';manage()}"); await until(h, "()=>$('.desk').textContent.includes('does not show')"); await h.click('#dlg [data-k=log]'); await until(h, "()=>$('.desk').textContent.includes('does not show')"); await u.shut()
+async def chief(q, a, u):
+    """A commander, words for being away and for asking to talk, the button of the server, and a whisper that a whole channel hears."""
+    g, h = a.g, u.g; see = lambda f: g.evaluate("([n,f])=>state.clients.find(c=>c.name===n)?.[f]", [u.name, f]); sg, ch = q('serverinfo')[0]['virtualserver_default_server_group'], chan(q, 'Quiet')['cid']
+    for n in ('b_client_use_channel_commander', 'b_client_request_talker', 'b_client_ignore_antiflood'): q(f'servergroupaddperm sgid={sg} permsid={n} permvalue=1 permnegated=0 permskip=0')
+    await asyncio.sleep(1); clid = person(q, u.name)['clid']; info = lambda: q(f"clientinfo clid={person(q, u.name)['clid']}")[0]
+    await u.menu('.who.me', 'Become channel commander'); await until_(lambda: see('boss'), 'commander'); assert info()['client_is_channel_commander'] == '1'; await until_(lambda: g.evaluate("()=>!!document.querySelector('.who .boss')"), 'the star')
+    await u.menu('.who.me', 'with a message'); await h.fill('#dlg input', 'شام می‌خورم | back'); await h.click('#dlg .go'); await until_(lambda: info()['client_away_message'] == 'شام می‌خورم | back', 'away'); await u.menu('.who.me', 'Change the message'); await h.fill('#dlg input', 'later'); await h.click('#dlg .go'); await until_(lambda: g.evaluate("n=>state.clients.find(c=>c.name===n)?.away==='later'", u.name), 'another word'); await u.menu('.who.me', "I'm back"); await until_(lambda: info()['client_away'] == '0', 'back')
+    # longer than the server takes: cut, not refused again and again
+    await h.evaluate("()=>net({op:'away',on:true,text:'x'.repeat(200)})"); await until_(lambda: info()['client_away_message'] == 'x' * 80, 'cut'); await h.evaluate("()=>net({op:'away',on:false,text:''})")
+    q(f'channeledit cid={ch} channel_needed_talk_power=50')
+    try:
+        await h.evaluate("c=>net({op:'join',channel:Number(c)})", ch); await until_(lambda: h.evaluate('c=>mine().channel===c', ch), 'there'); await h.evaluate('()=>void beg()'); await h.fill('#dlg input', 'one question'); await h.click('#dlg .go'); await until_(lambda: see('begs'), 'asked'); assert await see('begs') == 'one question'
+        await g.evaluate("i=>net({op:'grant',id:i,on:true})", int(clid)); await until_(lambda: h.evaluate("()=>mine().granted"), 'granted'); assert await see('boss'), 'a commander no more after a move'
+    finally: q(f'channeledit cid={ch} channel_needed_talk_power=0')
+    await g.evaluate("()=>{deskTab='server';manage()}"); await g.click('summary >> text=Server button'); i = g.locator('details', has=g.locator('summary >> text=Server button')).locator('input'); await i.nth(0).fill('Our | shop'); await i.nth(1).fill('https://shop.example/a?b=1&c=2'); await g.click('.desk .go')
+    try: await until_(lambda: h.is_visible('#hostBtn'), 'the button'); assert await h.inner_text('#hostBtn') == 'Our | shop' and q('serverinfo')[0]['virtualserver_hostbutton_url'] == 'https://shop.example/a?b=1&c=2'
+    finally: q('serveredit virtualserver_hostbutton_url= virtualserver_hostbutton_tooltip= virtualserver_hostbutton_gfx_url=')
+    await until_(lambda: h.evaluate("()=>$('#hostBtn').hidden"), 'gone'); await a.shut()
+    await u.menu('.who.me', 'Stop being'); await until_(lambda: info()['client_is_channel_commander'] == '0', 'no more'); q(f'servergroupdelperm sgid={sg} permsid=b_client_ignore_antiflood'); await h.evaluate("()=>net({op:'join',channel:1})")
 async def pictures(q, a, u):
     """Icons of a channel, a group and the server; the banner."""
     import base64; g = a.g
@@ -255,6 +274,25 @@ async def talking(q, a, u):
         for p in (a, u, x): await until_(lambda: p.g.evaluate("()=>[...document.querySelectorAll('.vote em')].map(e=>e.textContent).join()==='0,2'"), 'counted by ' + p.name)
         assert await x.call_('again', {}) is True
     finally: await a.call_('key', {'whisper': True, 'down': False}); await a.g.evaluate("()=>{prefs.whisper={};whisperTo()}"); a.broken += x.broken + x.g.errs; await x.end()
+async def aims(q, a, u):
+    """A whisper to a whole channel, to commanders and to a group, with real sound: loud for them, silence for everybody else, aloud for nobody."""
+    x = await One().start(a.b, 'Third'); await x.join(); ch = chan(q, 'Quiet')['cid']; g = a.g; heard = lambda p: any(e[0] == 'whispers' and e[1] for e in p.events)
+    sg, new = q('serverinfo')[0]['virtualserver_default_server_group'], None
+    try:
+        q(f'servergroupaddperm sgid={sg} permsid=b_client_use_channel_commander permvalue=1 permnegated=0 permskip=0'); new = q(f'servergroupcopy ssgid={sg} tsgid=0 name=Ears type=1')[0]['sgid']; # whoever gets a group loses the default one
+        q(f"servergroupaddclient sgid={new} cldbid={person(q, u.name)['client_database_id']}")
+        for p in (a, u, x): await p.g.evaluate("()=>{prefs.audio.mode='ptt';call('set_audio',{cfg:prefs.audio})}")
+        await until_(lambda: x.g.evaluate("()=>mic.inOk&&mic.outOk"), 'devices open'); await u.g.evaluate("c=>{net({op:'join',channel:Number(c)});net({op:'commander',on:true})}", ch)
+        await until_(lambda: g.evaluate("([n,c,s])=>{const p=state.clients.find(c=>c.name===n);return p.channel===c&&p.boss&&p.gids.includes(s)}", [u.name, ch, int(new)]), 'in its place')
+        for what, on in (('a channel', f"aim2('rooms','{ch}',true)"), ('commanders', "aim2('boss',0,true)"), ('a group', f"aim2('groups',{new},true)"), ('all three at once', f"aim2('rooms','{ch}',true);aim2('boss',0,true);aim2('groups',{new},true)"), ('nobody', '')):
+            await g.evaluate(f"()=>{{prefs.whisper={{}};delete current.whisper;whisperTo();{on}}}"); await asyncio.sleep(.3)
+            for p in (u, x): p.events.clear()
+            await a.call_('key', {'whisper': True, 'down': True}); await (asyncio.sleep(1) if not on else until_(lambda: heard(u), 'whispered to ' + what)); near, far = await speak(a, (u, x), 'aims'); print(f'   {what}: {max(near):.0f} dB where it should, {max(far):.0f} dB where not')
+            assert (max(near) > -30) == bool(on) and max(far) < -80 and not heard(x), what; await a.call_('key', {'whisper': True, 'down': False}); await asyncio.sleep(.8)
+    finally:
+        await a.call_('key', {'whisper': True, 'down': False}); await g.evaluate("()=>{delete current.whisper;whisperTo()}"); await u.g.evaluate("()=>{net({op:'commander',on:false});net({op:'join',channel:1})}")
+        if new: q(f'servergroupdel sgid={new} force=1')
+        a.broken += x.broken + x.g.errs; await x.end()
 async def voice(q, a, u):
     """Real sound from one microphone to the other one's ears. The recording stays for listening and measuring."""
     for p in (a, u): await p.g.evaluate("()=>{prefs.audio.mode='voice';call('set_audio',{cfg:prefs.audio})}")
@@ -277,15 +315,16 @@ def wall(how):
 async def lost(q, a, u):
     """The line is cut and comes back; with `LIVE_CUT=1` only, since it takes root and iptables."""
     if not os.environ.get('LIVE_CUT'): return print('   skipped: no LIVE_CUT')
-    ch = chan(q, 'Quiet')['cid']; await u.g.evaluate("c=>net({op:'join',channel:Number(c)})", ch); await until_(lambda: person(q, u.name)['cid'] == ch, 'moved'); atexit.register(wall, '-D'); ok = lambda x: x.g.evaluate("()=>!lost&&!!state&&!!mine()")
+    ch = chan(q, 'Quiet')['cid']; await u.g.evaluate("c=>net({op:'join',channel:Number(c)})", ch); await until_(lambda: person(q, u.name)['cid'] == ch, 'moved'); atexit.register(wall, '-D'); ok = lambda x: x.g.evaluate("()=>!lost&&!!state&&!!mine()"); await a.g.evaluate("()=>net({op:'commander',on:true})")
     for cut in (12, 40):
         try: wall('-I'); await asyncio.sleep(cut); gone = not await ok(u); print(f'   cut for {cut} s, noticed: {gone}'); assert gone == (cut > 30)
         finally: wall('-D')
-        t = time.time(); await until_(lambda: ok(u), 'back', 60); print(f'   back after {time.time() - t:.0f} s'); await until_(lambda: ok(a), 'the other one, too', 60); await until_(lambda: person(q, u.name)['cid'] == ch, 'in the same channel', 10)
+        t = time.time(); await until_(lambda: ok(u), 'back', 60); print(f'   back after {time.time() - t:.0f} s'); await until_(lambda: ok(a), 'the other one, too', 60); await until_(lambda: person(q, u.name)['cid'] == ch, 'in the same channel', 10); await until_(lambda: person(q, a.name) and q(f"clientinfo clid={person(q, a.name)['clid']}")[0]['client_is_channel_commander'] == '1', 'still a commander', 10)
+    await a.g.evaluate("()=>net({op:'commander',on:false})")
 
 async def told(q, a, u):
     """What the server and its programs say: kicks and bans with a reason, its message, a private word, rooms that are closed or full, who has priority."""
-    await asyncio.sleep(4); g, h = a.g, u.g; note = lambda x, k='server': x.g.evaluate("k=>(chats.get(k)||[]).slice(-6).map(m=>m.text+(m.ev?.end||'')).join(' / ').replace(/[\\u2068\\u2069]/g,'')", k); who = lambda: g.evaluate("n=>state.clients.find(c=>c.name===n)?.id", u.name); ch = chan(q, 'Quiet')['cid']; q('bandelall')
+    await asyncio.sleep(8); g, h = a.g, u.g; note = lambda x, k='server': x.g.evaluate("k=>(chats.get(k)||[]).slice(-6).map(m=>m.text+(m.ev?.end||'')).join(' / ').replace(/[\\u2068\\u2069]/g,'')", k); who = lambda: g.evaluate("n=>state.clients.find(c=>c.name===n)?.id", u.name); ch = chan(q, 'Quiet')['cid']; q('bandelall')
     async def again(): await u.leave(); await u.shut(); await asyncio.sleep(1); await u.join(); await asyncio.sleep(2.5)
     await h.evaluate("c=>net({op:'join',channel:Number(c)})", ch); await until_(lambda: person(q, u.name)['cid'] == ch, 'moved'); await g.evaluate("i=>net({op:'kick',id:i,server:false,text:'too loud'})", await who())
     await until_(lambda: person(q, u.name)['cid'] != ch, 'out of the room'); await asyncio.sleep(.5); n, m = await note(u, 'channel'), await note(a); assert f'You were kicked from Quiet ({a.name}): too loud' in n and 'You moved' not in n.split('kicked')[1], n; assert f'was kicked from the channel ({a.name}): too loud' in m, m
@@ -314,7 +353,7 @@ async def stopped(q, a, u):
     finally: q('serverstart sid=1'); q('use sid=1')
     for x in (a, u): await until_(lambda: x.g.evaluate("()=>!lost&&!!state"), 'back', 60)
 
-ALL = (channels, drag, groups, roles, watch, pictures, files, letters, rules, faces, talking, voice, bot, friends, told, stopped, lost)
+ALL = (channels, drag, groups, roles, watch, chief, pictures, files, letters, rules, faces, talking, aims, voice, bot, friends, told, stopped, lost)
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files']); q = Query(); q('bandelall'); q('serveredit virtualserver_antiflood_points_needed_ip_block=100000'); a, u = await One().start(b, 'Boss'), await One().start(b, 'Guest'); await a.join(); await u.join()
@@ -325,7 +364,7 @@ async def main():
         for f in ALL:
             if sys.argv[1:] and f.__name__ not in sys.argv[1:]: continue
             t = time.time(); ran += 1
-            if f in (talking, voice, bot) and not SOUND: print(f'{f.__name__}: left out, no LIVE_SOUND'); continue
+            if f in (talking, aims, voice, bot) and not SOUND: print(f'{f.__name__}: left out, no LIVE_SOUND'); continue
             try: await f(q, a, u); r = 'ok'
             except Exception as e:
                 import traceback; os.environ.get('LIVE_TRACE') and traceback.print_exc(); l = [x for x in traceback.extract_tb(e.__traceback__) if x.filename == __file__ and x.name == f.__name__]; r = f'FAILED line {l[-1].lineno if l else "?"} {str(e)[:400]} | {[await x.g.evaluate("()=>told.slice(-4)") for x in (a, u)]}'

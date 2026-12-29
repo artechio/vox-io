@@ -1,5 +1,12 @@
 # What is new
 
+## 0.24.0
+- Whisper to a whole channel or group
+- Channel commanders, with a star beside the name
+- Your own message for “I’m away”
+- Say why when you ask to talk
+- A button for the server, with a link the admin chooses
+
 ## 0.23.0
 - Everybody who was ever on the server
 - The server’s log: who did what
