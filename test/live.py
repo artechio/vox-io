@@ -247,7 +247,38 @@ async def lost(q, a, u):
         finally: wall('-D')
         t = time.time(); await until_(lambda: ok(u), 'back', 60); print(f'   back after {time.time() - t:.0f} s'); await until_(lambda: ok(a), 'the other one, too', 60); await until_(lambda: person(q, u.name)['cid'] == ch, 'in the same channel', 10)
 
-ALL = (channels, drag, groups, roles, pictures, files, letters, rules, faces, talking, voice, bot, friends, lost)
+async def told(q, a, u):
+    """What the server and its programs say: kicks and bans with a reason, its message, a private word, rooms that are closed or full, who has priority."""
+    g, h = a.g, u.g; note = lambda x, k='server': x.g.evaluate("k=>(chats.get(k)||[]).slice(-6).map(m=>m.text+(m.ev?.end||'')).join(' / ').replace(/[\\u2068\\u2069]/g,'')", k); who = lambda: g.evaluate("n=>state.clients.find(c=>c.name===n)?.id", u.name); ch = chan(q, 'Quiet')['cid']; q('bandelall')
+    async def again(): await u.leave(); await u.shut(); await asyncio.sleep(1); await u.join(); await asyncio.sleep(2.5)
+    await h.evaluate("c=>net({op:'join',channel:Number(c)})", ch); await until_(lambda: person(q, u.name)['cid'] == ch, 'moved'); await g.evaluate("i=>net({op:'kick',id:i,server:false,text:'too loud'})", await who())
+    await until_(lambda: person(q, u.name)['cid'] != ch, 'out of the room'); await asyncio.sleep(.5); n, m = await note(u, 'channel'), await note(a); assert f'You were kicked from Quiet ({a.name}): too loud' in n and 'You moved' not in n.split('kicked')[1], n; assert f'was kicked from the channel ({a.name}): too loud' in m, m
+    # a program that is in no list
+    b = Query(); b('servernotifyregister event=textprivate'); b(f"sendtextmessage targetmode=1 target={person(q, u.name)['clid']} msg=who\\sare\\syou"); await until_(lambda: h.evaluate("()=>[...chats].some(([k,l])=>typeof k==='number'&&l.some(m=>m.text==='who are you'))"), 'a word from a program')
+    await h.evaluate("()=>{openChat([...chats].find(([k,l])=>l.some(m=>m.text==='who are you'))[0]);$('#sayIn').value='a friend';$('#say').requestSubmit()}"); print('   it hears:', next(l for l in iter(b.line, '') if 'notifytextmessage' in l and 'friend' in l)[:60]); b.s.close()
+    # closed to the eyes, and full
+    q(f'channeladdperm cid={ch} permsid=i_channel_needed_subscribe_power permvalue=75'); lim = chan(q, 'Dota')['cid']; q(f'channeledit cid={lim} channel_maxclients=1 channel_flag_maxclients_unlimited=0'); await g.evaluate("c=>net({op:'join',channel:Number(c)})", lim)
+    try:
+        await again(); r = await h.evaluate("([a,b])=>[a,b].map(i=>$(`.room[data-room=\"${i}\"]`)).map(e=>[!!e.querySelector('.dark'),e.querySelector('em')?.textContent,!!e.querySelector('.max')])", [ch, lim]); assert r == [[True, None, False], [False, '1/1', True]], r; assert not await g.evaluate("()=>!!document.querySelector('.room .dark')")
+        db = person(q, a.name)['client_database_id']; q(f'clientaddperm cldbid={db} permsid=b_client_is_priority_speaker permvalue=1 permskip=0'); await until_(lambda: h.evaluate("n=>state.clients.find(c=>c.name===n).first", a.name), 'priority'); q(f'clientdelperm cldbid={db} permsid=b_client_is_priority_speaker')
+    finally: q(f'channeldelperm cid={ch} permsid=i_channel_needed_subscribe_power'); q(f'channeledit cid={lim} channel_flag_maxclients_unlimited=1')
+    # the message for everybody, set in the app
+    await g.evaluate("()=>{deskTab='server';manage()}"); await g.click('summary >> text=Message on arrival'); await g.locator('details[open] textarea').fill('We are\nback'); await g.locator('details[open] select').last.select_option('1'); await g.click('.desk .go'); await until_(lambda: q('serverinfo')[0]['virtualserver_hostmessage_mode'] == '1', 'set'); await a.shut()
+    try:
+        await again(); assert 'We are' in await note(u); assert not await h.evaluate("()=>$('#dlg').open"); q('serveredit virtualserver_hostmessage_mode=2'); await again(); assert 'back' in await h.inner_text('#dlg .host'); await h.click('#dlg .go')
+        q('serveredit virtualserver_hostmessage_mode=3'); await u.leave(); await h.evaluate("()=>enterServer(prefs.servers[0])"); await until(h, "()=>$('#dlg').open&&!state"); await asyncio.sleep(2); print('   with 3:', repr(await h.inner_text('#dlg')), repr(await h.inner_text('#helloMsg'))); assert not [c for c in q('clientlist') if c['client_nickname'] == u.name]
+    finally: q('serveredit virtualserver_hostmessage_mode=0 virtualserver_hostmessage='); await u.shut()
+    await u.join(); await asyncio.sleep(2.5); await g.evaluate("i=>net({op:'ban',id:i,secs:600,text:'cheating'})", await who()); await until_(lambda: h.evaluate("()=>!state"), 'banned'); n, m = await h.inner_text('#helloMsg'), await note(a); print('   banned, told:', repr(n)); assert '10 minutes' in n and 'cheating' in n and a.name in n; assert 'cheating' in m and '10 minutes' in m, m
+    q('bandelall'); await asyncio.sleep(1); await u.join()
+async def stopped(q, a, u):
+    """The server is shut down with a word, and comes back."""
+    q('serverstop sid=1 reasonmsg=New\\sdisk')
+    try:
+        for x in (a, u): await until_(lambda: x.g.evaluate("()=>lost&&$('#net').textContent.includes('shut down')&&chats.get('server').some(m=>m.text.includes('New disk'))"), 'told ' + x.name)
+    finally: q('serverstart sid=1'); q('use sid=1')
+    for x in (a, u): await until_(lambda: x.g.evaluate("()=>!lost&&!!state"), 'back', 60)
+
+ALL = (channels, drag, groups, roles, pictures, files, letters, rules, faces, talking, voice, bot, friends, told, stopped, lost)
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files']); q = Query(); q('bandelall'); q('serveredit virtualserver_antiflood_points_needed_ip_block=100000'); a, u = await One().start(b, 'Boss'), await One().start(b, 'Guest'); await a.join(); await u.join()

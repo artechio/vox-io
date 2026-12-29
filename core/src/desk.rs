@@ -4,7 +4,7 @@ use crate::Emit;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use time::Duration;
-use tsclientlib::{messages::{c2s, s2c::InMessage}, ChannelGroupId, ChannelId, ClientDbId, Codec, Connection, Error, GroupType, MessageHandle, OutCommandExt, ServerGroupId, TokenType};
+use tsclientlib::{messages::{c2s, s2c::InMessage}, ChannelGroupId, ChannelId, ClientDbId, Codec, Connection, Error, GroupType, HostMessageMode, MessageHandle, OutCommandExt, ServerGroupId, TokenType};
 
 /// Only what is given is changed.
 #[derive(Debug, Default, Deserialize)]
@@ -29,7 +29,7 @@ pub enum Ask {
     Ban { #[serde(default)] uid: String, #[serde(default)] ip: String, #[serde(default)] name: String, secs: u32, #[serde(default)] text: String },
     Complaints, Settle { target: u64, from: u64 },
     Keys, KeyNew { group: u64, #[serde(default)] channel: u64, #[serde(default)] text: String }, KeyDrop { key: String },
-    Server, ServerSet { name: Option<String>, welcome: Option<String>, slots: Option<u16>, password: Option<String>, /** The picture, where a click on it leads, and after how many seconds it is fetched anew. */ banner: Option<String>, link: Option<String>, every: Option<u32> },
+    Server, ServerSet { name: Option<String>, welcome: Option<String>, slots: Option<u16>, password: Option<String>, /** The picture, where a click on it leads, and after how many seconds it is fetched anew. */ banner: Option<String>, link: Option<String>, every: Option<u32>, /** What everybody is told when they come in, and how: 0 not at all, 1 a line, 2 a window, 3 a window and out again. */ host: Option<String>, host_mode: Option<u8> },
     /// The permissions there are, with what the server says about them.
     Names, Perms { of: Of, id: u64, /** Only for `There`. */ #[serde(default)] channel: u64 },
     /// By name, never by number: a list that is counted wrongly must not give somebody another right than the one on the screen.
@@ -101,7 +101,7 @@ fn send(con: &mut Connection, a: Ask) -> Result<(MessageHandle, What), Error> {
         Ask::KeyNew { group, channel, text } => (out!(OutTokenAddRequestMessage, c2s::OutTokenAddRequestPart { token_type: if channel == 0 { TokenType::ServerGroup } else { TokenType::ChannelGroup }, token_id1: group, token_id2: ChannelId(channel), token_description: some(&text), token_custom_set: None }), What::KeyNew),
         Ask::KeyDrop { key } => (out!(OutTokenDeleteMessage, c2s::OutTokenDeletePart { token: key.as_str().into() }), What::Plain),
         Ask::Server => (c2s::OutServerVariablesRequestMessage::new().send_with_result(con)?, What::Server),
-        Ask::ServerSet { name, welcome, slots, password, banner, link, every } => (out!(OutServerEditMessage, c2s::OutServerEditPart { hostbanner_gfx_url: banner.map(Into::into), hostbanner_url: link.map(Into::into), hostbanner_gfx_interval: every.map(|s| Duration::seconds(s.into())), name: name.map(Into::into), welcome_message: welcome.map(Into::into), max_clients: slots, password: secret(&password).1, ..nothing() }), What::Plain),
+        Ask::ServerSet { name, welcome, slots, password, banner, link, every, host, host_mode } => (out!(OutServerEditMessage, c2s::OutServerEditPart { hostmessage: host.map(Into::into), hostmessage_mode: host_mode.map(|m| match m { 1 => HostMessageMode::Log, 2 => HostMessageMode::Modal, 3 => HostMessageMode::Modalquit, _ => HostMessageMode::None }), hostbanner_gfx_url: banner.map(Into::into), hostbanner_url: link.map(Into::into), hostbanner_gfx_interval: every.map(|s| Duration::seconds(s.into())), name: name.map(Into::into), welcome_message: welcome.map(Into::into), max_clients: slots, password: secret(&password).1, ..nothing() }), What::Plain),
         Ask::FileDrop { channel, path, password } => (out!(OutDeleteFileMessage, c2s::OutDeleteFilePart { channel_id: ChannelId(channel), channel_password: pass(password), name: path.as_str().into() }), What::Plain),
         Ask::Names => (c2s::OutPermListRequestMessage::new().send_with_result(con)?, What::Names),
         Ask::Perms { of, id, channel } => (match of {
@@ -224,7 +224,7 @@ impl Desk {
         if o.what == What::Names { self.count = 0; let guess = code.is_some() || rows.is_empty(); let all = if guess { names() } else { rows }; emit("admin", json!({ "no": o.no, "ok": true, "code": null, "data": all, "guess": guess })); return true; }
         let data = match o.what {
             What::About(ch) if code.is_none() => { self.late.push((o.no, ch, std::time::Instant::now())); self.look(con, emit); return true; }
-            What::Server => s.map_or(json!(null), |s| { let v = &s.server; json!({ "name": v.name, "welcome": v.welcome_message, "slots": v.max_clients, "banner": v.hostbanner_gfx_url, "link": v.hostbanner_url, "every": v.hostbanner_gfx_interval.whole_seconds(), "locked": v.optional_data.as_ref().is_some_and(|o| o.has_password), "up": v.optional_data.as_ref().map(|o| o.uptime.whole_seconds()), "version": v.version.split_whitespace().next(), "os": v.platform }) }),
+            What::Server => s.map_or(json!(null), |s| { let v = &s.server; json!({ "name": v.name, "welcome": v.welcome_message, "slots": v.max_clients, "banner": v.hostbanner_gfx_url, "link": v.hostbanner_url, "host": v.hostmessage, "host_mode": how(v.hostmessage_mode), "every": v.hostbanner_gfx_interval.whole_seconds(), "locked": v.optional_data.as_ref().is_some_and(|o| o.has_password), "up": v.optional_data.as_ref().map(|o| o.uptime.whole_seconds()), "version": v.version.split_whitespace().next(), "os": v.platform }) }),
             _ => json!(rows),
         };
         if code.is_some() { emit("admin", json!({ "no": o.no, "ok": false, "code": code, "data": data, "lack": lack })); } else { say(emit, o.no, None, data); } true
@@ -240,6 +240,9 @@ fn say(emit: &Emit, no: u32, code: Option<String>, data: Value) { emit("admin", 
 fn nothing() -> c2s::OutServerEditPart<'static> {
     c2s::OutServerEditPart { server_id: None, name: None, welcome_message: None, max_clients: None, password: None, hostmessage: None, hostmessage_mode: None, hostbanner_url: None, hostbanner_gfx_url: None, hostbanner_gfx_interval: None, hostbutton_tooltip: None, hostbutton_url: None, hostbutton_gfx_url: None, icon: None, reserved_slots: None, hostbanner_mode: None, nickname: None, max_download_bandwidth_total: None, max_upload_bandwidth_total: None, download_quota: None, upload_quota: None, antiflood_points_tick_reduce: None, antiflood_points_to_command_block: None, antiflood_points_to_ip_block: None, codec_encryption_mode: None, needed_identity_security_level: None, default_server_group: None, default_channel_group: None, default_channel_admin_group: None, complain_autoban_count: None, complain_autoban_time: None, complain_remove_time: None, min_clients_in_channel_before_forced_silence: None, priority_speaker_dimm_modificator: None, phonetic_name: None, temp_channel_default_delete_delay: None, weblist_enabled: None, log_client: None, log_query: None, log_channel: None, log_permissions: None, log_server: None, log_filetransfer: None }
 }
+
+/// How the message of the server is shown, as a number for the page.
+pub fn how(m: HostMessageMode) -> u8 { match m { HostMessageMode::None => 0, HostMessageMode::Log => 1, HostMessageMode::Modal => 2, HostMessageMode::Modalquit => 3 } }
 
 #[cfg(test)]
 mod tests {

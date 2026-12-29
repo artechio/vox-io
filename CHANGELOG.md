@@ -1,5 +1,14 @@
 # What is new
 
+## 0.22.0
+- Why somebody was kicked or banned, and for how long
+- Answer the bots of a server
+- The server’s message when you come in
+- Channels you can’t look into have a sign
+- A server that shuts down says so, and why
+- How full a channel is, right in the list
+- Priority speakers: when they talk, the others go quiet
+
 ## 0.21.0
 - Move channels with the mouse
 - Groups, roles and every permission

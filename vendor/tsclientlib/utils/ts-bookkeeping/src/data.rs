@@ -356,7 +356,7 @@ impl Connection {
 				id: PropertyId::ChannelMaxClients(channel_id),
 				old: PropertyValue::OptionMaxClients(channel.max_clients.take()),
 				invoker: msg.get_invoker(),
-				extra: ExtraInfo { reason: Some(msg.reason), channel: None },
+				extra: ExtraInfo { reason: Some(msg.reason), ..ExtraInfo::default() },
 			});
 			channel.max_clients = Some(ch);
 		}
@@ -376,7 +376,7 @@ impl Connection {
 				id: PropertyId::ChannelMaxFamilyClients(channel_id),
 				old: PropertyValue::OptionMaxClients(channel.max_family_clients.take()),
 				invoker: msg.get_invoker(),
-				extra: ExtraInfo { reason: Some(msg.reason), channel: None },
+				extra: ExtraInfo { reason: Some(msg.reason), ..ExtraInfo::default() },
 			});
 			channel.max_family_clients = Some(ch_fam);
 		}
@@ -429,7 +429,7 @@ impl Connection {
 			id: PropertyId::ChannelChannelType(channel_id),
 			old: PropertyValue::ChannelType(channel.channel_type),
 			invoker: msg.get_invoker(),
-			extra: ExtraInfo { reason: Some(msg.reason), channel: None },
+			extra: ExtraInfo { reason: Some(msg.reason), ..ExtraInfo::default() },
 		});
 		channel.channel_type = typ;
 		Ok(())
@@ -596,7 +596,7 @@ impl Connection {
 				id: PropertyId::Client(id),
 				old: PropertyValue::Client(self.clients.remove(&id).unwrap()),
 				invoker: None,
-				extra: ExtraInfo { reason: Some(Reason::Subscription), channel: None },
+				extra: ExtraInfo { reason: Some(Reason::Subscription), ..ExtraInfo::default() },
 			});
 		}
 		Ok(())

@@ -139,15 +139,15 @@ pub enum Error {
 }
 
 /// The reason for a temporary disconnect.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum TemporaryDisconnectReason {
 	/// Timed out because the server did not respond to packets in time.
 	Timeout(&'static str),
 	/// The server terminated our connection because it shut down.
 	///
 	/// This corresponds to the `Serverstop` and `ClientdisconnectServerShutdown` reasons.
-	/// This often happens on server restarts, so the connection will try to reconnect.
-	Serverstop,
+	/// This often happens on server restarts, so the connection will try to reconnect. With what the server said, which may be empty.
+	Serverstop(String),
 }
 
 pub trait OutCommandExt {
@@ -1924,7 +1924,9 @@ impl ConnectedConnection {
 						msg.reason,
 						Some(Reason::Serverstop) | Some(Reason::ClientdisconnectServerShutdown)
 					) {
-					return Some(TemporaryDisconnectReason::Serverstop);
+					return Some(TemporaryDisconnectReason::Serverstop(
+						msg.reason_message.as_ref().map(|s| s.to_string()).unwrap_or_default(),
+					));
 				}
 			}
 		} else if let InMessage::ClientMoved(msg) = &msg {

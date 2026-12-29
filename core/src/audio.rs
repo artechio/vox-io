@@ -94,16 +94,37 @@ impl Mix {
     pub fn leave(&mut self) { self.handler.reset(); self.volumes.clear(); self.levels.clear(); self.clean.clear(); self.seats.clear(); }
 }
 
+/// Some go down while somebody else talks.
+#[derive(Default)]
+struct Dip {
+    /// Pieces in which somebody was heard, for how many the others stay down, and how far down they are.
+    said: u32,
+    hush: u32,
+    low: (f32, f32),
+}
+impl Dip {
+    /// From and to for the next 10 ms: down within 0.15 s, held for a second between two sentences, slowly back.
+    fn step(&mut self, on: bool, talk: bool) {
+        self.said = if talk { (self.said + 1).min(6) } else { self.said.saturating_sub(1) };
+        self.hush = if on && self.said >= 4 { 100 } else if on { self.hush.saturating_sub(1) } else { 0 };
+        let was = self.low.1; self.low = (was, if self.hush > 0 { (was + 1.0 / 15.0).min(1.0) } else { (was - 1.0 / 90.0).max(0.0) });
+    }
+    /// The same as loudness, when the lowest is `to`.
+    fn gain(&self, to: f32) -> (f32, f32) { (1.0 - (1.0 - to) * self.low.0, 1.0 - (1.0 - to) * self.low.1) }
+}
+fn slide(x: &mut [f32], (a, b): (f32, f32)) { if a == 1.0 && b == 1.0 { return; } let n = x.len().max(1) as f32; for (i, v) in x.iter_mut().enumerate() { *v *= a + (b - a) * i as f32 / n; } }
+
 /// Noise removal for what others send. Music would be destroyed by it, and Vox I/O has cleaned its own voice already.
 #[derive(Default)]
 pub struct Clean {
     pub on: bool,
     pub no_music: bool,
     pub duck: bool,
-    /// Pieces in which somebody was heard, for how many the music stays down, and how far down it is.
-    said: u32,
-    hush: u32,
-    low: (f32, f32),
+    music_dip: Dip,
+    /// Priority speakers: while one of them talks everybody else goes down to `dim`, as the server wants it.
+    pub first: HashSet<ClientId>,
+    pub dim: f32,
+    first_dip: Dip,
     pub no_fx: bool,
     /// People whose soundboard is off here.
     pub board_off: HashSet<ClientId>,
@@ -149,7 +170,7 @@ impl Clean {
     }
     /// Speech in a channel of music quality may have come in before that was known.
     pub fn sure(&mut self) { let (p, v) = (&self.plain, &self.vox); self.bots.retain(|i| !p.contains(i) && !v.contains(i)); }
-    pub fn forget(&mut self, id: &ClientId) { self.bots.remove(id); self.ours.remove(id); self.heard.remove(id); self.plain.remove(id); self.board_off.remove(id); self.pick.remove(id); self.vox.remove(id); self.raw.remove(id); self.undo_pick.remove(id); self.music.remove(id); self.den.remove(id); self.back.remove(id); self.bright.remove(id); }
+    pub fn forget(&mut self, id: &ClientId) { self.bots.remove(id); self.ours.remove(id); self.heard.remove(id); self.plain.remove(id); self.board_off.remove(id); self.pick.remove(id); self.vox.remove(id); self.raw.remove(id); self.first.remove(id); self.undo_pick.remove(id); self.music.remove(id); self.den.remove(id); self.back.remove(id); self.bright.remove(id); }
     pub fn brighten(&mut self, id: ClientId, on: bool) { if on { self.bright.entry(id).or_default(); } else { self.bright.remove(&id); } }
     pub fn undo_echo(&mut self, id: ClientId, on: Option<bool>) { match on { Some(v) => { self.undo_pick.insert(id, v); } None => { self.undo_pick.remove(&id); } } self.back.remove(&id); }
     /// Is anybody's echo looked for at all?
@@ -159,12 +180,7 @@ impl Clean {
     /// People from whom an echo comes, and whether it was heard just now.
     pub fn echoes(&self) -> Vec<(ClientId, bool)> { let mut v: Vec<_> = self.back.iter().filter(|(_, b)| b.1 < 6000 && b.0.found()).map(|(k, b)| (*k, b.0.fresh(&self.own))).collect(); v.sort_by_key(|k| k.0.0); v }
     pub fn clear(&mut self) { *self = Self { on: self.on, no_music: self.no_music, no_fx: self.no_fx, undo: self.undo, duck: self.duck, ..Default::default() }; }
-    /// Lowers the music, from and to for the next 10 ms: down within 0.15 s, held for a second between two sentences, slowly back.
-    fn ducks(&mut self, talk: bool) {
-        self.said = if talk { (self.said + 1).min(6) } else { self.said.saturating_sub(1) };
-        self.hush = if self.duck && self.said >= 4 { 100 } else if self.duck { self.hush.saturating_sub(1) } else { 0 };
-        let was = self.low.1; self.low = (was, if self.hush > 0 { (was + 1.0 / 15.0).min(1.0) } else { (was - 1.0 / 90.0).max(0.0) });
-    }
+    fn ducks(&mut self, talk: bool) { self.music_dip.step(self.duck, talk); }
     /// 10 ms of 48 kHz stereo, in place.
     fn run(&mut self, id: &ClientId, x: &mut [f32]) {
         if x.len() != FRAME * 2 || !self.wants(id) { return; }
@@ -543,7 +559,7 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
         let undo = clean.listens(); if !undo { clean.back.clear(); } let mut all = [0f32; FRAME];
         if undo { clean.own.tick(); }
         let (seats, mut said, mut spoke) = (&mut m.seats, [0f32; FRAME], false);
-        let mut talk = false; let bots = (1.0 - (1.0 - DUCK) * clean.low.0, 1.0 - (1.0 - DUCK) * clean.low.1);
+        let mut talk = false; let mut lead = false; let (bots, rest) = (clean.music_dip.gain(DUCK), clean.first_dip.gain(clean.dim));
         let gone = m.handler.fill_buffer_with_proc(out, |id, x| {
             if undo && x.len() == FRAME * 2 {
                 if clean.undoes(id) { let careful = clean.undo_pick.get(id) != Some(&true); let b = clean.back.entry(*id).or_insert_with(|| (Back::new(careful), 0)); b.1 = 0; b.0.run(&clean.own, x); }
@@ -554,15 +570,17 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
             let l = (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt();
             let e = levels.entry(*id).or_insert(0.0);
             *e = e.max(l);
-            if clean.is_bot(id) { let n = x.len().max(1) as f32; for (i, v) in x.iter_mut().enumerate() { *v *= bots.0 + (bots.1 - bots.0) * i as f32 / n; } }
-            else if l * vols.get(id).copied().unwrap_or(1.0) > 0.012 && !clean.music.contains(id) { talk = true; }
+            let first = clean.first.contains(id);
+            if clean.is_bot(id) { slide(x, bots); }
+            else if l * vols.get(id).copied().unwrap_or(1.0) > 0.012 && !clean.music.contains(id) { talk = true; lead |= first; }
             if x.len() == FRAME * 2 && !clean.is_bot(id) {
                 let v = if clean.hushed(id) { 0.0 } else { vols.get(id).copied().unwrap_or(1.0) }; spoke |= l * v > 0.004;
                 for (a, c) in said.iter_mut().zip(x.chunks_exact(2)) { *a += (c[0] + c[1]) * 0.5 * v; }
                 seats.place(id, x);
             }
+            if !first { slide(x, rest); }
         });
-        clean.ducks(talk);
+        clean.ducks(talk); let on = !clean.first.is_empty(); clean.first_dip.step(on, lead);
         // Whoever has been silent for a minute is forgotten, unless what was learned is needed again.
         if undo { let (own, pick) = (&clean.own, &clean.undo_pick); clean.back.retain(|id, b| { b.0.rest(own, &all); b.1 = b.1.saturating_add(1); b.1 < 6000 || b.0.found() || pick.get(id) == Some(&true) }); }
         for id in gone { levels.remove(&id); clean.den.remove(&id); clean.music.remove(&id); clean.heard.remove(&id); }
@@ -940,11 +958,17 @@ mod tests {
     }
     #[test]
     fn music_makes_room_for_a_voice() {
-        let mut k = Clean { duck: true, ..Default::default() }; let mut run = |k: &mut Clean, talk, n| { for _ in 0..n { k.ducks(talk); } k.low.1 };
+        let mut k = Clean { duck: true, ..Default::default() }; let mut run = |k: &mut Clean, talk, n| { for _ in 0..n { k.ducks(talk); } k.music_dip.low.1 };
         assert_eq!(run(&mut k, true, 3), 0.0); // a click is not a voice
         assert_eq!(run(&mut k, false, 20), 0.0); assert_eq!(run(&mut k, true, 25), 1.0); assert_eq!(run(&mut k, false, 90), 1.0); assert_eq!(run(&mut k, false, 120), 0.0);
         k.duck = false; assert_eq!(run(&mut k, true, 50), 0.0);
         let (a, b) = (ClientId(1), ClientId(2)); k.vox = [b].into(); k.packet(a, true, false); k.packet(b, true, false); assert!(k.is_bot(&a) && !k.is_bot(&b));
+    }
+    #[test]
+    fn a_priority_speaker_lowers_the_others() {
+        let mut d = Dip::default(); assert_eq!(d.gain(0.1), (1.0, 1.0)); for _ in 0..40 { d.step(true, true); } let (a, b) = d.gain(0.1); assert!((a - 0.1).abs() < 1e-5 && (b - 0.1).abs() < 1e-5);
+        let mut x = vec![1f32; 20]; slide(&mut x, (1.0, 0.1)); assert!(x[0] == 1.0 && x[19] > 0.1 && x[19] < 0.2); for _ in 0..300 { d.step(true, false); } assert_eq!(d.gain(0.1), (1.0, 1.0));
+        for _ in 0..40 { d.step(false, true); } assert_eq!(d.gain(0.1), (1.0, 1.0));
     }
     #[test]
     fn a_one_sided_microphone_is_not_halved() {

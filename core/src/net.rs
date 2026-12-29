@@ -10,7 +10,7 @@ use tokio::{io::AsyncReadExt, sync::mpsc};
 use tsclientlib::messages::c2s;
 use tsclientlib::{
     audio::Error as AudioError, data, events::{Event, ExtraInfo, PropertyId, PropertyValue}, messages::s2c::InMessage, prelude::*, ChannelGroupId, ChannelId, ChannelType, ClientId, ClientType, Codec, GroupType, MaxClients, Reason, ServerGroupId, Connection, DisconnectOptions, Error,
-    Identity, MessageTarget, OutCommandExt, StreamItem,
+    Identity, MessageTarget, OutCommandExt, StreamItem, TemporaryDisconnectReason,
 };
 use tsproto_packets::packets::{AudioData, CodecType};
 
@@ -169,21 +169,22 @@ impl Groups {
         self.at[k] = Some(std::time::Instant::now()); l.extend(ids);
     }
 }
-fn snapshot(con: &Connection, now: &Groups) -> Option<Value> {
-    let s = con.get_state().ok()?;
+/// `sure`: the server had the time to say which channels we may look into.
+fn snapshot(con: &Connection, now: &Groups, sure: bool) -> Option<Value> {
+    let s = con.get_state().ok()?; let here = s.clients.get(&s.own_client).map(|c| c.channel);
     let channels: Vec<Value> = ordered(&s.channels).into_iter().filter_map(|(id, depth)| {
         let c = s.channels.get(&id)?;
         Some(json!({ "id": id.0.to_string(), "name": c.name, "depth": depth, "topic": c.topic, "locked": c.has_password.unwrap_or(false),
             "talkPower": c.needed_talk_power.unwrap_or(0), "parent": c.parent.0.to_string(), "order": c.order.0.to_string(),
             "kind": match c.channel_type { ChannelType::Permanent => "perm", ChannelType::SemiPermanent => "semi", ChannelType::Temporary => "temp" }, "first": c.is_default.unwrap_or(false),
-            "max": match c.max_clients { Some(MaxClients::Limited(n)) => n as i32, _ => -1 }, "music": c.codec == Codec::OpusMusic, "quality": c.codec_quality, "icon": c.icon.map(|i| i.0).filter(|i| real(*i)) }))
+            "max": match c.max_clients { Some(MaxClients::Limited(n)) => n as i32, _ => -1 }, "dark": sure && !c.subscribed && Some(id) != here, "music": c.codec == Codec::OpusMusic, "quality": c.codec_quality, "icon": c.icon.map(|i| i.0).filter(|i| real(*i)) }))
     }).collect();
     let mut clients: Vec<Value> = s.clients.values().filter(|c| matches!(c.client_type, ClientType::Normal)).map(|c| {
         let groups: Vec<&str> = c.server_groups.iter().filter_map(|g| s.server_groups.get(g)).filter(|g| g.name != "Guest" && g.name != "Normal").map(|g| g.name.as_str()).collect();
         let g = game::read(&c.metadata);
         json!({ "id": c.id.0, "db": c.database_id.0, "name": c.name, "channel": c.channel.0.to_string(), "uid": c.uid.as_ref().map(|u| u.to_string()),
             "mic": !c.input_muted && c.input_hardware_enabled, "ears": !c.output_muted && c.output_hardware_enabled,
-            "away": c.away_message, "rec": c.is_recording, "groups": groups, "gids": c.server_groups.iter().map(|g| g.0).collect::<Vec<_>>(), "cg": c.channel_group.0, "desc": c.description, "country": c.country_code, "power": c.talk_power, "granted": c.talk_power_granted, "begs": c.talk_power_request.as_ref().map(|r| r.message.clone()), "vox": is_vox(c), "raw": game::is_raw(&c.metadata), "face": (!c.avatar_hash.is_empty()).then_some(&c.avatar_hash), "bot": c.metadata == "vox-io-bot", "game": g.as_ref().map(|g| &g.name), "app": g.as_ref().and_then(|g| g.app) })
+            "away": c.away_message, "rec": c.is_recording, "groups": groups, "gids": c.server_groups.iter().map(|g| g.0).collect::<Vec<_>>(), "cg": c.channel_group.0, "desc": c.description, "country": c.country_code, "power": c.talk_power, "first": c.is_priority_speaker, "granted": c.talk_power_granted, "begs": c.talk_power_request.as_ref().map(|r| r.message.clone()), "vox": is_vox(c), "raw": game::is_raw(&c.metadata), "face": (!c.avatar_hash.is_empty()).then_some(&c.avatar_hash), "bot": c.metadata == "vox-io-bot", "game": g.as_ref().map(|g| &g.name), "app": g.as_ref().and_then(|g| g.app) })
     }).collect();
     clients.sort_by_key(|c| c["name"].as_str().unwrap_or("").to_lowercase());
     let mut sg: Vec<_> = s.server_groups.values().filter(|g| g.group_type == GroupType::Regular && now.s.contains(&g.id.0)).collect();
@@ -323,6 +324,8 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
     let mut came = std::time::Instant::now();
     let mut up = false;
     let mut dirty = false;
+    // Whether we know by now which channels are closed to our eyes, and what the server had to say to everybody.
+    let (mut seen, mut hosted) = (false, (0u8, String::new()));
     let mut bye: Option<Value> = None;
     let mut tick = tokio::time::interval(Duration::from_millis(66));
     let mut stat = tokio::time::interval(Duration::from_secs(2));
@@ -366,13 +369,16 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 Some(Ok(StreamItem::BookEvents(evs))) => {
                     dirty = true;
                     if !up {
-                        up = true; came = std::time::Instant::now();
+                        up = true; seen = false; came = std::time::Instant::now();
                         *sh.sink.lock().unwrap() = Some(atx.clone());
                         if let Ok(s) = con.get_state() {
-                            let welcome = s.server.welcome_message.clone();
+                            let welcome = s.server.welcome_message.clone(); let host = (s.server.hostmessage.trim().to_string(), s.server.hostmessage_mode);
                             let sub = s.server.set_subscribed(true);
                             let _ = sub.send(&mut con);
                             if !welcome.trim().is_empty() { emit("chat", json!({ "kind": "server", "system": true, "text": welcome })); }
+                            // Said once, not again with every reconnect.
+                            let now = (desk::how(host.1), host.0);
+                            if now.0 > 0 && !now.1.is_empty() && hosted != now { emit("host", json!({ "mode": now.0, "text": now.1 })); hosted = now; }
                         }
                         emit("status", json!({ "state": "on" }));
                         // The button may have been pressed while we were connecting.
@@ -407,13 +413,13 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 Some(Ok(StreamItem::MessageResult(h, r))) => if desk.answer(&con, h, r.as_ref().err().map(|e| format!("{:?}", e.error)), r.as_ref().err().and_then(|e| e.missing_permission).map(|p| p.0), &emit) || line.answer(h, r.is_err()) || shots.told(h, r.as_ref().err().map(|e| format!("{:?}", e.error)).as_deref(), &mut con, &emit) {} else if let Err(e) = r { let code = format!("{:?}", e.error); if shots.answer(h, &code, &mut con, &emit) || icons.answer(h, &code, &mut con, &emit) || disk.answer(h, &code, &mut con, &emit) {} else if sign.msg == Some(h) { sign.failed(e.error, &emit, &req.address) } else if !faces.answer(h, &format!("{:?}", e.error), &emit) { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string(), "lack": e.missing_permission.map(|p| p.0) })) } },
                 Some(Ok(StreamItem::IdentityLevelIncreasing(l))) => emit("status", json!({ "state": "identity", "level": l })),
                 Some(Ok(StreamItem::IdentityLevelIncreased)) => emit("status", json!({ "state": "connecting" })),
-                Some(Ok(StreamItem::DisconnectedTemporarily(_))) => {
+                Some(Ok(StreamItem::DisconnectedTemporarily(why))) => {
                     for (_, no) in said.drain(..) { unsaid(&emit, no, "offline", ""); }
                     up = false; faces.lost(); shots.lost(&emit); icons.lost(&emit); disk.lost(&emit); desk.lost(&emit); line.lost(&emit); sign.icon = None;
                     *sh.sink.lock().unwrap() = None;
                     // Everybody may come back under another number.
                     sh.mix.lock().unwrap().leave(); soft.clear(); sh.to.lock().unwrap().clear();
-                    emit("status", json!({ "state": "reconnecting" }));
+                    emit("status", match why { TemporaryDisconnectReason::Serverstop(t) => json!({ "state": "reconnecting", "code": "Serverstop", "text": t }), _ => json!({ "state": "reconnecting" }) });
                 }
                 Some(Ok(StreamItem::MessageEvent(InMessage::PluginCommand(m)))) => for p in m.iter() {
                     if p.name != NAME || p.data != ECHO || !p.invoker_id.is_some_and(|i| near(&con, i)) { continue; }
@@ -463,16 +469,18 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
             _ = log.tick() => voice.report(&sh),
             _ = tick.tick() => {
                 voice.peak = voice.peak.max(f32::from_bits(sh.mic_db.load(Relaxed)));
+                if up && !seen && came.elapsed() > SETTLED { seen = true; dirty = true; }
                 if dirty && up { voice.room(&con);
                     if let Ok(s) = con.get_state() {
                         let hifi = |c: &data::Client| s.channels.get(&c.channel).is_some_and(|h| h.codec == tsclientlib::Codec::OpusMusic) && c.metadata != "vox-io-bot";
                         let raw = s.clients.values().filter(|c| game::is_raw(&c.metadata)).map(|c| c.id).collect();
                         let (vox, plain) = (s.clients.values().filter(|c| is_vox(c)).map(|c| c.id).collect(), s.clients.values().filter(|c| hifi(c)).map(|c| c.id).collect());
                         let mut mix = sh.mix.lock().unwrap(); let c = &mut mix.clean; (c.vox, c.plain, c.raw) = (vox, plain, raw); c.ours = s.clients.values().filter(|c| c.metadata == "vox-io-bot").map(|c| c.id).collect(); c.sure();
+                        c.first = s.clients.values().filter(|c| c.is_priority_speaker).map(|c| c.id).collect(); c.dim = dim(s.server.priority_speaker_dimm_modificator);
                         let here = s.clients.get(&s.own_client).map(|c| c.channel); let sit = s.clients.values().filter(|c| Some(c.channel) == here && c.id != s.own_client && c.metadata != "vox-io-bot" && (is_vox(c) || !mix.clean.bots.contains(&c.id)) && matches!(c.client_type, ClientType::Normal)).map(|c| c.id).collect(); mix.seats.sit(sit);
                     }
                     if let Ok(s) = con.get_state() { let l: Vec<u32> = s.channels.values().filter_map(|c| c.icon).chain(s.server_groups.values().map(|g| g.icon)).chain(s.channel_groups.values().map(|g| g.icon)).map(|i| i.0).collect(); icons.want(l, &emit); }
-                    if let Some(s) = snapshot(&con, &groups) {
+                    if let Some(s) = snapshot(&con, &groups, seen) {
                     let own = s["me"].as_u64();
                     if let Some(c) = s["clients"].as_array().and_then(|a| a.iter().find(|c| c["id"].as_u64() == own)) {
                         *me.lock().unwrap() = c["channel"].as_str().and_then(|c| c.parse().ok()).map(|c| (c, s["server"].as_str().unwrap_or("").to_string()));
@@ -504,10 +512,14 @@ const SETTLED: Duration = Duration::from_secs(2);
 /// look into. Nothing when they did not move and only our view changed.
 fn beyond(x: &ExtraInfo) -> Option<u64> { (x.reason != Some(Reason::Subscription)).then(|| x.channel.map_or(0, |c| c.0)) }
 
+/// How far everybody else goes down under a priority speaker. The server says it in dB, with the sign or without.
+fn dim(db: f32) -> f32 { if db.is_finite() { 10f32.powf(-db.abs().min(60.0) / 20.0) } else { 1.0 } }
+
 fn on_event(s: &data::Connection, e: Event, sh: &Shared, emit: &Emit, bye: &mut Option<Value>, settled: bool) {
     let me = s.own_client;
     let uid = |c: &data::Client| c.uid.as_ref().map(|u| u.to_string());
     let by = |i: &Option<tsclientlib::Invoker>| i.as_ref()?.uid.as_ref().map(|u| u.to_string());
+    let why = |x: &ExtraInfo| x.reason.map(|r| format!("{r:?}"));
     match e {
         Event::Message { target, invoker, message } => {
             let (kind, peer) = match target {
@@ -521,18 +533,18 @@ fn on_event(s: &data::Connection, e: Event, sh: &Shared, emit: &Emit, bye: &mut 
             let c = s.clients.get(&id).filter(|c| matches!(c.client_type, ClientType::Normal));
             if let (Some(c), Some(from)) = (c, beyond(&extra)) {
                 if from == 0 { emit("people", json!({ "what": "joined", "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(c), "name": c.name, "channel": c.channel.0.to_string() })); }
-                else { emit("people", json!({ "what": "moved", "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(c), "byUid": by(&invoker), "name": c.name, "from": from.to_string(), "channel": c.channel.0.to_string(), "by": invoker.map(|i| i.name) })); }
+                else { emit("people", json!({ "what": "moved", "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(c), "byUid": by(&invoker), "name": c.name, "from": from.to_string(), "channel": c.channel.0.to_string(), "why": why(&extra), "text": extra.message, "by": invoker.map(|i| i.name) })); }
             }
         }
         Event::PropertyRemoved { id: PropertyId::Client(id), old, invoker, extra } => {
             let mut m = sh.mix.lock().unwrap();
             m.volumes.remove(&id); m.levels.remove(&id); m.clean.forget(&id); m.handler.get_mut_queues().remove(&id);
             if id == me {
-                *bye = Some(json!({ "state": "off", "code": extra.reason.map_or("None".into(), |r| format!("{r:?}")), "byUid": by(&invoker), "by": invoker.map(|i| i.name) }));
-            } else if let (PropertyValue::Client(c), Some(to)) = (old, beyond(&extra)) { if to != 0 { emit("people", json!({ "what": "moved", "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(&c), "byUid": by(&invoker), "name": c.name, "from": c.channel.0.to_string(), "channel": to.to_string(), "by": invoker.map(|i| i.name) })); } else { emit("people", json!({ "what": "left", "why": extra.reason.map(|r| format!("{r:?}")), "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(&c), "name": c.name, "byUid": by(&invoker), "by": invoker.map(|i| i.name), "channel": c.channel.0.to_string() })); } }
+                *bye = Some(json!({ "state": "off", "code": extra.reason.map_or("None".into(), |r| format!("{r:?}")), "text": extra.message, "secs": extra.ban_time, "byUid": by(&invoker), "by": invoker.map(|i| i.name) }));
+            } else if let (PropertyValue::Client(c), Some(to)) = (old, beyond(&extra)) { if !matches!(c.client_type, ClientType::Normal) { /* A program of the server: its coming was not told either. */ } else if to != 0 { emit("people", json!({ "what": "moved", "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(&c), "byUid": by(&invoker), "name": c.name, "from": c.channel.0.to_string(), "channel": to.to_string(), "why": why(&extra), "text": extra.message, "by": invoker.map(|i| i.name) })); } else { emit("people", json!({ "what": "left", "why": why(&extra), "text": extra.message.as_ref().filter(|_| matches!(extra.reason, Some(Reason::KickServer | Reason::KickServerBan))), "secs": extra.ban_time, "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(&c), "name": c.name, "byUid": by(&invoker), "by": invoker.map(|i| i.name), "channel": c.channel.0.to_string() })); } }
         }
-        Event::PropertyChanged { id: PropertyId::ClientChannel(id), old: PropertyValue::ChannelId(from), invoker, .. } => {
-            if let Some(c) = s.clients.get(&id) { emit("people", json!({ "what": "moved", "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(c), "byUid": by(&invoker), "name": c.name, "from": from.0.to_string(), "channel": c.channel.0.to_string(), "by": invoker.map(|i| i.name) })); }
+        Event::PropertyChanged { id: PropertyId::ClientChannel(id), old: PropertyValue::ChannelId(from), invoker, extra } => {
+            if let Some(c) = s.clients.get(&id) { emit("people", json!({ "what": "moved", "id": id.0, "bot": c.metadata == "vox-io-bot", "uid": uid(c), "byUid": by(&invoker), "name": c.name, "from": from.0.to_string(), "channel": c.channel.0.to_string(), "why": why(&extra), "text": extra.message, "by": invoker.map(|i| i.name) })); }
         }
         _ => {}
     }
@@ -655,6 +667,14 @@ mod tests {
         hear("notifychannelcreated cid=7 cpid=0 channel_name=room channel_order=0 channel_flag_permanent=1 invokerid=9 invokername=admin invokeruid=YQ=="); hear(&come(4, 0, 7, "2")); hear(&come(1, 0, 7, "2"));
         assert_eq!(hear("notifychannelunsubscribed cid=7"), [""; 0]);
         assert!(!book.clients.contains_key(&ClientId(4)) && book.clients.contains_key(&ClientId(1)));
+        // Why, and for how long.
+        let mut told = |t: &str| { let (mut bye, out) = (None, Arc::new(Mutex::new(vec![]))); let o = out.clone(); let emit: Emit = Arc::new(move |_, v| o.lock().unwrap().push(v)); for e in book.handle_command(&msg(t)).unwrap().0 { on_event(&book, e, &sh, &emit, &mut bye, true); } let v = out.lock().unwrap().pop(); v.or(bye) };
+        told(&come(5, 0, 1, "2"));
+        told(&come(6, 0, 1, "0").replace("client_type=0", "client_type=1")); assert!(told("notifyclientleftview cfid=1 ctid=0 reasonid=8 reasonmsg clid=6").is_none());
+        let v = told(r"notifyclientmoved ctid=1 reasonid=4 clid=5 invokerid=9 invokername=admin invokeruid=YQ== reasonmsg=too\sloud").unwrap(); assert_eq!((v["why"].as_str(), v["text"].as_str(), v["by"].as_str()), (Some("KickChannel"), Some("too loud"), Some("admin")));
+        let v = told(r"notifyclientleftview cfid=1 ctid=0 reasonid=6 reasonmsg=cheating bantime=3600 clid=5 invokerid=9 invokername=admin invokeruid=YQ==").unwrap(); assert_eq!((v["why"].as_str(), v["text"].as_str(), v["secs"].as_i64()), (Some("KickServerBan"), Some("cheating"), Some(3600)));
+        assert_eq!((dim(-18.0) * 1000.0).round(), 126.0); assert_eq!(dim(18.0), dim(-18.0)); assert_eq!((dim(0.0), dim(f32::NAN)), (1.0, 1.0));
+        let v = told(r"notifyclientleftview cfid=1 ctid=0 reasonid=5 reasonmsg=bye clid=1 invokerid=9 invokername=admin invokeruid=YQ==").unwrap(); assert_eq!((v["state"].as_str(), v["code"].as_str(), v["text"].as_str()), (Some("off"), Some("KickServer"), Some("bye")));
     }
     /// The work of minutes must not be done again, whichever way the identity comes back.
     #[test]

@@ -99,7 +99,8 @@ body.noside #app{grid-template-columns:242px minmax(0,1fr) 0px;padding-inline-en
 :is(.room,.who){--in:calc(var(--d,0)*14px);margin-inline-start:var(--in);width:calc(100% - var(--in))}
 .room{display:flex;align-items:center;gap:8px;padding:7px 12px;color:var(--dim);font-weight:500;position:relative}
 .room span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;text-align:var(--al)}
-.room em{font-style:normal;font-size:12px;color:var(--faint)}
+.room em{font-style:normal;font-size:12px;color:var(--faint);white-space:nowrap;flex:none}.room em:lang(fa){word-spacing:-.3em}.room em.max{color:var(--no)!important}.room .dark{flex:none;display:flex;color:var(--faint)}.room .dark svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.5}
+#dlg .host{white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto;line-height:1.7;margin-bottom:16px}
 .room:hover{background:var(--cell3);color:var(--text)}.room.full{color:var(--text)}
 .room.here{background:linear-gradient(var(--to),var(--blue2),#22344f59);color:#fff;font-weight:650;clip-path:polygon(9px 0,100% 0,100% 100%,0 100%,0 9px)}.room.here em{color:#c4d7f2}
 .room svg{width:12px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5}

@@ -17,7 +17,7 @@ const I = {
   mail: ['M2.500 4.500h15v11h-15z', 'M2.500 5.500l7.500 6 7.500-6'], dir: ['M2.500 5.500h5l1.500 2h8.500v8.500h-15z'], file: ['M5 2.500h6.500L15 6v11.500H5z', 'M11.500 2.500V6H15'],
   bell: ['M5 13.500V9a5 5 0 0 1 10 0v4.500l1.500 1.500h-13z', 'M8.500 17.500h3'], come: ['M11 3.5h4.500v13H11', 'M3 10h8.500M8 6.500l3.5 3.5L8 13.500'], go: ['M8.500 3.5H4.500v13h4', 'M8.500 10H17M13.500 6.500L17 10l-3.5 3.500'], move: 'M3 10h13.500M11.500 5l5 5-5 5', plug: ['M10 3v6', 'M6 5.500a6 6 0 1 0 8 0'], ban: ['M10 3a7 7 0 1 0 0 14a7 7 0 0 0 0-14z', 'M5.200 5.200l9.6 9.600'],
   pin: ['M7 3h6l-.8 5.500 2.800 3H5l2.800-3z', 'M10 11.500V17'], grow: ['M11.500 3.500h5v5M16.500 3.500l-6 6', 'M8.500 16.500h-5v-5M3.500 16.500l6-6'], x: 'M5 5l10 10M15 5L5 15',
-  prev: 'M4 4h2.2v12H4zM16.5 4v12L7 10z', rew: 'M10 5v10l-7-5zM17 5v10l-7-5z', fwd: 'M10 5v10l7-5zM3 5v10l7-5z', next: 'M13.8 4H16v12h-2.2zM3.5 4v12L13 10z', play: 'M5.5 3.5v13L16.5 10z', pause: 'M5 4h3.6v12H5zM11.4 4H15v12h-3.6z', chat: 'M4 4.500h12a1.5 1.5 0 0 1 1.5 1.500v7a1.5 1.5 0 0 1-1.5 1.500H9l-4 3v-3H4A1.5 1.5 0 0 1 2.5 13V6A1.5 1.5 0 0 1 4 4.500z', fx: ['M3.5 3.500h5v5h-5zM11.5 3.500h5v5h-5zM3.5 11.500h5v5h-5z', 'M14 11.500v5M11.5 14h5'], music: ['M7.5 15V4.500L16 3v10', 'M5.3 17a2.2 2 0 1 0 0-4 2.2 2 0 0 0 0 4zM13.8 15a2.2 2 0 1 0 0-4 2.2 2 0 0 0 0 4z'], cfg: ['M3 6h7M14 6h3M3 14h3M10 14h7', 'M12 4v4M8 12v4'], out: ['M8 3.500H4.500v13H8', 'M12 6.500l3.5 3.5-3.5 3.500M15 10H8'], mix: ['M3 6h3.500l7 8H17M3 14h3.500l2-2.300M11.500 8.300l2-2.300H17', 'M15 4l2 2-2 2M15 12l2 2-2 2'], weak: ['M4 13v3M8 10v6M12 7v9', 'M15 5l3 3M18 5l-3 3'], rep: 'M4 9V7.5A2.5 2.5 0 0 1 6.5 5H15l-2.5-2.500M16 11v1.500a2.5 2.5 0 0 1-2.5 2.500H5l2.5 2.5', plus: 'M10 4v12M4 10h12', spk: ['M3 8v4h3l4 3.500V4.500L6 8z', 'M13 7.500a3.5 3.5 0 0 1 0 5M15.300 5a7 7 0 0 1 0 10'], lock: ['M5 9h10v7H5z', 'M7 9V6.500a3 3 0 0 1 6 0V9'],
+  prev: 'M4 4h2.2v12H4zM16.5 4v12L7 10z', rew: 'M10 5v10l-7-5zM17 5v10l-7-5z', fwd: 'M10 5v10l7-5zM3 5v10l7-5z', next: 'M13.8 4H16v12h-2.2zM3.5 4v12L13 10z', play: 'M5.5 3.5v13L16.5 10z', pause: 'M5 4h3.6v12H5zM11.4 4H15v12h-3.6z', chat: 'M4 4.500h12a1.5 1.5 0 0 1 1.5 1.500v7a1.5 1.5 0 0 1-1.5 1.500H9l-4 3v-3H4A1.5 1.5 0 0 1 2.5 13V6A1.5 1.5 0 0 1 4 4.500z', fx: ['M3.5 3.500h5v5h-5zM11.5 3.500h5v5h-5zM3.5 11.500h5v5h-5z', 'M14 11.500v5M11.5 14h5'], music: ['M7.5 15V4.500L16 3v10', 'M5.3 17a2.2 2 0 1 0 0-4 2.2 2 0 0 0 0 4zM13.8 15a2.2 2 0 1 0 0-4 2.2 2 0 0 0 0 4z'], cfg: ['M3 6h7M14 6h3M3 14h3M10 14h7', 'M12 4v4M8 12v4'], out: ['M8 3.500H4.500v13H8', 'M12 6.500l3.5 3.5-3.5 3.500M15 10H8'], mix: ['M3 6h3.500l7 8H17M3 14h3.500l2-2.300M11.500 8.300l2-2.300H17', 'M15 4l2 2-2 2M15 12l2 2-2 2'], weak: ['M4 13v3M8 10v6M12 7v9', 'M15 5l3 3M18 5l-3 3'], rep: 'M4 9V7.5A2.5 2.5 0 0 1 6.5 5H15l-2.5-2.500M16 11v1.500a2.5 2.5 0 0 1-2.5 2.500H5l2.5 2.5', plus: 'M10 4v12M4 10h12', spk: ['M3 8v4h3l4 3.500V4.500L6 8z', 'M13 7.500a3.5 3.5 0 0 1 0 5M15.300 5a7 7 0 0 1 0 10'], dark: ['M2.5 10s2.8-4.7 7.5-4.7 7.5 4.7 7.5 4.7-2.8 4.7-7.5 4.7S2.5 10 2.5 10z', 'M4 16L16 4'], lock: ['M5 9h10v7H5z', 'M7 9V6.500a3 3 0 0 1 6 0V9'],
 };
 let lang = 'fa';
 /** Persian is the key, English is looked up. {0} {1} are filled in after the lookup. */
@@ -36,7 +36,7 @@ const ERR = {
   ServerMaxclientsReached: 'سرور پره', ChannelMaxclientsReached: 'این کانال پره', ChannelMaxfamilyReached: 'این کانال پره', ClientNicknameInuse: 'این اسم رو یکی دیگه برداشته',
   ClientIsFlooding: 'خیلی تند شد؛ چند ثانیه صبر کن', ClientVersionOutdated: 'سرور این نسخه رو قبول نمی‌کنه', IdentityLevel: 'سطح امنیت سرور خیلی بالاست', ChannelAlreadyIn: '',
   ClientTooManyClonesConnected: 'سرور فکر می‌کنه از قبل وصلی؛ اگه جای دیگه بازه ببندش، یا یه دقیقه صبر کن', ClientProtocolLimitReached: 'سرور پره', ServerIsNotRunning: 'سرور خاموشه', ConnectFailedBanned: 'از سرور بن شدی',
-  ParameterInvalidSize: 'زیادی کوتاه یا بلنده', ShortName: 'سرور اسمت رو قبول نکرد؛ باید ۳ تا ۳۰ حرف باشه', KickServer: 'از سرور انداختنت بیرون', KickServerBan: 'از سرور بن شدی', LostConnection: 'اتصال قطع شد', Serverstop: 'سرور خاموش شد', offline: 'اول وصل شو',
+  ParameterInvalidSize: 'زیادی کوتاه یا بلنده', ShortName: 'سرور اسمت رو قبول نکرد؛ باید ۳ تا ۳۰ حرف باشه', ClientInvalidId: 'این آدم از سرور رفته', KickServer: 'از سرور انداختنت بیرون', KickServerBan: 'از سرور بن شدی', LostConnection: 'اتصال قطع شد', Serverstop: 'سرور خاموش شد', offline: 'اول وصل شو',
 };
 const errText = e => (e.code in ERR ? tr(ERR[e.code]) : /perm/i.test(e.code) ? tr('اجازه‌ی این کار رو نداری') : e.code === 'Track' ? tr('پخش نشد: {0}', e.detail.split('\n')[0]) : tr('نشد: {0}', e.detail || e.code));
 
@@ -136,7 +136,7 @@ function wipe() {
   if (state) endWalk(); forgetAway(); leaveChats();
   tally(); watchStats(false); troubles.clear(); netNow = null; upLoss = 0; shots.clear(); roomPass.clear(); loads.clear(); storeAt = null; pending = wanted = dragged = botWay = null; for (const no of [...asked2.keys()]) onAdmin({ no, code: 'lost' }); $('#big').close(); if ($('#dlg').querySelector('.desk,.wideform,.read2')) $('#dlg').close();
   for (const e of cells.values()) e.remove(); cells.clear(); $('#lines').replaceChildren(); guides.m = null; hero = null; state = null; leftRanks(); leftLooks(); leftMail(); talk = {}; overLines = []; overlay(); drawMini(); $('#net').textContent = ''; $('#barTitle').textContent = 'Vox I/O';
-  chatUid.clear(); drawn = null; for (const k of [...chats.keys()]) if (k === 'channel') chats.set(k, []); else if (k !== 'server') chats.delete(k);
+  chatUid.clear(); unseen.clear(); drawn = null; for (const k of [...chats.keys()]) if (k === 'channel') chats.set(k, []); else if (k !== 'server') chats.delete(k);
   fresh.clear(); peers.clear(); echoing = whispering = new Set(); toSig = botQuiet = ''; endVote(); moving = null; online.clear(); tab = 'channel'; $('#pop').hidePopover?.(); drawChat(); drawPeople(); drawSaved();
 }
 function join(s) {
@@ -163,11 +163,11 @@ function onStatus(s) {
     if (current && !current.gone && !prefs.servers.includes(current)) { prefs.servers = [...prefs.servers.filter(x => spotOf(x.address) !== spotOf(current.address)), current]; if (current.password && !current.password.startsWith('dpapi:')) current.password = ''; }
     if (current?.password && !current.password.startsWith('dpapi:')) current.password = '';
     save(); $('#net').textContent = ''; drawServers(); ring('on', tr('وصل شدی'));
-  } else if (s.state === 'reconnecting') { toSig = botQuiet = ''; moving = wanted = dragged = null; $('#pop').hidePopover(); /* its numbers mean somebody else afterwards */ mark('cut'); ring('off', tr('اتصال قطع شد')); note('server', tr('اتصال قطع شد؛ دوباره وصل می‌شه'), 'plug'); $('#net').textContent = tr('اتصال قطع شد؛ داره دوباره وصل می‌شه…'); talk = {}; paint(); keepUids(); peers.clear(); }
+  } else if (s.state === 'reconnecting') { toSig = botQuiet = ''; moving = wanted = dragged = null; $('#pop').hidePopover(); /* its numbers mean somebody else afterwards */ mark('cut'); unseen.clear(); const down = s.code === 'Serverstop', t = down ? tr('سرور خاموش شد؛ روشن که بشه، خودش وصل می‌شه') : tr('اتصال قطع شد؛ داره دوباره وصل می‌شه…'); ring('off', tr(down ? 'سرور خاموش شد' : 'اتصال قطع شد')); note('server', (down ? t : tr('اتصال قطع شد؛ دوباره وصل می‌شه')) + because(s), 'plug'); $('#net').textContent = t; talk = {}; paint(); keepUids(); peers.clear(); }
   else if (s.state === 'identity') { const t = tr('سرور سطح امنیت {0} می‌خواد؛ چند دقیقه طول می‌کشه…', fa(s.level)); hello(t, true); $('#helloMsg').append(' ', el('button.text', { type: 'button', onclick: () => $('#leave').click() }, tr('بی‌خیال'))); $('#net').textContent = t; }
   else if (s.state === 'off') { if (state) { note('server', tr('اتصال قطع شد'), 'plug'); if (!leaving) ring('off', tr('اتصال قطع شد')); }
     body.dataset.view = 'hello'; wipe(); drawServers(); drawSupport(); setTimeout(lookAround, 3000);
-    hello(leaving || !s.code || s.code === 'None' ? '' : errText(s.code === 'ParameterInvalidSize' ? { code: 'ShortName' } : s) + (s.by ? ` (${nameFor(s.byUid, s.by)})` : '')); if (!leaving && s.code && s.code !== 'None') giveBack(s.code); leaving = false; turnedAway(s.code);
+    hello(leaving || !s.code || s.code === 'None' ? '' : errText(s.code === 'ParameterInvalidSize' ? { code: 'ShortName' } : s) + (s.by ? ` (${iso(nameFor(s.byUid, s.by))})` : '') + (s.code === 'KickServerBan' && s.secs != null ? tr('، ') + banLength(s.secs) : '') + because(s)); if (!leaving && s.code && s.code !== 'None') giveBack(s.code); leaving = false; turnedAway(s.code);
   }
   drawMini(); overlay();
 }
@@ -201,12 +201,12 @@ function onState(s) {
   for (const c of s.clients) if (c.uid && prefs.boards[c.uid] === false && !peers.has(c.id)) net({ op: 'board', id: c.id, on: false });
   for (const c of s.clients) if (faces.has(c.uid) && !s.clients.some(o => o.uid === c.uid && o.face === faces.get(c.uid).hash)) { faces.delete(c.uid); faceChat(); }
   keepUids(); if (trying?.carry != null && s.clients.find(c => c.id === trying.carry)?.channel === trying.c.id) trying = null;
-  peers.clear(); for (const c of s.clients) peers.set(c.id, c); reunite(s.clients); quietBot(s.clients); whisperTo();
+  peers.clear(); for (const c of s.clients) { peers.set(c.id, c); unseen.delete(c.id); } reunite(s.clients); quietBot(s.clients); whisperTo();
   if (current && current.title !== s.server) { current.title = s.server; save(); drawServers(); }
   $('#barTitle').textContent = s.server;
   const me = mine(), ch = s.channels.find(c => c.id === me?.channel); if (wanted && me?.name === wanted.name) { wanted.server.nickname = wanted.name; wanted = null; save(); }
   if (me && !before) note('server', tr('وصل شدی به {0}', iso(s.server)), 'plug');
-  if (me && before !== me.channel) { endVote(); entered(me.channel); if (before || !onward()) arrive(me.channel); if (before) note('channel', tr('رفتی به {0}', iso(ch?.name || '')), 'move'); }
+  if (me && before !== me.channel) { endVote(); entered(me.channel); if (before || !onward()) arrive(me.channel); if (before && thrown !== me.channel) note('channel', tr('رفتی به {0}', iso(ch?.name || '')), 'move'); } thrown = '';
   $('#roomName').textContent = ch?.name || ''; $('#roomTopic').textContent = ch?.topic || ''; $('#roomTopic').hidden = !ch?.topic;
   drawRooms(); drawTiles(); drawMusic(); drawTabs(); drawPeople(); overlay(); drawMini(); watchStats(true);
   if (first) loadChats(); drawBanner(); askIcons(); lookMail(first);
@@ -220,7 +220,7 @@ function drawRooms() {
   for (const c of state.channels) {
     const sp = c.depth === 0 && spacer(c.name), ppl = by[c.id] || [], step = Math.min(c.depth, 6);
     if (sp && !ppl.length) { const t = sp[2].trim(), rule = !t || /^[^\p{L}\p{N}\p{Emoji_Presentation}]{1,3}$/u.test(t); const line = el('.spacer' + (rule ? '.l' : sp[1] === 'c' ? '.c' : ''), { dir: 'auto', oncontextmenu: e => roomMenu(c, e) }, rule ? '' : t); line.dataset.room = c.id; roomDrag(line, c); out.push(line); continue; }
-    const b = el('button.room' + (c.id === here ? '.here' : ppl.length ? '.full' : ''), { onclick: () => enter(c), oncontextmenu: e => roomMenu(c, e), title: c.topic || '' }, ico(c.icon), el('span', { dir: 'auto' }, sp ? sp[2] : c.name), c.locked && svg(I.lock), ppl.length > 0 && el('em', {}, fa(ppl.length)));
+    const b = el('button.room' + (c.id === here ? '.here' : ppl.length ? '.full' : ''), { onclick: () => enter(c), oncontextmenu: e => roomMenu(c, e), title: c.topic || '' }, ico(c.icon), el('span', { dir: 'auto' }, sp ? sp[2] : c.name), c.locked && svg(I.lock), c.dark && !ppl.length ? el('span.dark', { role: 'img', title: tr('نمی‌بینی کی توشه'), ariaLabel: tr('نمی‌بینی کی توشه') }, svg(I.dark)) : c.max > 0 ? el('em' + (ppl.length >= c.max ? '.max' : ''), { title: ppl.length >= c.max ? tr('این کانال پره') : '' }, lang === 'fa' ? fa(`${ppl.length} از ${c.max}`) : `${ppl.length}/${c.max}`) : ppl.length > 0 && el('em', {}, fa(ppl.length)));
     b.style.setProperty('--d', step); b.dataset.room = c.id; dropOn(b, c); roomDrag(b, c); out.push(b);
     for (const p of ppl) { const w = el('button.who' + (p.id === state.me ? '.me' : ''), { onclick: () => greet(p.id), oncontextmenu: e => whoMenu(p.id, e) }, av(p), el('span', {}, p.name), badges(p), p.game && el('small', { dir: 'auto', title: p.game }, p.game), foreign(p) && el('span.ts', { title: tr('با برنامه‌ی تیم‌اسپیک اومده') }, 'TS'), troubles.has(p.id) && el('span.weak', { role: 'img', title: tr(TROUBLE[troubles.get(p.id)[0]]), ariaLabel: tr(TROUBLE[troubles.get(p.id)[0]]) }, svg(I.weak)), !isBot(p) && !(p.mic && p.ears) && el('span.shut', { role: 'img', title: shutText(p), ariaLabel: shutText(p) }, p.mic ? '' : svg([...I.mic, I.off]), p.ears ? '' : svg([...I.ear, I.off]))); w.dataset.id = p.id; w.draggable = true; w.ondragstart = e => { dragged = p.id; e.dataTransfer.setData('text/plain', p.name); e.dataTransfer.effectAllowed = 'move'; }; w.ondragend = () => { undrag(); }; dropOn(w, c); roomTake(w, c, 'into'); w.style.setProperty('--d', step); out.push(w); }
   }
@@ -230,7 +230,10 @@ let trying = null, wanted = null; // wanted: a new name of yours, saved with the
 async function enter(c, again) {
   if (c.id === mine()?.channel) return; const kept = current?.rooms?.[c.id]; trying = null;
   let password = ''; if (c.locked && kept && !again) { password = kept; trying = { c }; }
-  else if (c.locked) { password = await ask(again ? tr('رمز {0} عوض شده', c.name) : tr('رمز {0}', c.name), { type: 'password', ok: tr('برو تو') }); if (password == null) return; if (prefs.keepRooms && current && password) trying = { c, set: await call('protect', { text: password }) }; }
+  else if (c.locked) {
+    // The message of the server may still stand there.
+    const d = $('#dlg'), at = current; if (d.open && d.querySelector('.host')) { await new Promise(r => d.addEventListener('close', () => setTimeout(r), { once: true })); if (!state || current !== at || c.id === mine()?.channel) return; }
+    password = await ask(again ? tr('رمز {0} عوض شده', c.name) : tr('رمز {0}', c.name), { type: 'password', ok: tr('برو تو') }); if (password == null) return; if (prefs.keepRooms && current && password) trying = { c, set: await call('protect', { text: password }) }; }
   if (password && password !== kept) roomPass.set(c.id, password); net({ op: 'join', channel: Number(c.id), password });
 }
 /** A channel password is kept once it has worked, and forgotten once it has not. */
@@ -272,7 +275,7 @@ function drawTiles(glide = true) {
   ppl.sort((a, b) => (b.id === hero) - (a.id === hero) || (b.id === state.me) - (a.id === state.me));
   const items = [], open = body.classList.contains('noside') ? '' : body.dataset.panel;
   for (const c of ppl) {
-    const st = [], bad = troubles.get(c.id); if (bad) st.push(['bad', tr(TROUBLE[bad[0]])]); if (whispering.has(c.id)) st.push(['game', tr('داره باهات پچ‌پچ می‌کنه')]); if (c.id === state.me && MORPHS[prefs.audio.morph]) st.push(['game', tr('صدات: {0}', tr(MORPHS[prefs.audio.morph]))]); if (c.game) st.push(['game', tr('توی {0}', c.game)]); if (!c.mic) st.push(['no', tr('میکروفون بسته')]); if (!c.ears) st.push(['no', tr('نمی‌شنوه')]); if (need > c.power && !c.granted) st.push(c.begs != null ? ['bad', tr('اجازه‌ی حرف زدن می‌خواد')] : ['no', tr('اجازه‌ی حرف زدن نداره')]);
+    const st = [], bad = troubles.get(c.id); if (bad) st.push(['bad', tr(TROUBLE[bad[0]])]); if (whispering.has(c.id)) st.push(['game', tr('داره باهات پچ‌پچ می‌کنه')]); if (c.id === state.me && MORPHS[prefs.audio.morph]) st.push(['game', tr('صدات: {0}', tr(MORPHS[prefs.audio.morph]))]); if (c.first) st.push(['game', tr('اولویت صدا')]); if (c.game) st.push(['game', tr('توی {0}', c.game)]); if (!c.mic) st.push(['no', tr('میکروفون بسته')]); if (!c.ears) st.push(['no', tr('نمی‌شنوه')]); if (need > c.power && !c.granted) st.push(c.begs != null ? ['bad', tr('اجازه‌ی حرف زدن می‌خواد')] : ['no', tr('اجازه‌ی حرف زدن نداره')]);
     if (c.away != null) st.push(['', tr('نیست') + (c.away ? tr('، ') + c.away : '')]); if (c.rec) st.push(['no', tr('داره ضبط می‌کنه')]); if (prefs.volumes[c.uid] === 0) st.push(['', tr('برای تو بی‌صداست')]);
     if (isBot(c)) st.push(['', tr('بات موزیک')]); else if (!st.length && c.groups[0]) st.push(['', c.groups[0]]);
     const [e, born] = keep(c.id, 'button.cell.tile', JSON.stringify([c.name, st, faceMark(c)]), () => [el('canvas', { ariaHidden: 'true' }), av(c), el('.st', {}, st.map(([k, t]) => el(k ? 'span.' + k : 'span', { dir: 'auto' }, t))), el('b', { dir: 'auto' }, c.name)], { onclick: () => greet(c.id), oncontextmenu: e => whoMenu(c.id, e) });
@@ -411,6 +414,7 @@ function log(k, m) { const l = begin(k), x = { at: new Date(), no: ++lineNo, ...
 function note(k, text, icon, ev) { log(k, { note: true, text, icon, ev, dir: root.dir }); if (tab === k) drawChat(); }
 function onChat(m) {
   m.uid ??= peers.get(m.from)?.uid; m.bot = peers.get(m.from)?.bot; if (m.name && !m.mine && !m.system) known(m); // numbers are lent anew after a reconnect
+  if ((m.kind === 'private' || m.kind === 'poke') && !m.mine && !peers.has(m.from)) meetUnseen(m.from, m.uid);
   if (m.kind === 'poke') { ring('poke', tr('{0} سیخونک زد', m.name), plain(m.text || ''), m.peer); toast(tr('{0} سیخونک زد', m.name) + (m.text ? ': ' + m.text : '')); log(m.peer, m); }
   const k = m.kind === 'private' || m.kind === 'poke' ? m.peer : m.kind; if (k === 'channel' && voteSay(m)) return;
   if (!m.mine && !m.system && !m.bot && k !== 'server') mark(m.kind === 'poke' ? 'poke' : m.kind === 'private' ? 'pm' : names(plain(m.text)) ? 'call' : 'chat', { uid: m.uid, name: m.name, k: m.peer });
@@ -435,12 +439,15 @@ function drawTabs() {
 function closeChats(ks) { for (const k of ks) { shutChat(k); chats.delete(k); fresh.delete(k); chatUid.delete(k); if (tab === k) tab = 'channel'; } drawChat(); }
 /** Someone who left and came back has a new number. Their conversation follows them instead of opening a second tab. */
 const chatUid = new Map();
+/** Who writes to us without being in the list: a program of the server, or somebody in a channel we cannot look into. Number → unique id, until the line is cut. */
+const unseen = new Map(), uidAt = k => peers.has(k) ? peers.get(k).uid : unseen.get(k);
+function meetUnseen(id, uid) { const had = chatUid.get(id), old = uid && [...chatUid].some(([k, u]) => u === uid && k !== id && !unseen.has(k) && !peers.has(k)) || chats.has(id) && had && had !== uid; unseen.set(id, uid); if (old) reunite([...peers.values(), { id, uid }]); if (uid) chatUid.set(id, uid); }
 const keepUids = () => { for (const k of chats.keys()) if (typeof k === 'number') { const u = peers.get(k)?.uid; if (u) chatUid.set(k, u); } };
 /** Numbers are lent anew after every connection. A chat follows its person; when somebody else has the number now, it waits under a number nobody gets. */
 let parked = 0;
 function reunite(clients) {
   const moves = [], here = tab;
-  for (const [k, u] of chatUid) { if (!chats.has(k) || peers.get(k)?.uid === u) continue; const c = clients.find(c => c.uid === u); if (c || peers.has(k)) moves.push([k, c ? c.id : --parked, u, chats.get(k), fresh.has(k)]); }
+  for (const [k, u] of chatUid) { if (!chats.has(k) || peers.get(k)?.uid === u) continue; const c = clients.find(c => c.uid === u); if (c || peers.has(k) || unseen.has(k) && unseen.get(k) !== u) moves.push([k, c ? c.id : --parked, u, chats.get(k), fresh.has(k)]); }
   if (!moves.length) return;
   for (const [k] of moves) { chats.delete(k); chatUid.delete(k); fresh.delete(k); }
   for (const [k, n, u, l, f] of moves) { const now = chats.get(n) || [], have = new Set(now.map(m => +m.at + m.text)); chats.set(n, [...l.filter(m => !have.has(+m.at + m.text)), ...now].sort((a, b) => a.at - b.at)); chatUid.set(n, u); if (f) fresh.add(n); if (here === k) tab = n; }
@@ -485,7 +492,7 @@ function openChat(k) { begin(k); tab = k; panel('chat', true); $('#sayIn').focus
 /** A talk with a person, never with a number alone: that one may belong to somebody else by now, or after the line is back. Whoever is not here gets a number nobody has, until `reunite` finds them. */
 function openPerson(uid, id) {
   if (!uid) { if (!lost && peers.has(id)) openChat(id); return; }
-  let k = peers.get(id)?.uid === uid ? id : [...peers.values()].find(p => p.uid === uid)?.id ?? [...chatUid].find(([, u]) => u === uid)?.[0]; if (k == null) chatUid.set(k = --parked, uid); openChat(k);
+  let k = id != null && uidAt(id) === uid ? id : [...peers.values()].find(p => p.uid === uid)?.id ?? [...chatUid].find(([, u]) => u === uid)?.[0]; if (k == null) chatUid.set(k = --parked, uid); openChat(k);
 }
 /** A server takes about a thousand bytes per message; longer text goes out in pieces, cut between words. */
 function pieces(t) {
@@ -509,11 +516,11 @@ function onSaid({ no, code, detail }) {
 }
 $('#say').onsubmit = e => {
   e.preventDefault(); const text = $('#sayIn').value.trim(); if (!text && !pending) return; if (lost || !state) return toast(tr(lost ? 'اتصال قطع شد؛ داره دوباره وصل می‌شه…' : 'داره وصل می‌شه…')); if (tab === 'channel') sendShot(); if (!text) return;
-  const priv = typeof tab === 'number', to = tab; if (priv && !peers.has(tab)) return toast(tr('این آدم از سرور رفته'));
+  const priv = typeof tab === 'number', to = tab; if (priv && !peers.has(tab) && !unseen.has(tab)) return toast(tr('این آدم از سرور رفته'));
   const all = pieces(text); if (all.length > 5) return toast(tr('پیام خیلی بلنده؛ کوتاه‌ترش کن'));
-  const at = placeOf(current?.address), who = priv && peers.get(to).uid, s = { key: draftOf, all }; back.delete(draftOf);
+  const at = placeOf(current?.address), who = priv && uidAt(to), s = { key: draftOf, all }; back.delete(draftOf);
   all.forEach((t, i) => { const no = ++sayNo; sent.set(no, [s, i]); if (sent.size > 60) sent.delete(sent.keys().next().value);
-    const go = () => { if (lost || !state || placeOf(current?.address) !== at || priv && peers.get(to)?.uid !== who) return onSaid({ no, code: 'offline' }); net({ op: 'say', target: priv ? 'private' : to, id: priv ? to : 0, text: t, no }); }; i ? setTimeout(go, i * 350) : go(); }); $('#sayIn').value = ''; atEnd = true; $('#log').scrollTop = 1e9;
+    const go = () => { if (lost || !state || placeOf(current?.address) !== at || priv && uidAt(to) !== who) return onSaid({ no, code: 'offline' }); net({ op: 'say', target: priv ? 'private' : to, id: priv ? to : 0, text: t, no }); }; i ? setTimeout(go, i * 350) : go(); }); $('#sayIn').value = ''; atEnd = true; $('#log').scrollTop = 1e9;
 };
 $('#sayIn').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#say').requestSubmit(); } };
 async function copy(t, said) {
@@ -533,11 +540,13 @@ addEventListener('contextmenu', e => {
 const iso = t => '\u2068' + t + '\u2069'; // keeps a Latin name from flipping the sentence
 const roomName = id => { const n = state?.channels.find(c => c.id === id)?.name || ''; return spacer(n)?.[2].trim() || n || tr('یه کانال دیگه'); };
 function onPeople(p) {
-  p.uid ??= peers.get(p.id)?.uid; const self = p.by && p.by === p.name; if (p.id !== state?.me) known(p); if (p.by) p.by = self ? p.name : p.byUid === mine()?.uid ? p.by : nameFor(p.byUid, p.by);
+  p.uid ??= peers.get(p.id)?.uid; const out = p.why === 'KickChannel' && p.what === 'moved'; const self = p.by && p.by === p.name; if (p.id !== state?.me) known(p); if (p.by) p.by = self ? p.name : p.byUid === mine()?.uid ? p.by : nameFor(p.byUid, p.by);
   const here = mine()?.channel, nm = iso(p.name), by = p.by ? ` (${iso(p.by)})` : '', left = { KickServer: tr('رو از سرور انداختن بیرون'), KickServerBan: tr('رو بن کردن'), LostConnection: tr('اتصالش قطع شد') }[p.why];
   // The server tab keeps the whole log; the channel tab only what happens around you.
-  note('server', p.what === 'joined' ? tr('{0} وصل شد', nm) : p.what === 'left' ? `${nm} ${left || tr('از سرور رفت')}${by}` : tr('{0} رفت به {1}', nm, iso(roomName(p.channel))) + (p.by && p.by !== p.name ? by : ''), p.what === 'joined' ? 'come' : p.what === 'moved' ? 'move' : /^Kick/.test(p.why || '') ? 'ban' : 'go',
-    { what: p.what, uid: p.uid, name: p.real ?? p.name, bot: p.bot || isBot(p), room: p.what === 'moved' ? roomName(p.channel) : '', why: p.why, by: p.by && !self ? p.by : '' });
+  const kick = /^Kick/.test(p.why || ''), end = kick ? (p.why === 'KickServerBan' && p.secs != null ? tr('، ') + banLength(p.secs) : '') + because(p) : '';
+  note('server', out ? `${nm} ${tr('رو از کانال انداختن بیرون')}${by}${end}` : p.what === 'joined' ? tr('{0} وصل شد', nm) : p.what === 'left' ? `${nm} ${left || tr('از سرور رفت')}${by}${end}` : tr('{0} رفت به {1}', nm, iso(roomName(p.channel))) + (p.by && p.by !== p.name ? by : ''), kick ? 'ban' : p.what === 'joined' ? 'come' : p.what === 'moved' ? 'move' : 'go',
+    { what: p.what, uid: p.uid, name: p.real ?? p.name, bot: p.bot || isBot(p), room: p.what === 'moved' ? roomName(p.channel) : '', why: p.what === 'left' || out ? p.why : undefined, by: p.by && !self ? p.by : '', end });
+  if (out && p.id === state?.me) { const t = tr('از کانال {0} انداختنت بیرون', iso(roomName(p.from))) + by + end; thrown = p.channel; toast(t); note('channel', t, 'ban'); }
   if (p.id === state?.me && p.what === 'moved' && p.by && !self) mark('moved', { name: roomName(p.channel) });
   if (p.id === state?.me && p.what === 'moved') ring('join', tr('رفتی توی {0}', iso(roomName(p.channel)))); // your own steps are heard, too
   if (!here || p.id === state.me) return; const pal = p.what === 'joined' && kept(p.uid) && !prefs.notify.off.includes('friend');
@@ -964,7 +973,7 @@ async function appear() { void body.offsetHeight; await Promise.race([document.f
   on('status', onStatus); on('state', onState); on('chat', onChat); on('people', onPeople); on('music', onMusic); on('icon', onIcon); on('face', onFace); on('face_sent', onFaceSent); on('game', g => { tally(); game = g; }); on('info', onInfo); on('toast', c => { setMini(false); fromToast(c); }); on('mini', () => setMini(true)); on('mini_at', at => { if (small) { prefs.mini.at = at; clearTimeout(moved); moved = setTimeout(save, 400); } }); on('leaving', () => { leaving = true; keepNow(); }); on('no_keys', onNoKeys); on('said', onSaid); on('device', onDevice); on('mic', onMic).then(() => call('mic_state')).then(m => { if (m?.device && !standIn.input && !standIn.output) onDevice(m.device); if (m && mic.inOk == null) onMic(m); }).catch(() => {}); /* what was said before the page listened */ on('hotkey', onHotkey); on('voice', v => v.what === 'missed' ? hearing?.(tr('شنیدم، ولی شبیه هیچ فرمانی نبود')) : onVoice?.(v)); on('command', onCommand);
   on('whispers', onWhispers); on('echoes', v => { echoing = new Set(v); }); on('echo_told', onEchoTold);
   on('talk', t => { tally(); talk = t; paint(); if (state) follow(); if (small) drawMini(); }); on('error', onError);
-  on('net', n => { netNow = n; drawNet(); }); on('line', onLine); on('admin', onAdmin); on('icons', onIcons); on('icon_put', onIconPut); on('file', onFile); on('shot', onShot); on('shot_sent', onShotSent); wireShots();
+  on('net', n => { netNow = n; drawNet(); }); on('line', onLine); on('admin', onAdmin); on('host', onHost); on('icons', onIcons); on('icon_put', onIconPut); on('file', onFile); on('shot', onShot); on('shot_sent', onShotSent); wireShots();
   new ResizeObserver(() => drawTiles(false)).observe($('#tiles')); addEventListener('resize', () => wake(400)); wake(); on('back', b => cameBack(b.from, AWAY, b.playing));
   // The first steps come before an invitation, so that it is read in the language chosen there.
   if (!prefs.guided || !known) { await guide().catch(() => {}); takeInvite(); } else await takeInvite();

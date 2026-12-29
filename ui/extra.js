@@ -4,7 +4,7 @@
 /* ---------- notifications ---------- */
 /** id, name, whether it is important enough to be heard with the sound of others off. */
 const NOTES = [['on', 'وصل شدن'], ['off', 'قطع شدن', 1], ['join', 'کسی اومد توی کانالت'], ['friend', 'مخاطبت آنلاین شد'], ['leave', 'کسی از کانالت رفت'], ['pm', 'پیام خصوصی', 1], ['poke', 'سیخونک', 1], ['chat', 'پیام کانال'], ['mute', 'باز و بسته شدن میکروفون و صدا']];
-const winNote = (title, text, chat) => call('toast', { title: title.replace(/[\u2066-\u2069]/g, ''), text, chat: chat == null ? null : { k: chat, uid: peers.get(chat)?.uid, at: current?.address } });
+const winNote = (title, text, chat) => call('toast', { title: title.replace(/[\u2066-\u2069]/g, ''), text, chat: chat == null ? null : { k: chat, uid: uidAt(chat), at: current?.address } });
 function voices() { const all = window.speechSynthesis?.getVoices() || [], own = all.filter(v => v.lang.toLowerCase().startsWith(lang)); return own.length ? own : all.filter(v => v.lang.startsWith('en')); }
 function ring(id, text, body = '', chat = null) {
   const n = prefs.notify, key = ['unmute', 'deaf', 'undeaf'].includes(id) ? 'mute' : id;

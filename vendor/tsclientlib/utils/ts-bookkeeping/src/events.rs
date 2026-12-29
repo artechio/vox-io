@@ -19,6 +19,10 @@ pub struct ExtraInfo {
 	/// For a client that comes into view or leaves it: where it came from or went to. 0 is outside
 	/// of the server; any other channel is one we cannot see into.
 	pub channel: Option<ChannelId>,
+	/// What was said with it, for a kick or a ban.
+	pub message: Option<String>,
+	/// How long a ban lasts, in seconds. 0 is for good.
+	pub ban_time: Option<i64>,
 }
 
 /// An event gets fired when something in the data structure of a connection

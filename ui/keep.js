@@ -66,12 +66,12 @@ function rowsOf(l, k) {
   const rows = [], day = (m, prev) => { const d = m.at.toDateString(); if (prev ? prev.at.toDateString() !== d : d !== new Date().toDateString()) { const t = dayName(m.at); rows.push(['d' + d + t, () => el('p.day', {}, t)]); } };
   if (k !== 'server') { l.forEach((m, i) => { const p = l[i - 1]; day(m, p); const c = joins(m, p); rows.push(['m' + m.no + c, () => line(m, c)]); }); return rows; }
   let g = null, prev = null, clock = ''; const time = m => { const t = clockOf(m.at); if (t === clock) return ''; clock = t; return t; };
-  const put = m => { const e = m.ev, t = time(m), row = g = { m, n: 1, all: [m], what: e.what, why: e.why, by: e.by, who: [e], rooms: e.what === 'moved' ? [e.room] : [], t }; rows.push(row); };
+  const put = m => { const e = m.ev, t = time(m), row = g = { m, n: 1, all: [m], what: e.what, why: e.why, by: e.by, end: e.end, who: [e], rooms: e.what === 'moved' ? [e.room] : [], t }; rows.push(row); };
   for (const m of l) {
     const e = m.ev; if (prev && prev.at.toDateString() !== m.at.toDateString()) g = null; day(m, prev);
-    if (e && g && !e.by && !g.by && m.at - g.m.at < 3e5) {
+    if (e && g && !e.by && !g.by && !e.end && !g.end && m.at - g.m.at < 3e5) {
       // One person going round is one line, and so are several who do the same.
-      if (e.what === 'moved' && g.what !== 'left' && g.who.length === 1 && e.uid && g.who[0].uid === e.uid) { g.rooms.push(e.room); g.n++; g.all.push(m); prev = m; continue; }
+      if (e.what === 'moved' && !e.why && !g.why && g.what !== 'left' && g.who.length === 1 && e.uid && g.who[0].uid === e.uid) { g.rooms.push(e.room); g.n++; g.all.push(m); prev = m; continue; }
       if (e.what === g.what && e.why === g.why && g.rooms.length === (e.what === 'moved' ? 1 : 0) && g.rooms[0] === (e.what === 'moved' ? e.room : undefined) && !g.who.some(w => w.uid === e.uid)) { g.who.push(e); g.n++; g.all.push(m); prev = m; continue; }
     }
     if (e) put(m); else { g = null; const c = joins(m, prev), t = m.note || m.system ? time(m) : (clock = '', ''); rows.push(['m' + m.no + c + t, () => m.icon === 'plug' ? el('p.day', {}, m.text, ' ', el('time', {}, clockOf(m.at))) : line(m, c, t)]); }
@@ -86,9 +86,27 @@ const evFace = who => Object.assign(av(who), { who });
 function event(g) {
   const many = g.who.length > 1, names = g.who.slice(0, 3).flatMap((w, i) => [i ? tr('، ') : '', el('b', { dir: 'auto' }, nameFor(w.uid, w.name))]), rest = g.who.length - 3; if (rest > 0) names.push(' ', tr('و {0} نفر دیگه', fa(rest)));
   const way = g.rooms.slice(-4).flatMap((r, i) => [i ? ' › ' : g.rooms.length > 4 ? '… › ' : '', el('bdi', {}, r)]), who = el('span', {}, names), to = el('span', {}, way);
-  const said = g.what === 'joined' ? way.length ? fillIn('{0} وصل شد و رفت به {1}', who, to) : fillIn(many ? '{0} وصل شدن' : '{0} وصل شد', who) : g.what === 'moved' ? fillIn(many ? '{0} رفتن به {1}' : '{0} رفت به {1}', who, to)
+  const said = g.what === 'joined' ? way.length ? fillIn('{0} وصل شد و رفت به {1}', who, to) : fillIn(many ? '{0} وصل شدن' : '{0} وصل شد', who) : g.why === 'KickChannel' ? [who, ' ', tr('رو از کانال انداختن بیرون')] : g.what === 'moved' ? fillIn(many ? '{0} رفتن به {1}' : '{0} رفت به {1}', who, to)
     : g.why === 'KickServer' ? [who, ' ', tr('رو از سرور انداختن بیرون')] : g.why === 'KickServerBan' ? [who, ' ', tr('رو بن کردن')] : g.why === 'LostConnection' ? [who, ' ', tr(many ? 'اتصالشون قطع شد' : 'اتصالش قطع شد')] : fillIn(many ? '{0} از سرور رفتن' : '{0} از سرور رفت', who);
-  return el('.ev' + (g.what === 'left' ? '.gone' : ''), { title: g.all.map(m => [m.at.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en'), nameFor(m.ev.uid, m.ev.name), m.ev.room].filter(Boolean).join(' · ')).join('\n') }, el('.evp' + (many ? '.two' : ''), {}, g.who.slice(0, 2).map(w => evFace({ name: nameFor(w.uid, w.name), uid: w.uid, bot: w.bot }))), el('p', { dir: root.dir }, said, g.by ? [' ', el('small', {}, '(', el('bdi', {}, g.by), ')')] : ''), g.t ? el('time', {}, g.t) : '');
+  return el('.ev' + (g.what === 'left' ? '.gone' : ''), { title: g.all.map(m => [m.at.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en'), nameFor(m.ev.uid, m.ev.name), m.ev.room].filter(Boolean).join(' · ')).join('\n') }, el('.evp' + (many ? '.two' : ''), {}, g.who.slice(0, 2).map(w => evFace({ name: nameFor(w.uid, w.name), uid: w.uid, bot: w.bot }))), el('p', { dir: root.dir }, said, g.by ? [' ', el('small', {}, '(', el('bdi', {}, g.by), ')')] : '', g.end || ''), g.t ? el('time', {}, g.t) : '');
+}
+
+/* ---------- what the server says ---------- */
+/** The reason somebody gave, at the end of a sentence. */
+const because = x => x.text ? ': ' + iso(x.text) : '';
+const banLength = s => s > 0 ? (BANS.some(b => b[1] === s) ? tr(BANS.find(b => b[1] === s)[0]) : span(Math.max(60, s))) : tr('برای همیشه');
+/** Thrown out of a channel: where we landed, so it is not told as a walk of our own. */
+let thrown = '';
+/** The message of the server for everybody who comes in: a line, a window, or a window and out again. */
+function onHost({ mode, text }) {
+  if (mode === 1) return onChat({ kind: 'server', system: true, text });
+  const at = current, name = at?.title || tr('سرور'); if (mode === 3) { leaving = true; call('disconnect'); }
+  const show = () => {
+    const open = document.querySelector('dialog[open]'); if (open) return open.addEventListener('close', () => setTimeout(show), { once: true });
+    if (mode !== 3 && current !== at) return; const d = $('#dlg'); d.onclose = () => { if (state && (!prefs.toured || showNext)) setTimeout(arrived, 500); };
+    d.replaceChildren(el('form', { method: 'dialog' }, el('h2', { dir: 'auto' }, name), el('p.host', { dir: 'auto', tabIndex: 0 }, rich(text)), mode === 3 ? el('p.hint', {}, tr('سرور فعلاً کسی رو راه نمی‌ده.')) : null, el('.acts', {}, el('button.go', { autofocus: true }, tr('باشه'))))); d.showModal();
+  };
+  show();
 }
 
 /* ---------- people with another program ---------- */
