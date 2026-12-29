@@ -96,6 +96,7 @@ Unofficial TS3 client for Windows only. Rust engine (`core`) + Tauri 2 shell (`s
 - `LICENSES.txt` is written by `tools/licences.py`: run it when Cargo.lock changed, never in Actions.
 - A security hole is not described in public (commit, changelog) before the fixed version is out.
 - Mini player: the same window made small (`src-tauri/src/mini.rs`, `ui/mini.js`, `mini.css`); any `showModal` brings the big one back. Icon next to the clock: `tray.rs`, Windows only, kept in step by `drawTray`. The close button quits unless `prefs.shut` is `tray`. A second start brings the first one forward (single-instance plugin), so two copies cannot run side by side. **Neither tried on Windows yet.**
+- List of channels: people hang on a line under the name of their channel, a step further in than it, however deep it lies (`--d`, his complaint: in `artech` they stood at one fixed place). A channel with somebody in it is brighter than an empty one.
 - Lines in the log about people: `note(tab, text, icon)`; the icon names are keys of `I`.
 - Server icons: the server's own icon is fetched after connecting (`icon` event, stored small in the settings); without one `badge` in `app.js` makes a 5×5 lamp sign from the address, the same for everybody.
 - Updates: `core/src/update.rs` reads GitHub releases. A release must have the asset `VoxIO-Setup.exe` (exact name) and a tag like `v0.9.0`; the checksum comes from GitHub. The installer gets `/S /UPDATE`, waits for the app to close and opens it again. Pre-releases count.

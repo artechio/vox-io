@@ -51,6 +51,10 @@ async def until(g, js, *a):
     raise AssertionError('never true: ' + js[:120])
 async def rooms(b):
     g = await page(b); await join(g); L = "()=>demoState.channels.find(c=>c.locked).id"
+    # People stand further in than the name of their channel, however deep it lies, in every theme.
+    deep = await g.evaluate("""()=>{const old=state.channels,bad=[],theme=document.documentElement.dataset.theme;for(const th of Object.keys(THEMES)){document.documentElement.dataset.theme=th;for(const d of [0,1,2,5,9]){state.channels=old.map(c=>({...c,depth:d}));drawRooms();
+      for(const w of document.querySelectorAll('.who')){let r=w;while(!r.matches('.room'))r=r.previousElementSibling;const x=e=>{const q=e.getBoundingClientRect();return document.dir==='rtl'?-q.right:q.left},t=document.createRange();t.selectNodeContents(r.querySelector('span'));if(x(w.querySelector('.av'))<x(r)+20||x(w.children[1])<x(t)+8)bad.push([th,d,x(w.children[1])-x(t)])}}}
+      document.documentElement.dataset.theme=theme;state.channels=old;drawRooms();return bad}"""); assert not deep, deep[:5]
     ch = await g.evaluate(L); room = '.room >> nth=-1'; await g.click(room); await g.fill('#dlg input', 'pw'); await g.click('#dlg .go'); await until(g, "()=>net_().password==='pw'&&!current.rooms")
     move = "ch=>{const s=structuredClone(demoState);s.clients[0].channel=ch;fire('state',s)}"; await g.evaluate(move, ch); assert await g.evaluate("ch=>current.rooms[ch].startsWith('dpapi:')", ch)
     await g.evaluate(move, '3'); await g.click(room); await until(g, "()=>net_().password.startsWith('dpapi:')&&!$('#dlg').open")
