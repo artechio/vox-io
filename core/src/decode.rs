@@ -44,7 +44,7 @@ pub fn only_there() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| { let old = std::panic::take_hook(); std::panic::set_hook(Box::new(move |i| {
         if INSIDE.try_with(Cell::get).unwrap_or(false) { tracing::warn!("a damaged sound, line {}", i.location().map_or(0, |l| l.line())); return; }
-        old(i); if !cfg!(debug_assertions) { std::process::abort(); }
+        crate::troubles::fell(&i.to_string()); old(i); if !cfg!(debug_assertions) { std::process::abort(); }
     })); });
 }
 

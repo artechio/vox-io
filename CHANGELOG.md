@@ -5,6 +5,7 @@
 - Give the template of your server to others as a code
 - Admins decide who may use music bots and the soundboard in a channel
 - The menu of a music bot: play, queue and volume, and nothing meant for people
+- If something goes wrong, the app can send us a report, once you allow it
 
 ## 0.25.0
 - Ready-made icons for channels and groups: logos of games, roles, flags and emoji, in one colour or in all of them

@@ -80,12 +80,13 @@ This is early software, and a small volunteer project.
 | **Built, but hardly tried outside our own tests** | One-click sound setup, removing the echo of others, “Whose fault is it?”, voices from different spots, voice changer, overlay, mini player, soundboard sounds from the web, music commands, the sound of a program, whisper, pictures in the chat, profile pictures, game names, friends online, invite links, “While you were away”, channel files, offline messages, admin tools |
 | **Not there yet** | Several servers at once, recording, whisper to whole groups, plugins |
 
-If something does not work, **Settings → Report a bug** prepares a GitHub issue with the log and takes out addresses and names. Issues are public, so look it over before you post it.
+If something does not work, **Settings → Report a bug** sends the log straight to us, without addresses and names. You see the text before it goes. You can also post it on GitHub, where everybody can read it.
 
 ## What it connects to
-There is no telemetry. Besides your server, the app talks to:
+Nothing is counted or tracked. Besides your server, the app talks to:
 
 - **GitHub**, for updates and the list of supporters
+- **logs.artechio.com**, our own address for reports. When something went wrong, the app asks once whether it may send a report; without your yes nothing goes. A report holds the log, the version of the app and of Windows, no names, server addresses or chats. It ends up in a private place on GitHub that only we read
 - **myinstants.com**, when you open the built-in group of the soundboard, use a sound that is not on your computer yet, or search
 - **your saved servers**, once a minute while the start page is open, to show who is online. You can switch this off
 - **web streams**, when you play one, or when others do and you have allowed links in the bot’s chat commands

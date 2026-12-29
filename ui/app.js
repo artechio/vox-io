@@ -996,6 +996,6 @@ async function appear() { void body.offsetHeight; await Promise.race([document.f
   new ResizeObserver(() => drawTiles(false)).observe($('#tiles')); addEventListener('resize', () => wake(400)); wake(); on('back', b => cameBack(b.from, AWAY, b.playing));
   // The first steps come before an invitation, so that it is read in the language chosen there.
   if (!prefs.guided || !known) { await guide().catch(() => {}); takeInvite(); } else await takeInvite();
-  on('invite', takeInvite); takeInvite();
+  on('invite', takeInvite); takeInvite().then(lookForTrouble);
   call('set_face', { data: prefs.face, gone: prefs.faceGone }).catch(() => {}); call('show_game', { on: prefs.game }); lookForSupport(); lookForUpdate(); setInterval(lookForUpdate, 6 * 36e5); lookAround(); setInterval(lookAround, EACH);
 })();

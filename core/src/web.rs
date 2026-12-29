@@ -3,12 +3,16 @@
 use std::time::Duration;
 
 /// `whole`: the most the entire answer may take. Without it only silence counts, for large files.
-pub fn get(url: &str, agent: &str, accept: &str, whole: Option<Duration>) -> Result<ureq::Response, ureq::Error> { through(system().and_then(|s| pick(&s)).as_deref(), url, agent, accept, whole) }
+pub fn get(url: &str, agent: &str, accept: &str, whole: Option<Duration>) -> Result<ureq::Response, ureq::Error> { through(system().and_then(|s| pick(&s)).as_deref(), url, agent, accept, whole, None) }
+/// Hands over a text, the same two ways.
+pub fn post(url: &str, agent: &str, body: &str) -> Result<(), ureq::Error> { through(system().and_then(|s| pick(&s)).as_deref(), url, agent, "*/*", Some(Duration::from_secs(30)), Some(body)).map(|_| ()) }
 
-fn through(proxy: Option<&str>, url: &str, agent: &str, accept: &str, whole: Option<Duration>) -> Result<ureq::Response, ureq::Error> {
+fn through(proxy: Option<&str>, url: &str, agent: &str, accept: &str, whole: Option<Duration>, body: Option<&str>) -> Result<ureq::Response, ureq::Error> {
     let ask = |b: ureq::AgentBuilder| {
-        let b = b.https_only(true).redirects(5).timeout_connect(Duration::from_secs(8)).timeout_read(Duration::from_secs(20));
-        match whole { Some(t) => b.timeout(t), None => b }.build().get(url).set("User-Agent", agent).set("Accept", accept).call()
+        let b = b.https_only(!cfg!(test)).redirects(5).timeout_connect(Duration::from_secs(8)).timeout_read(Duration::from_secs(20));
+        let b = match whole { Some(t) => b.timeout(t), None => b }.build();
+        let r = if body.is_some() { b.post(url).set("Content-Type", "application/json") } else { b.get(url) }.set("User-Agent", agent).set("Accept", accept);
+        match body { Some(t) => r.send_string(t), None => r.call() }
     };
     let mut said = None; // what the site itself answered tells more than a plain way that is blocked
     if let Some(p) = proxy.and_then(|p| ureq::Proxy::new(p).ok()) {
@@ -68,11 +72,18 @@ mod tests {
         let l = TcpListener::bind("127.0.0.1:0").unwrap(); l.set_nonblocking(true).unwrap(); assert!(banner(&format!("http://{}/a.png", l.local_addr().unwrap())).is_err()); assert!(l.accept().is_err(), "it knocked"); assert!(banner("file:///etc/passwd").is_err());
     }
     #[test]
+    fn a_report_is_handed_over() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap(); let at = format!("http://{}/", l.local_addr().unwrap());
+        let t = std::thread::spawn(move || { let (mut c, _) = l.accept().unwrap(); let mut s = String::new(); let mut b = [0; 2048]; while !s.ends_with("{\"a\":\"é\"}") { let n = c.read(&mut b).unwrap(); assert!(n > 0, "{s}"); s += &String::from_utf8_lossy(&b[..n]); } c.write_all(b"HTTP/1.1 429 No\r\nContent-Length: 0\r\n\r\n").unwrap(); s });
+        assert!(through(Some(&at), "http://127.0.0.1:1/x", "VoxIO", "*/*", None, Some("{\"a\":\"é\"}")).is_err()); let s = t.join().unwrap().to_lowercase();
+        assert!(s.starts_with("post http://127.0.0.1:1/x ") && s.contains("content-type: application/json") && s.contains("content-length: 10") && s.contains("user-agent: voxio"), "{s}");
+    }
+    #[test]
     fn first_the_proxy_then_the_plain_way() {
         let l = TcpListener::bind("127.0.0.1:0").unwrap(); let at = format!("http://{}", l.local_addr().unwrap());
         let t = std::thread::spawn(move || { let (mut c, _) = l.accept().unwrap(); let mut b = [0; 512]; let n = c.read(&mut b).unwrap(); c.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n").unwrap(); String::from_utf8_lossy(&b[..n]).into_owned() });
         // Port 1 of this computer: nobody there, so the plain way fails quickly, too.
-        assert!(matches!(through(Some(&at), "https://127.0.0.1:1/x", "t", "*/*", None), Err(ureq::Error::Transport(_))));
+        assert!(matches!(through(Some(&at), "https://127.0.0.1:1/x", "t", "*/*", None, None), Err(ureq::Error::Transport(_))));
         assert!(t.join().unwrap().starts_with("CONNECT 127.0.0.1:1 "));
     }
 }

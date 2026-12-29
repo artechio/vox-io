@@ -2,6 +2,19 @@
 #[cfg(windows)]
 mod imp {
     use windows_sys::Win32::{Foundation::{CloseHandle, GetLastError, LocalFree, ERROR_ACCESS_DENIED, HANDLE, HWND, LPARAM, RECT}, Security::{Cryptography::*, GetTokenInformation, TokenElevation, TokenElevationType, TokenElevationTypeFull, TOKEN_ELEVATION, TOKEN_QUERY}, System::{SystemInformation::GetTickCount, Threading::*}, UI::{Input::KeyboardAndMouse::{GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO}, WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, CreateIcon, DestroyIcon, EnumWindows, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW, WM_SETICON}}};
+    /// Falls outside of Rust, as in a driver or a codec: which code, and where. Best effort, the memory may be damaged by then.
+    pub fn catch_falls() {
+        use windows_sys::Win32::System::{Diagnostics::Debug::{SetUnhandledExceptionFilter, EXCEPTION_POINTERS}, LibraryLoader::{GetModuleFileNameW, GetModuleHandleExW}};
+        unsafe extern "system" fn fell(p: *const EXCEPTION_POINTERS) -> i32 {
+            if let Some(r) = p.as_ref().and_then(|p| p.ExceptionRecord.as_ref()) {
+                let (mut m, mut n) = (std::ptr::null_mut(), [0u16; 260]); let at = r.ExceptionAddress as usize;
+                let name = if GetModuleHandleExW(6 /* by address, not held */, at as _, &mut m) != 0 { let l = GetModuleFileNameW(m, n.as_mut_ptr(), 260) as usize; String::from_utf16_lossy(&n[..l.min(260)]) } else { String::new() };
+                voxio_core::troubles::fell(&format!("exception {:x} in {} +{:x}", r.ExceptionCode as u32, name.rsplit('\\').next().unwrap_or(""), at.wrapping_sub(m as usize)));
+            }
+            0 // Windows goes on as always
+        }
+        unsafe { SetUnhandledExceptionFilter(Some(fell)); }
+    }
     pub fn down(vk: i32) -> bool { vk > 0 && unsafe { GetAsyncKeyState(vk) } < 0 }
     /// How long nobody has touched keyboard or mouse, in milliseconds.
     pub fn idle() -> u32 { let mut i = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 }; unsafe { if GetLastInputInfo(&mut i) == 0 { 0 } else { GetTickCount().wrapping_sub(i.dwTime) } } }
@@ -123,6 +136,7 @@ mod imp {
 }
 #[cfg(not(windows))]
 mod imp {
+    pub fn catch_falls() {}
     pub fn down(_: i32) -> bool { false }
     pub fn idle() -> u32 { 0 }
     pub fn front() -> (isize, u32) { (0, 0) }
@@ -151,7 +165,7 @@ pub use imp::icon;
 pub use imp::{no_switching, runs_as_admin, show_above};
 #[cfg(all(test, not(windows)))]
 pub use imp::BROKEN;
-pub use imp::{above, raised, area, covered, down, idle, front, path, shown};
+pub use imp::{above, catch_falls, raised, area, covered, down, idle, front, path, shown};
 /// Left, top, right, bottom.
 pub type Area = [i32; 4];
 /// Does `window` lie over `part`? The edge does not count: Windows gives every window an invisible border, and a maximised one reaches onto the next screen with it.

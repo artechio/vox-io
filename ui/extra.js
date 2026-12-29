@@ -148,21 +148,42 @@ function onInfo(i) { const e = $('#cinfo'); if (e && i.id === infoOf) e.textCont
 
 /* ---------- bug report ---------- */
 const REPO = 'https://github.com/artechio/vox-io';
+const secrets = () => [...prefs.servers.flatMap(s => [s.address, s.address.split(':')[0], s.title, s.nickname]), prefs.nickname, ...[...peers.values()].flatMap(p => [p.name, p.real]), ...Object.values(prefs.people).flatMap(p => [p.name, p.was])].filter(Boolean);
 async function report() {
-  const secrets = [...prefs.servers.flatMap(s => [s.address, s.address.split(':')[0], s.title, s.nickname]), prefs.nickname, ...[...peers.values()].flatMap(p => [p.name, p.real]), ...Object.values(prefs.people).flatMap(p => [p.name, p.was])].filter(Boolean);
-  const text = await call('read_log', { secrets }), d = $('#dlg'), version = /Vox I\/O (\d+\.\d+\.\d+)/.exec(text)?.[1] || '';
+  const text = await call('read_log', { secrets: secrets() }), d = $('#dlg'), version = /Vox I\/O (\d+\.\d+\.\d+)/.exec(text)?.[1] || '';
   const what = el('textarea', { rows: 3, dir: 'auto', placeholder: tr('مثلاً: بعد از وصل شدن صدای کسی نمیاد'), required: true }), log = el('textarea.mono', { rows: 9, dir: 'ltr', value: text, spellcheck: false });
   const full = () => `${what.value.trim()}\n\nVox I/O ${version}\n${navigator.userAgent.match(/Edg\/[\d.]+/)?.[0] || ''}\n\n${log.value.trim()}`;
   d.classList.add('own'); d.replaceChildren(el('form', { onsubmit: async e => {
-    e.preventDefault(); await copy(full());
+    // Straight to the maker of the app. Nobody needs an account for that, and nobody else reads it.
+    e.preventDefault(); const go = d.querySelector('.go'); go.disabled = true; const ok = await call('report_send', { what: what.value.trim(), text: log.value.trim() }).catch(() => false); d.close(); toast(tr(ok ? 'فرستاده شد. دمت گرم!' : 'الان نرفت؛ نگهش داشتم و خودم دوباره می‌فرستم'));
+  } }, el('h2', {}, tr('گزارش باگ')), el('label.fl', {}, tr('چی شد؟'), what), el('label.fl', {}, tr('لاگ برنامه'), log),
+    el('p.hint', {}, tr('فقط سازنده‌ی برنامه می‌بیندش. آدرس‌ها و اسم‌ها رو برداشتیم؛ خودت هم یه نگاه بنداز.')),
+    el('.acts', {}, el('button.go', {}, tr('بفرست')), el('button.text', { type: 'button', title: tr('اون‌جا همه می‌بیننش'), onclick: () => what.reportValidity() && public_() }, tr('توی گیت‌هاب')), el('button.text', { type: 'button', onclick: () => copy(full()) }, tr('کپی')), el('button.text', { type: 'button', onclick: () => call('open_log') }, tr('فایل لاگ')), el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال')))));
+  async function public_() {
+    await copy(full());
     // Windows cuts very long links, so the log itself travels by clipboard.
     const w = what.value.trim(); let n = w.length, u; do { u = `${REPO}/issues/new?template=bug.yml&title=${encodeURIComponent(w.split('\n')[0].slice(0, Math.min(70, n)))}&version=${version}&what=${encodeURIComponent(w.slice(0, n))}`; n = Math.floor(n * .8); } while (u.length > 1900);
     call('open_link', { url: u }); d.close(); toast(tr('لاگ کپی شد؛ توی گیت‌هاب Ctrl+V بزن'));
-  } }, el('h2', {}, tr('گزارش باگ')), el('label.fl', {}, tr('چی شد؟'), what), el('label.fl', {}, tr('لاگ برنامه'), log),
-    el('p.hint', {}, tr('این متن توی گیت‌هاب برای همه دیده می‌شه. آدرس‌ها و اسم‌ها رو برداشتیم؛ خودت هم یه نگاه بنداز.')),
-    el('.acts', {}, el('button.go', {}, tr('بازش کن توی گیت‌هاب')), el('button.text', { type: 'button', onclick: () => copy(full()) }, tr('کپی')), el('button.text', { type: 'button', onclick: () => call('open_log') }, tr('فایل لاگ')), el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال')))));
+  }
   d.onclose = () => d.classList.remove('own'); d.showModal(); what.focus();
 }
+
+/** Something went wrong in the run before. The first time the user is asked, with the text itself; from then on it goes alone, or never. */
+async function lookForTrouble() {
+  if (prefs.send === false) return; const t = await call('trouble', { secrets: secrets() }).catch(() => null); if (!t) return;
+  if (!prefs.send) {
+    while (document.querySelector('dialog[open]')) await new Promise(r => setTimeout(r, 1000));
+    const d = $('#dlg'); let say = null; const answer = v => () => { say = v; d.close(); };
+    d.replaceChildren(el('form', { onsubmit: e => { e.preventDefault(); answer(true)(); } }, el('h2', {}, tr('دفعه‌ی قبل یه مشکلی پیش اومد')), el('p.askp', {}, tr('گزارشش رو برای سازنده‌ی برنامه بفرستم تا درستش کنه؟ از این به بعد هم خودش می‌ره.')),
+      el('p.hint', {}, tr('اسم‌ها، آدرس سرورها و چت‌ها توش نیست. از تنظیمات، هویت و امنیت، خاموش می‌شه.')), el('details', {}, el('summary', {}, tr('ببین چی می‌ره')), el('textarea.mono', { rows: 9, dir: 'ltr', readOnly: true, value: [...t.what, '', t.text].join('\n') })),
+      el('.acts', {}, el('button.go', {}, tr('بفرست')), el('button.text', { type: 'button', onclick: answer(false) }, tr('نه، هیچ‌وقت')))));
+    d.showModal(); await new Promise(r => { d.onclose = r; }); if (say == null) return; prefs.send = say; save(); if (!say) return;
+  }
+  call('trouble_send', { secrets: secrets() }).catch(() => {});
+}
+// Mistakes of the page itself stand in the log, too: what and where, once each.
+{ const seen = new Set(), tell = (m, at) => { const t = `${m} (${at})`; if (seen.size > 20 || seen.has(t) || /ResizeObserver/.test(m)) return; seen.add(t); call('page_error', { text: t }).catch(() => {}); }, where = e => /[\w-]+\.js:\d+:\d+/.exec(e?.stack || '')?.[0] || '?';
+  addEventListener('error', e => { if (e.message) tell(e.message, e.error ? where(e.error) : `${(e.filename || '').split('/').pop()}:${e.lineno}`); }); addEventListener('unhandledrejection', e => { if (e.reason instanceof Error) tell(e.reason.message, where(e.reason)); }); }
 
 /* ---------- settings ---------- */
 let cfgTab = 'sound';
@@ -224,5 +245,6 @@ const notGone = () => toast(tr('یه فایل پاک نشد؛ یه کم بعد �
 function secretGroup(own, btn) {
   const wipeAll = (q, f) => async () => { if (await ask(q, { confirm: true, ok: tr('پاک کن') })) { for (const s of prefs.servers) f(s); save(); drawSaved(); drawServers(); toast(tr('پاک شد')); } };
   return group(tr('رمزها و ردپا'), field(tr('رمز کانال‌ها یادش بمونه'), own(prefs, 'keepRooms', on => { if (!on) { for (const s of prefs.servers) delete s.rooms; save(); } })), field(tr('چت‌ها یادش بمونه'), own(prefs, 'keepChat', on => { if (on) { if (state) loadChats(); } else { past = null; forgetChats().catch(notGone); } })), el('p.hint', {}, tr('رمزها و چت‌ها فقط روی همین کامپیوترن و با حساب ویندوزت قفل می‌شن.')),
+    field(tr('گزارش مشکل‌ها خودش بره'), own(prefs, 'send', on => { if (!on) call('trouble_off').catch(() => {}); })), el('p.hint', {}, tr('هر وقت مشکلی پیش بیاد، دفعه‌ی بعد گزارشش برای سازنده‌ی برنامه می‌ره؛ بدون اسم، آدرس و چت.')),
     el('.acts', {}, btn(tr('پاک کردن رمز کانال‌ها'), wipeAll(tr('رمز همه‌ی کانال‌ها پاک شه؟'), s => { delete s.rooms; })), btn(tr('پاک کردن چت‌ها'), async () => { if (await ask(tr('چت‌های همه‌ی سرورها پاک شه؟'), { confirm: true, ok: tr('پاک کن') })) await forgetChats(true).then(() => toast(tr('پاک شد')), notGone); }), btn(tr('پاک کردن رمز سرورها'), wipeAll(tr('رمز همه‌ی سرورها پاک شه؟'), s => { s.password = ''; })), btn(tr('پاک کردن آیکن سرورها'), wipeAll(tr('آیکن همه‌ی سرورها پاک شه؟'), s => { delete s.icon; }))));
 }

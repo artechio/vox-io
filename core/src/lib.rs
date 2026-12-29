@@ -22,7 +22,7 @@ pub mod net;
 pub mod packs;
 pub mod plans;
 pub mod query;
-pub mod report;
+pub mod report; pub mod troubles;
 pub mod seats;
 pub mod shots;
 pub mod sounds;

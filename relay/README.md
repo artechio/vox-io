@@ -1,0 +1,15 @@
+# The relay for reports
+The app is open, so no key can be inside it. This Cloudflare Worker stands between: it takes a report from the app and writes it as an issue into a private repository. It stores nothing itself and does not pass on the address of the sender.
+
+- The same trouble of several people is one issue with comments, at most 20. A closed one opens again when a newer version shows it.
+- Labels: `auto` or `by hand`, and the version.
+- Limits: ten reports an hour from one address, 200 KB each. They are counted in memory, so a rate limiting rule in Cloudflare is worth adding if somebody plays with it.
+
+## Setting it up
+1. A **private** repository for the reports, with Issues switched on.
+2. A fine-grained token on GitHub: only this repository, only *Issues: read and write*. It runs out after the time you choose; then make a new one and replace `TOKEN`.
+3. Cloudflare, *Workers & Pages*, *Create*, *Worker*, name `vox-logs`: replace the code with `worker.js`.
+4. *Settings*, *Variables and Secrets*, both as *Secret*: `TOKEN`, and `REPO` as `owner/name`.
+5. *Settings*, *Domains & Routes*, *Custom domain*: `logs.artechio.com` (the address stands in `core/src/troubles.rs`).
+
+`node relay/test.mjs` tries it against a made-up GitHub.

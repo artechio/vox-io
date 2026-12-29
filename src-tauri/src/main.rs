@@ -5,7 +5,7 @@ mod sys;
 mod tray;
 mod toast;
 
-use voxio_core::{voicecmd::{Job, Voice}, audio::{self, AudioCfg}, music::MusicCmd, net::{ConnectReq, NetCmd}, update, find, game, ids::Ids, report, apps, Emit, Engine};
+use voxio_core::{voicecmd::{Job, Voice}, audio::{self, AudioCfg}, music::MusicCmd, net::{ConnectReq, NetCmd}, update, find, game, ids::Ids, report, troubles, apps, Emit, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{collections::HashMap, fs, io::Write, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering::Relaxed}, Arc, Mutex}, time::{Duration, Instant, SystemTime}};
@@ -15,7 +15,7 @@ use tauri_plugin_dialog::DialogExt;
 #[derive(Clone, Deserialize, PartialEq)]
 struct Key { action: String, vk: i32, #[serde(default)] ctrl: bool, #[serde(default)] alt: bool, #[serde(default)] shift: bool }
 
-struct App { eng: Arc<Engine>, lines: Lines, dir: PathBuf, keys: Arc<Mutex<Vec<Key>>>, show_game: Arc<AtomicBool>, ids: Mutex<Ids>, over: Arc<overlay::Overlay>, /** The close button hides the window. */ hide: AtomicBool, mini: mini::Mini, /** The invite link we were opened with, until the page takes it. */ invite: Mutex<String>, /** Settings are saved one after the other, in the order they came. */ turn: tauri::async_runtime::Mutex<()> }
+struct App { /** The run before. */ last: troubles::Run, eng: Arc<Engine>, lines: Lines, dir: PathBuf, keys: Arc<Mutex<Vec<Key>>>, show_game: Arc<AtomicBool>, ids: Mutex<Ids>, over: Arc<overlay::Overlay>, /** The close button hides the window. */ hide: AtomicBool, mini: mini::Mini, /** The invite link we were opened with, until the page takes it. */ invite: Mutex<String>, /** Settings are saved one after the other, in the order they came. */ turn: tauri::async_runtime::Mutex<()> }
 
 /// Write beside, then swap, so a crash never leaves half a file. On the disk before the swap, or a power cut leaves an empty one.
 fn swap(t: &Path, to: &Path, b: &[u8]) -> std::io::Result<()> { fs::File::create(t).and_then(|mut f| { f.write_all(b)?; f.sync_all() }).and_then(|_| fs::rename(t, to)) }
@@ -228,7 +228,25 @@ fn identity_export(a: State<App>, app: tauri::AppHandle, window: Window, id: Str
 }
 /// The log of this run without addresses and names, for a bug report.
 #[tauri::command(async)]
-fn read_log(a: State<App>, secrets: Vec<String>) -> String { report::clean(&fs::read_to_string(a.dir.join("log.txt")).unwrap_or_default(), &secrets) }
+fn read_log(a: State<App>, secrets: Vec<String>) -> String {
+    let mut s = fs::read_to_string(a.dir.join("log.txt")).unwrap_or_default();
+    // It fell and was opened again: what matters stands in the log before.
+    if !a.last.fell.trim().is_empty() { s = format!("{s}\n--- the run before, which fell ---\n{}\n{}\n", a.last.log, a.last.fell); }
+    report::clean(&s, &secrets)
+}
+/// What went wrong in the run before and was not told yet: { what, text }, the text as it would be sent. Nothing leaves here.
+#[tauri::command(async)]
+fn trouble(a: State<App>, secrets: Vec<String>) -> Option<Value> { let w = troubles::fresh(&a.dir.join("reports"), &a.last, &secrets); (!w.is_empty()).then(|| json!({ "what": w, "text": a.last.text(&secrets) })) }
+/// The user agreed, now or before.
+#[tauri::command(async)]
+fn trouble_send(a: State<App>, secrets: Vec<String>) { let d = a.dir.join("reports"); let w = troubles::fresh(&d, &a.last, &secrets); if !w.is_empty() { troubles::auto(&d, &a.last, &w, &secrets); } troubles::flush(&d); }
+#[tauri::command(async)]
+fn trouble_off(a: State<App>) { troubles::forget(&a.dir.join("reports")) }
+/// By hand, as the user read and changed it. `false`: it waits until there is a way.
+#[tauri::command(async)]
+fn report_send(a: State<App>, what: String, text: String) -> bool { let d = a.dir.join("reports"); troubles::put(&d, "mine", env!("CARGO_PKG_VERSION"), &[what], &text); troubles::flush(&d) }
+#[tauri::command]
+fn page_error(text: String) { tracing::warn!("page: {}", text.chars().take(300).collect::<String>().replace(['\n', '\r'], " ")); }
 #[tauri::command]
 fn notify(a: State<App>, name: String, volume: f32) { a.eng.notify(&name, volume) }
 /// Programs that can be heard right now: [{ pid, name }].
@@ -574,7 +592,10 @@ fn main() {
             // Only with settings that can be read: broken ones must not cost the user the sounds.
             let prefs = load_prefs(&dir);
             if let Some(v) = &prefs { if let Some(l) = v["pads"].as_array() { find::sweep(&dir.join("sounds"), &l.iter().filter_map(|p| p["path"].as_str()).collect::<Vec<_>>()); } }
-            // Warnings of this run only; it never holds passwords or chat.
+            // Warnings of this run only; it never holds passwords or chat. That of the run before is kept in memory.
+            let end = dir.join("fell.txt"); let last = troubles::Run { log: fs::read_to_string(dir.join("log.txt")).unwrap_or_default(), fell: fs::read_to_string(&end).unwrap_or_default() };
+            let _ = fs::remove_file(&end); let _ = troubles::FELL.set(end); sys::catch_falls();
+            { let d = dir.join("reports"); std::thread::spawn(move || loop { std::thread::sleep(Duration::from_secs(20)); troubles::flush(&d); std::thread::sleep(Duration::from_secs(3600)); }); }
             if let Ok(f) = fs::File::create(dir.join("log.txt")) {
                 let _ = tracing_subscriber::fmt().with_ansi(false).with_max_level(tracing::Level::WARN).with_writer(Mutex::new(report::Short::new(f))).try_init();
                 tracing::warn!("Vox I/O {} started", env!("CARGO_PKG_VERSION"));
@@ -596,7 +617,7 @@ fn main() {
             watch_game(eng.clone(), show_game.clone(), emit, over.clone(), app.handle().clone());
             let ids = load_ids(&dir);
             let _ = voxio_core::icons::DIR.set(dir.join("icons"));
-            let app_ = App { eng, lines, dir, keys, show_game, ids: Mutex::new(ids), over, hide: AtomicBool::new(false), mini: Default::default(), invite: Mutex::new(std::env::var(NEXT).ok().or_else(|| invited(std::env::args())).unwrap_or_default()), turn: Default::default() };
+            let app_ = App { last, eng, lines, dir, keys, show_game, ids: Mutex::new(ids), over, hide: AtomicBool::new(false), mini: Default::default(), invite: Mutex::new(std::env::var(NEXT).ok().or_else(|| invited(std::env::args())).unwrap_or_default()), turn: Default::default() };
             std::env::remove_var(NEXT);
             { let i = app_.ids.lock().unwrap(); if let Err(e) = save_ids(&app_.dir, &i) { tracing::warn!("identities not saved: {e}"); } lock_old(&app_.dir); }
             app.manage(app_);
@@ -615,7 +636,7 @@ fn main() {
         })
         .invoke_handler(guard(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_state, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, set_audio, protect, connect, disconnect, net, mutes, monitor, reveal, take_invite, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
             chats_load, chats_save, chats_forget, bot_start, bot_stop, bot_forget, bot, pick, pick_folder, save_picture, file_send, file_save, banner, icon_sets, icon_pack, plans, plan_from, plan_code, set_keys, again, whisper_to, who_is_on, open_link, win,
-            voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, support, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray]))
+            voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, support, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, trouble, trouble_send, trouble_off, report_send, page_error, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray]))
         .run(tauri::generate_context!())
         .expect("could not start");
 }
