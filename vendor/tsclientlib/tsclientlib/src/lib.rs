@@ -78,7 +78,7 @@ const AGAIN_REFUSED: u64 = 10;
 /// reconnecting. Without a network the questions for it can take minutes, or never end when the
 /// line dies in the middle of an answer, and the network may be back long before.
 const LOOK_UP: u64 = 45;
-const LOOK_UP_AGAIN: u64 = 15;
+const LOOK_UP_AGAIN: u64 = 20;
 
 /// The highest identity level that is computed when a server asks for it. Each one takes twice as
 /// long as the one before: 23 is done within seconds, 29 takes some minutes.
@@ -499,8 +499,9 @@ impl Connection {
 					Err(e @ Error::IdentityLevel(_)) | Err(e @ Error::ConnectTs(_)) => {
 						return Err(e);
 					}
-					// Another server there says nothing about ours, which may have moved
-					Err(Error::ServerUidMismatch(_)) => {}
+					// Another server there says nothing about ours, which may have moved. If the
+					// name still leads here, it is the new one.
+					Err(Error::ServerUidMismatch(_)) => tried = None,
 					Err(error) => errors.push(error),
 				}
 			}
@@ -1181,6 +1182,8 @@ impl Connection {
 	/// was lost.
 	pub fn reconnect_now(&mut self) {
 		if let ConnectionState::Connecting(_, true) = &self.state {
+			// Pressing often must not use up the tries that wait for our old session to go
+			self.ghost = self.ghost.min(GHOST_TRIES / 2);
 			self.reconnect(0);
 		}
 	}
@@ -1213,7 +1216,16 @@ impl Connection {
 							self.why = why;
 						}
 						// Full, or locked by now: better somewhere else than not at all
-						let elsewhere = no_way_in(&e) && self.options.channel.take().is_some();
+						// It can be full because of our own old session, so that waits a little
+						let full = matches!(
+							&e,
+							Error::ConnectTs(
+								TsError::ChannelMaxclientsReached | TsError::ChannelMaxfamilyReached
+							)
+						);
+						let elsewhere = no_way_in(&e)
+							&& !(full && self.ghost <= 2)
+							&& self.options.channel.take().is_some();
 						if elsewhere {
 							self.options.channel_password = None;
 						}

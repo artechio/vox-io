@@ -7,6 +7,7 @@ function checkGroup(redraw, hush) {
   const out = el('.check', { role: 'status' }), row = (kind, text, ...acts) => el('.res' + kind, {}, el('span', { dir: 'auto' }, text), ...acts);
   const btn = (t, f, c = '.text') => el('button' + c, { type: 'button', onclick: f }, t), win = () => btn(tr('تنظیمات ویندوز'), () => call('mic_windows'));
   const start = btn(tr('تنظیمش کن'), run, '.go');
+  const doctor = btn(tr('صدام نمی‌ره'), () => openDoctor()); // not while this one records: there is one recording only
   const back = btn(tr('برگردون'), async () => {
     checkOn++; back.disabled = true; let ok = true; if (micUndo) { try { ok = await call('mic_undo'); } catch { ok = false; } } back.disabled = false; if (ok) micUndo = false;
     const old = checkWas; tuned = checkWas = null; if (old) { setAudio(old); drawDock(); } if (out.isConnected) redraw(); $('#check')?.say(ok ? row('.good', tr('مثل قبل شد')) : row('.bad', tr('ویندوز نذاشت؛ از تنظیمات خودش درستش کن'), win()));
@@ -37,7 +38,7 @@ function checkGroup(redraw, hush) {
     out.replaceChildren(...list); g.hold();
   }
   async function run() {
-    const me = ++checkOn, here = () => me === checkOn && out.isConnected; hush(); start.disabled = true; back.hidden = true; tuned = null; const a = prefs.audio, done = []; let r = { state: 'none' }, failed = false, clock;
+    const me = ++checkOn, here = () => me === checkOn && out.isConnected; hush(); start.disabled = doctor.disabled = true; back.hidden = true; tuned = null; const a = prefs.audio, done = []; let r = { state: 'none' }, failed = false, clock;
     // Counts down while the promise runs; false when the user went elsewhere meanwhile: then nothing is changed any more.
     const step = async (text, n, f) => { const t = el('b'), tick = () => { t.textContent = n > 0 ? fa(n) : ''; }; tick(); out.replaceChildren(el('.res', {}, el('span', {}, text), t)); g.hold(); clearInterval(clock); if (n) clock = setInterval(() => { n = Math.max(1, n - 1); tick(); }, 1000); try { return await f(); } finally { clearInterval(clock); } };
     try {
@@ -59,9 +60,9 @@ function checkGroup(redraw, hush) {
       }
       tuned = found; redraw();
     } catch { if (here()) out.replaceChildren(row('.bad', tr('نشد؛ یه بار دیگه بزن'))); }
-    finally { start.disabled = false; back.hidden = !micUndo && !checkWas; }
+    finally { start.disabled = doctor.disabled = false; back.hidden = !micUndo && !checkWas; }
   }
-  const g = group(tr('تنظیم خودکار'), el('p.hint', {}, tr('سه ثانیه ساکت باش، بعد هفت ثانیه عادی حرف بزن. بهترین تنظیم رو برای صدات پیدا می‌کنه. ضبطش جایی ذخیره نمی‌شه.')), out, el('.acts', {}, start, back, btn(tr('صدام نمی‌ره'), openDoctor)));
+  const g = group(tr('تنظیم خودکار'), el('p.hint', {}, tr('سه ثانیه ساکت باش، بعد هفت ثانیه عادی حرف بزن. بهترین تنظیم رو برای صدات پیدا می‌کنه. ضبطش جایی ذخیره نمی‌شه.')), out, el('.acts', {}, start, back, doctor));
   g.id = 'check'; g.run = run; g.clear = () => out.replaceChildren(); g.say = x => out.replaceChildren(x); g.hold = () => g.isConnected && g.scrollIntoView({ block: 'nearest' });
   back.hidden = !micUndo && !checkWas; if (tuned) { start.textContent = tr('دوباره تنظیمش کن'); show(tuned); } return g;
 }

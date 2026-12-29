@@ -356,9 +356,15 @@ async fn ask_tsdns<A: net::ToSocketAddrs>(server: A, addr: &str) -> Result<Socke
 	}
 }
 
+/// Some networks swallow these questions; the ordinary one comes after them.
+const SRV_TIMEOUT: Duration = Duration::from_secs(5);
+
 fn resolve_srv(resolver: TokioResolver, addr: String) -> impl Stream<Item = Result<SocketAddr>> {
 	stream::once(async {
-		let lookup = resolver.srv_lookup(addr).await.map_err(Error::SrvLookup)?;
+		let lookup = tokio::time::timeout(SRV_TIMEOUT, resolver.srv_lookup(addr))
+			.await
+			.map_err(|_| Error::Io("srv", std::io::ErrorKind::TimedOut.into()))?
+			.map_err(Error::SrvLookup)?;
 		let srvs = lookup
 			.answers()
 			.iter()

@@ -152,7 +152,7 @@ const REPO = 'https://github.com/artechio/vox-io';
 const secrets = () => [...prefs.servers.flatMap(s => [s.address, s.address.split(':')[0], s.title, s.nickname]), prefs.nickname, ...[...peers.values()].flatMap(p => [p.name, p.real]), ...Object.values(prefs.people).flatMap(p => [p.name, p.was])].filter(Boolean);
 async function report() {
   const text = await call('read_log', { secrets: secrets() }), d = $('#dlg'), version = /Vox I\/O (\d+\.\d+\.\d+)/.exec(text)?.[1] || '';
-  const what = el('textarea', { rows: 3, dir: 'auto', placeholder: tr('مثلاً: بعد از وصل شدن صدای کسی نمیاد') }), log = el('textarea.mono', { rows: 6, dir: 'ltr', value: text, spellcheck: false });
+  const what = el('textarea', { rows: 3, dir: 'auto', placeholder: tr('مثلاً: بعد از وصل شدن صدای کسی نمیاد') }), log = el('textarea.mono', { rows: 4, dir: 'ltr', value: text, spellcheck: false });
   let asked = false; const send = el('button.go', {}, tr('بفرست')), voice = voiceBox(d);
   const full = () => `${what.value.trim()}\n\nVox I/O ${version}\n${navigator.userAgent.match(/Edg\/[\d.]+/)?.[0] || ''}\n\n${log.value.trim()}`;
   d.classList.add('own'); d.replaceChildren(el('form', { onsubmit: async e => {
@@ -175,16 +175,28 @@ async function report() {
 }
 /** A sample of the own microphone, for "I sound dull". Only by a press of the button, heard before it goes, and never part of a report that goes by itself. */
 function voiceBox(d) {
-  const say = el('span', { role: 'status' }), btn = (t, f) => el('button.text', { type: 'button', onclick: f }, t); let has = false;
-  const rec = el('button.key', { type: 'button', onclick: record }, tr('ضبط کن')); async function record() {
-    let n = 8; box.classList.remove('beg'); const me = box, go = d.querySelector('.go'), tick = () => { say.textContent = tr('عادی حرف بزن… {0}', fa(n)); }; has = false; rec.disabled = go.disabled = true; hear.hidden = drop.hidden = true; tick(); const clock = setInterval(() => { n = Math.max(1, n - 1); tick(); }, 1000);
-    const p = await call('sample').catch(() => null); clearInterval(clock); if (!me.isConnected || !d.open) { call('sample_drop').catch(() => {}); return; }
-    has = p != null; draw(); go.disabled = rec.disabled = false; if (has) go.textContent = tr('بفرست'); if (!has) say.textContent = tr('از میکروفون چیزی نیومد'); else if (p < -45) say.textContent = tr('خیلی آرومه، ولی همین رو هم می‌شه فرستاد');
+  const SECS = 8, N = 40; let has = false, state = 'idle', clock, hush;
+  const say = el('span', { role: 'status' }), time = el('time', { ariaHidden: 'true' }), wave = el('.vwave', { dir: 'ltr', ariaHidden: 'true' }, Array.from({ length: N }, () => el('i'))), bars = [...wave.children];
+  const main = el('button.vbtn', { type: 'button', onclick: () => state === 'done' ? hear() : record() }), text = (t, f) => el('button.text', { type: 'button', onclick: f }, t);
+  const again = text(tr('دوباره ضبط کن'), () => record()), drop = text(tr('پاکش کن'), () => { has = false; call('sample_drop'); put('idle'); main.focus(); });
+  const go = () => d.querySelector('.go'), clear = () => bars.forEach(b => { b.className = ''; b.style.removeProperty('--v'); });
+  /** idle, rec, done or play; the words say the same as the picture. */
+  function put(s, t) {
+    clearInterval(clock); clearTimeout(hush); state = box.dataset.s = s; const label = tr({ idle: 'ضبط کن', rec: 'داره ضبط می‌کنه', done: 'گوش بده', play: 'داره پخش می‌شه' }[s]);
+    main.replaceChildren(s === 'rec' ? el('b') : svg(s === 'idle' ? I.mic : I.play)); main.ariaLabel = main.title = label; main.disabled = s === 'rec' || s === 'play'; again.hidden = drop.hidden = s !== 'done';
+    if (s === 'idle') clear(); time.textContent = tr('{0} ثانیه', fa(SECS)); say.textContent = t || tr({ idle: 'دکمه رو بزن و هشت ثانیه عادی حرف بزن', rec: 'عادی حرف بزن…', done: 'ضبط شد؛ با گزارش می‌ره', play: 'صدات این شکلیه' }[s]);
   }
-  const hear = btn(tr('گوش بده'), () => call('sample_play')), drop = btn(tr('پاکش کن'), () => { has = false; call('sample_drop'); draw(); });
-  const draw = () => { hear.hidden = drop.hidden = !has; rec.textContent = tr(has ? 'دوباره ضبط کن' : 'ضبط کن'); say.textContent = has ? tr('با گزارش می‌ره') : ''; };
-  const box = el('.voicebox', {}, el('b', {}, tr('صدات رو برامون بفرست')), el('span.acts', {}, hear, drop, rec), say, el('p.hint', {}, tr('هشت ثانیه عادی حرف بزن تا بفهمیم صدات چشه. فقط سازنده‌ی برنامه می‌شنوه. اگه توی کانالی، بقیه هم می‌شنون چی می‌گی.'))); draw(); box.has = () => has; box.rec = rec;
-  box.beg = () => { box.classList.add('beg'); say.textContent = tr('یه نمونه از صدات هم بفرست؛ بدون اون سخت می‌شه فهمید مشکل چیه.'); rec.focus(); }; return box;
+  /** Every bar in its turn, over the eight seconds. */
+  const run = f => { const t0 = performance.now(); let done = 0; clock = setInterval(() => { const at = (performance.now() - t0) / 1000; while (done < N && done <= at / SECS * N) f(bars[done++]); time.textContent = tr('{0} ثانیه', fa(Math.max(1, Math.ceil(SECS - at)))); }, 60); };
+  async function record() {
+    box.classList.remove('beg'); has = false; clear(); put('rec'); go().disabled = true; run(b => { b.className = 'on'; b.style.setProperty('--v', lvl(mic.db)); });
+    const p = await call('sample').catch(() => null); clearInterval(clock); if (!box.isConnected || !d.open) { call('sample_drop').catch(() => {}); return; }
+    has = p != null; go().disabled = false; put(has ? 'done' : 'idle', !has ? tr('از میکروفون چیزی نیومد') : p < -45 ? tr('خیلی آرومه، ولی همین رو هم می‌شه فرستاد') : ''); if (has) go().textContent = tr('بفرست'); main.focus();
+  }
+  function hear() { call('sample_play'); put('play'); bars.forEach(b => { b.className = ''; }); run(b => { b.className = 'on'; }); hush = setTimeout(() => { if (box.isConnected && state === 'play') { bars.forEach(b => { b.className = 'on'; }); put('done'); main.focus(); } }, SECS * 1000 + 200); }
+  const box = el('.voicebox', {}, el('.vhead', {}, el('b', {}, tr('صدات رو برامون بفرست')), el('.acts', {}, again, drop)), el('.vrec', {}, main, el('div', {}, wave, el('.vsay', {}, say, time))), el('p.hint', {}, tr('اگه توی کانالی، بقیه هم می‌شنون چی می‌گی.')));
+  put('idle'); d.addEventListener('close', () => { clearInterval(clock); clearTimeout(hush); }, { once: true }); box.has = () => has; box.rec = main;
+  box.beg = () => { box.classList.add('beg'); say.textContent = tr('یه نمونه از صدات هم بفرست؛ بدون اون سخت می‌شه فهمید مشکل چیه.'); main.focus(); }; return box;
 }
 
 /** Something went wrong in the run before. The first time the user is asked, with the text itself; from then on it goes alone, or never. */

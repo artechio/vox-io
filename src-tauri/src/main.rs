@@ -235,10 +235,11 @@ fn identity_export(a: State<App>, app: tauri::AppHandle, window: Window, id: Str
 #[tauri::command(async)]
 fn read_log(a: State<App>, secrets: Vec<String>) -> String {
     let mut s = fs::read_to_string(a.dir.join("log.txt")).unwrap_or_default();
-    // It fell and was opened again: what matters stands in the log before.
-    if !a.last.fell.trim().is_empty() { s = format!("{s}\n--- the run before, which fell ---\n{}\n{}\n", a.last.log, a.last.fell); }
-    // Somebody whose connection was gone has often opened the app anew since: the end of the run before says more than this one.
-    else if !a.last.log.trim().is_empty() { let l: Vec<&str> = a.last.log.lines().collect(); s = format!("--- the end of the run before ---\n{}\n--- this run ---\n{s}", l[l.len().saturating_sub(60)..].join("\n")); }
+    // It fell, or the connection was gone and somebody opened the app anew: what matters stands in the log before.
+    // The names of that day are not known any more, so it is cleaned as strictly as what goes by itself.
+    let old = a.last.text(&secrets); let l: Vec<&str> = old.lines().collect();
+    if !a.last.fell.trim().is_empty() { s = format!("{s}\n--- the run before, which fell ---\n{old}\n"); }
+    else if !old.trim().is_empty() { s = format!("{s}\n--- the end of the run before ---\n{}\n", l[l.len().saturating_sub(60)..].join("\n")); }
     // Which settings the voice went through; no names of devices.
     let c = serde_json::to_value(&*a.eng.sh.cfg.lock().unwrap()).unwrap_or_default(); let c: Vec<String> = ["noise", "echo", "agc", "studio", "mode", "threshold", "mic_gain", "only_me"].iter().map(|k| format!("{k} {}", c[*k])).collect();
     report::clean(&format!("{s}\nsettings: {}\n", c.join(", ")), &secrets)

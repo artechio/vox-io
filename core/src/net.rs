@@ -387,7 +387,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                             let now = (desk::how(host.1), host.0);
                             if now.0 > 0 && !now.1.is_empty() && hosted != now { emit("host", json!({ "mode": now.0, "text": now.1 })); hosted = now; }
                         }
-                        emit("status", json!({ "state": "on" }));
+                        tracing::warn!("the line is up"); emit("status", json!({ "state": "on" }));
                         // The button may have been pressed while we were connecting.
                         refused = 0; asked = None; if told != mutes() { if let Ok(h) = say_mutes(&mut con, &sh, &away) { asked = Some(h); told = mutes(); } }
                         regain = boss; crowns = (0, 0); crown = if boss { commander(&mut con, true).ok() } else { None };
