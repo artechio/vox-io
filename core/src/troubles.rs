@@ -3,7 +3,8 @@
 use std::{fs, path::{Path, PathBuf}, sync::{Mutex, OnceLock}, time::{Duration, SystemTime}};
 use crate::report::clean;
 
-pub const RELAY: &str = "https://logs.artechio.com/";
+/// Empty until the relay stands (`relay/README.md`): then nobody is asked and nothing is sent. Never an address that is not ours yet, somebody else could take it.
+pub const RELAY: &str = "";
 const TEXT: usize = 40_000;
 const WAIT: usize = 5;
 const OLD: Duration = Duration::from_secs(14 * 86400);
@@ -130,7 +131,7 @@ fn waiting(dir: &Path) -> Vec<PathBuf> { let mut l: Vec<_> = fs::read_dir(dir).i
 pub fn forget(dir: &Path) { for p in waiting(dir) { if p.to_string_lossy().ends_with("-auto.json") { let _ = fs::remove_file(p); } } }
 
 /// Sends what waits. `true` when nothing is left.
-pub fn flush(dir: &Path) -> bool { flush_by(dir, |b| crate::web::post(RELAY, "VoxIO", b)) }
+pub fn flush(dir: &Path) -> bool { !RELAY.is_empty() && flush_by(dir, |b| crate::web::post(RELAY, "VoxIO", b)) }
 fn flush_by(dir: &Path, send: impl Fn(&str) -> Result<(), ureq::Error>) -> bool {
     static ONE: Mutex<()> = Mutex::new(()); let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     for p in waiting(dir) {

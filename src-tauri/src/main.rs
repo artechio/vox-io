@@ -238,7 +238,7 @@ fn read_log(a: State<App>, secrets: Vec<String>) -> String {
 }
 /// What went wrong in the run before and was not told yet: { what, text }, the text as it would be sent. Nothing leaves here.
 #[tauri::command(async)]
-fn trouble(a: State<App>, secrets: Vec<String>) -> Option<Value> { let w = troubles::fresh(&a.dir.join("reports"), &a.last, &secrets); if !w.is_empty() { troubles::hold(&a.dir.join("reports"), &a.last); } (!w.is_empty()).then(|| json!({ "what": w, "text": a.last.text(&secrets) })) }
+fn trouble(a: State<App>, secrets: Vec<String>) -> Option<Value> { if troubles::RELAY.is_empty() { return None; } let w = troubles::fresh(&a.dir.join("reports"), &a.last, &secrets); if !w.is_empty() { troubles::hold(&a.dir.join("reports"), &a.last); } (!w.is_empty()).then(|| json!({ "what": w, "text": a.last.text(&secrets) })) }
 /// The user agreed, now or before.
 #[tauri::command(async)]
 fn trouble_send(a: State<App>, secrets: Vec<String>) { let d = a.dir.join("reports"); let w = troubles::fresh(&d, &a.last, &secrets); if !w.is_empty() { troubles::auto(&d, &a.last, &w, &secrets); } troubles::answered(&d); troubles::flush(&d); }

@@ -10,10 +10,7 @@ The app is open, so no key can be inside it. This Cloudflare Worker stands betwe
 2. A fine-grained token on GitHub: only this repository, *Issues: read and write* and *Contents: read and write* (for samples of voices). It runs out after the time you choose; then make a new one and replace `TOKEN`.
 3. Cloudflare, *Workers & Pages*, *Create*, *Worker*, name `vox-logs`: replace the code with `worker.js`.
 4. *Settings*, *Variables and Secrets*, both as *Secret*: `TOKEN`, and `REPO` as `owner/name`.
-5. *Settings*, *Domains & Routes*, *Custom domain*: `logs.artechio.com` (the address stands in `core/src/troubles.rs`).
-
+5. The free address is enough: `vox-logs.<name of the account>.workers.dev`. Cloudflare asks for that name once; it is public, so take one like `voxio`. Put the address into `RELAY` in `core/src/troubles.rs`: while that is empty, the app neither asks nor sends.
 6. Open the address in a browser: it must say `Vox I/O: ready`. Look again whenever the token was replaced.
-
-`artechio.com` must be in the same account of Cloudflare.
 
 `node relay/test.mjs` tries it against a made-up GitHub.
