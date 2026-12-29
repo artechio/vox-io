@@ -339,6 +339,17 @@ impl EccKeyPrivP256 {
 		}
 	}
 
+	/// A number has no leading zeros, a key of 32 bytes may: one in 256 does.
+	fn from_number(i: &BigInt) -> Result<Self> {
+		let bytes = i.to_bytes_be().1;
+		if bytes.len() > 32 {
+			return Err(Error::NoShortKey);
+		}
+		let mut key = [0; 32];
+		key[32 - bytes.len()..].copy_from_slice(&bytes);
+		Self::from_short(&key)
+	}
+
 	/// The shortest format of a private key.
 	///
 	/// This is just the `BigNum` of the private key.
@@ -405,12 +416,12 @@ impl EccKeyPrivP256 {
 				}
 				if *len == 1 {
 					if let Some(ASN1Block::Integer(_, i)) = blocks.get(4) {
-						Self::from_short(&i.to_bytes_be().1)
+						Self::from_number(i)
 					} else {
 						Err(Error::NoPrivateKey)
 					}
 				} else if let Some(ASN1Block::Integer(_, i)) = blocks.get(2) {
-					Self::from_short(&i.to_bytes_be().1)
+					Self::from_number(i)
 				} else {
 					Err(Error::NoPrivateKey)
 				}

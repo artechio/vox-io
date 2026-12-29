@@ -1100,7 +1100,7 @@ mod tests {
     #[test]
     fn a_whisper_follows_the_people_and_not_the_sounds() {
         use tsproto_packets::packets::PacketType;
-        let sh = Shared::new(AudioCfg { mode: "ptt".into(), noise: "off".into(), echo: false, agc: false, ..Default::default() }); *sh.to.lock().unwrap() = vec![5]; sh.whisper.store(true, Relaxed);
+        let sh = Shared::new(AudioCfg { mode: "ptt".into(), noise: "off".into(), echo: false, agc: false, ..Default::default() }); *sh.to.lock().unwrap() = vec![5]; sh.whisper.store(true, Relaxed); sh.in_ok.store(true, Relaxed); // or silence stands in for the microphone while the test waits
         let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(64); let (otx, mut orx) = mpsc::channel(4096); *sh.sink.lock().unwrap() = Some(otx);
         { let s = sh.clone(); std::thread::spawn(move || mic_worker(s, rx)); }
         let mut go = |n: usize| { for _ in 0..n { let _ = tx.send(vec![0.1; FRAME]); std::thread::sleep(Duration::from_millis(3)); } std::thread::sleep(Duration::from_millis(80)); let mut v = vec![]; while let Ok(p) = orx.try_recv() { v.push((p.header().packet_type() == PacketType::VoiceWhisper, p.content().to_vec())); } v };

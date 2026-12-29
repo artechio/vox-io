@@ -40,7 +40,7 @@ async function getBanner() {
   const key = bannerKey, every = state?.banner?.every || 0; let i = null; try { i = new Image(); i.src = await call('banner', { url: key }); await i.decode(); } catch { i = null; } if (key !== bannerKey) return;
   // Drawn once: a moving picture stands still here, like everything that nobody touches.
   if (i) { const k = Math.min(1, 1600 / i.width), c = el('canvas', { width: Math.max(1, Math.round(i.width * k)), height: Math.max(1, Math.round(i.height * k)), ariaHidden: 'true' }); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); bannerImg = c; $('#banner').replaceChildren(c); }
-  drawBanner(); clearTimeout(bannerT); if (every > 0) bannerT = setTimeout(function again() { if (document.hidden || small) bannerT = setTimeout(again, 30000); else getBanner(); }, Math.max(60, every) * 1000);
+  drawBanner(); clearTimeout(bannerT); if (every > 0) bannerT = setTimeout(function again() { if (document.hidden || small) bannerT = setTimeout(again, 30000); else getBanner(); }, Math.min(86400, Math.max(60, every)) * 1000);
 }
 
 /* ---------- moving channels with the mouse ---------- */
@@ -65,7 +65,7 @@ function roomTake(e, c, only) {
   e.ondrop = v => { if (held == null) return drop?.(v); v.preventDefault(); off(); const m = state.channels.find(x => x.id === held), to = m && wayTo(m, c, only || spot(e, c, v.clientY)); held = null; undrag(); if (to) putRoom(m, to); };
 }
 async function putRoom(c, to, undo = true) {
-  const was = { parent: c.parent ?? '0', after: c.order ?? '0' }; if (!await desk({ do: 'place', channel: Number(c.id), parent: Number(to.parent), after: Number(to.after) }) || !undo) return;
-  toast(tr('«{0}» جابه‌جا شد', roomTitle(c)), [tr('برش گردون'), () => { const now = state?.channels.find(x => x.id === c.id); if (now) putRoom(now, was, false); }]);
+  const at = current, was = { parent: c.parent ?? '0', after: c.order ?? '0' }; if (!await desk({ do: 'place', channel: Number(c.id), parent: Number(to.parent), after: Number(to.after) }) || !undo || current !== at) return;
+  toast(tr('«{0}» جابه‌جا شد', roomTitle(c)), [tr('برش گردون'), () => { const now = current === at && state?.channels.find(x => x.id === c.id); if (now) putRoom(now, was, false); }]);
 }
 function leftLooks() { icons.clear(); held = null; bannerKey = ''; bannerImg = null; clearTimeout(bannerT); drawBanner(); for (const no of [...iconWait.keys()]) onIconPut({ no, code: 'lost' }); }

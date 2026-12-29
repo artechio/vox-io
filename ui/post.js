@@ -11,13 +11,13 @@ const mailText = () => tr('پیام‌های آفلاین') + (mailN ? ` (${fa(m
 function drawMail(n) { mailN = n; const b = $('#mailBtn span'); if (b) b.textContent = mailText(); }
 let mailN = 0; const mailNames = new Map();
 const mailFrom = uid => { const c = state?.clients.find(c => c.uid === uid); return c?.name || prefs.people[uid]?.name || prefs.people[uid]?.was || mailNames.get(uid) || ''; };
-async function mailName(uid) { if (mailFrom(uid)) return mailFrom(uid); const db = (await desk({ do: 'number', uid }, true))?.data?.[0]?.db, w = db && await whoIs(db); if (w?.name) mailNames.set(uid, w.name); return w?.name || ''; }
+async function mailName(uid) { if (mailFrom(uid)) return mailFrom(uid); if (mailNames.has(uid)) return ''; await slowly(); if (!state || flooding()) return ''; const db = (await desk({ do: 'number', uid }, true))?.data?.[0]?.db, w = db && await whoIs(db); if (state && !flooding()) mailNames.set(uid, w?.name || ''); return w?.name || ''; }
 async function letters() {
   const pen = el('button.key', { type: 'button', onclick: () => writeTo() }, tr('پیام تازه')), page = deskPage(tr('پیام‌های آفلاین'), null, el('.acts.top', {}, pen)), r = await desk({ do: 'inbox' }); if (!page.on()) return; if (!r) return page.fill(el('p.empty', {}, tr('سرور این رو نشونت نمی‌ده.')));
   const l = r.data.sort((a, b) => b.at - a.at), names = []; drawMail(l.filter(m => !m.seen).length);
   page.fill(l.map(m => { const who = el('small', { dir: 'auto' }), put = n => { who.textContent = [n ? tr('فرستنده: {0}', iso(n)) : tr('از یه نفر'), when(m.at)].join(' · '); }; put(mailFrom(m.uid)); if (!mailFrom(m.uid)) names.push([m.uid, put]);
-    return el('.idn.slim' + (m.seen ? '' : '.hot'), {}, el('button.name', { type: 'button', onclick: () => letter(m) }, el('span', {}, el('b', { dir: 'auto' }, m.subject || tr('بدون موضوع')), who)), el('.acts', {}, sure(tr('حذف'), async b => { b.disabled = true; if (await desk({ do: 'letterDrop', id: m.id })) letters(); else b.disabled = false; }))); }), l.length ? '' : el('p.empty', {}, tr('پیامی نداری. وقتی نیستی، بقیه می‌تونن این‌جا برات بنویسن.')));
-  for (const [uid, put] of names.slice(0, 40)) { const n = await mailName(uid); if (!page.on()) return; put(n); }
+    return el('.idn.slim' + (m.seen ? '' : '.hot'), {}, el('button.name', { type: 'button', onclick: () => letter(m) }, el('span', {}, el('b', { dir: 'auto' }, m.subject || tr('بدون موضوع')), who)), el('.acts', {}, sure(tr('حذف'), async b => { b.disabled = true; if (await desk({ do: 'letterDrop', id: m.id })) { if (page.on()) letters(); } else b.disabled = false; }))); }), l.length ? '' : el('p.empty', {}, tr('پیامی نداری. وقتی نیستی، بقیه می‌تونن این‌جا برات بنویسن.')));
+  for (const [uid, put] of names.slice(0, 40)) { const n = await mailName(uid); if (!page.on() || flooding()) return; put(n); }
 }
 async function letter(m) {
   const page = deskPage(m.subject || tr('بدون موضوع'), letters), r = await desk({ do: 'letter', id: m.id }); if (!page.on()) return; const t = r?.data?.[0]; if (!t) return page.fill(el('p.empty', {}, tr('این پیام دیگه نیست.')));

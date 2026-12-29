@@ -1,9 +1,10 @@
 'use strict';
 /* What an admin does with rooms and the server (`core/src/desk.rs`). Everything is shown to everybody; the server refuses what is not allowed. */
 let deskNo = 0; const asked2 = new Map();
-/** One question to the server. Resolves to { data }, or to null after telling the user why not. */
-function desk(ask) { const no = ++deskNo; return new Promise(r => { asked2.set(no, { r, t: setTimeout(() => onAdmin({ no, code: 'late' }), 15000) }); net({ op: 'admin', no, ask }); }); }
-function onAdmin({ no, ok, code, data }) { const w = asked2.get(no); if (!w) return; asked2.delete(no); clearTimeout(w.t); if (!ok) toast(code === 'late' ? tr('سرور جواب نداد') : code === 'lost' ? tr('اتصال قطع شد') : errText({ code })); w.r(ok ? { data } : null); }
+let floodAt = 0; const flooding = () => Date.now() - floodAt < 8000;
+/** One question to the server. Resolves to { data }, or to null after telling the user why not. `quiet`: the user did not ask, so nothing is told; `why` gets the reason. */
+function desk(ask, quiet = false, why) { const no = ++deskNo; return new Promise(r => { asked2.set(no, { r, quiet, why, t: setTimeout(() => onAdmin({ no, code: 'late' }), 15000) }); net({ op: 'admin', no, ask }); }); }
+function onAdmin({ no, ok, code, data }) { const w = asked2.get(no); if (!w) return; asked2.delete(no); clearTimeout(w.t); if (code === 'ClientIsFlooding') floodAt = Date.now(); if (!ok) w.why?.(code); if (!ok && !w.quiet) toast(code === 'late' ? tr('سرور جواب نداد') : code === 'lost' ? tr('اتصال قطع شد') : errText({ code })); w.r(ok ? { data } : null); }
 /** Asks in the button itself, so no window has to close for it. */
 const sure = (t, f) => { let T; const b = el('button.text.del', { type: 'button', onclick: () => { if (!T) { b.textContent = tr('مطمئنی؟'); T = setTimeout(() => { T = 0; b.textContent = t; }, 4000); } else { clearTimeout(T); T = 0; b.textContent = t; f(b); } } }, t); return b; };
 const roomTitle = c => spacer(c.name)?.[2].trim() || c.name, inside = (c, top) => { for (let n = 0; c && n < 99; n++) { if (c.id === top) return true; c = state.channels.find(x => x.id === c.parent); } return false; };

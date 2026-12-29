@@ -283,16 +283,16 @@ fn pick(app: tauri::AppHandle, window: Window) -> Vec<String> {
 /// Where the bot looks for songs others ask for by name.
 #[tauri::command(async)]
 fn pick_folder(app: tauri::AppHandle, window: Window) -> Option<String> { app.dialog().file().set_parent(&window).blocking_pick_folder().and_then(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned()) }
-/// Files of the user into a folder of a channel (`dir` ends with a slash). What they are is chosen in the window of Windows, never by the page.
+/// Files of the user into a folder of a channel (`dir` ends with a slash), but not into one of another server that was entered while the window was open. What they are is chosen in the window of Windows, never by the page.
 #[tauri::command(async)]
 fn file_send(app: tauri::AppHandle, window: Window, a: State<App>, channel: u64, dir: String, password: String) {
-    let l = app.dialog().file().set_parent(&window).blocking_pick_files().unwrap_or_default(); let pass = sys::unprotect(&password);
+    let at = a.eng.visit(); let l = app.dialog().file().set_parent(&window).blocking_pick_files().unwrap_or_default(); if a.eng.visit() != at { return; } let pass = sys::unprotect(&password);
     for p in l.into_iter().filter_map(|f| f.into_path().ok()) { let Some(n) = p.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue }; a.eng.cmd(NetCmd::File(voxio_core::files::Job { no: a.eng.file_no(), up: true, channel, path: format!("{dir}{n}"), local: p, pass: pass.clone() })); }
 }
 /// One from there to the disk.
 #[tauri::command(async)]
 fn file_save(app: tauri::AppHandle, window: Window, a: State<App>, channel: u64, path: String, password: String) {
-    let Some(local) = app.dialog().file().set_parent(&window).set_file_name(voxio_core::files::tidy(&path)).blocking_save_file().and_then(|f| f.into_path().ok()) else { return };
+    let at = a.eng.visit(); let Some(local) = app.dialog().file().set_parent(&window).set_file_name(voxio_core::files::tidy(&path)).blocking_save_file().and_then(|f| f.into_path().ok()) else { return }; if a.eng.visit() != at { return; }
     a.eng.cmd(NetCmd::File(voxio_core::files::Job { no: a.eng.file_no(), up: false, channel, path, local, pass: sys::unprotect(&password) }));
 }
 /// The picture of the server, as a data URL. Asked for only when the user wants to see such pictures.

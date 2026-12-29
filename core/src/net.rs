@@ -158,12 +158,15 @@ fn is_vox(c: &data::Client) -> bool { game::is_vox(&c.metadata) }
 #[derive(Default)]
 struct Groups { s: Vec<u64>, c: Vec<u64>, at: [Option<std::time::Instant>; 2] }
 impl Groups {
-    fn hear(&mut self, e: &Event) {
-        match e { Event::PropertyAdded { id: PropertyId::ServerGroup(g), .. } => self.put(0, g.0), Event::PropertyAdded { id: PropertyId::ChannelGroup(g), .. } => self.put(1, g.0), _ => {} }
+    /// The events of one message.
+    fn hear(&mut self, evs: &[Event]) {
+        self.put(0, evs.iter().filter_map(|e| match e { Event::PropertyAdded { id: PropertyId::ServerGroup(g), .. } => Some(g.0), _ => None }).collect());
+        self.put(1, evs.iter().filter_map(|e| match e { Event::PropertyAdded { id: PropertyId::ChannelGroup(g), .. } => Some(g.0), _ => None }).collect());
     }
-    fn put(&mut self, k: usize, id: u64) {
-        let l = if k == 0 { &mut self.s } else { &mut self.c }; if self.at[k].is_none_or(|t| t.elapsed() > Duration::from_secs(1)) { l.clear(); }
-        self.at[k] = Some(std::time::Instant::now()); if !l.contains(&id) { l.push(id); }
+    /// One that is there already means that the list starts again, however soon.
+    fn put(&mut self, k: usize, ids: Vec<u64>) {
+        if ids.is_empty() { return; } let l = if k == 0 { &mut self.s } else { &mut self.c }; if self.at[k].is_none_or(|t| t.elapsed() > Duration::from_secs(1)) || ids.iter().any(|i| l.contains(i)) { l.clear(); }
+        self.at[k] = Some(std::time::Instant::now()); l.extend(ids);
     }
 }
 fn snapshot(con: &Connection, now: &Groups) -> Option<Value> {
@@ -378,7 +381,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                     }
                     sign.look(&mut con, &emit, &req.address);
                     desk.look(&con, &emit); let own = con.get_state().map(|s| s.own_client).ok();
-                    for e in evs { groups.hear(&e); match &e {
+                    groups.hear(&evs); for e in evs { match &e {
                         Event::PropertyChanged { id: PropertyId::ClientInputMuted(c) | PropertyId::ClientAwayMessage(c), .. } => line.blame.rest(*c),
                         Event::PropertyChanged { id: PropertyId::ClientChannel(c), .. } => if Some(*c) == own { line.blame.clear() } else { line.blame.forget(*c) },
                         _ => {}
@@ -432,7 +435,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 }
             },
             c = rx.recv() => match c {
-                None | Some(NetCmd::Quit) => { if sh.gen.load(Relaxed) == gen { *sh.sink.lock().unwrap() = None; emit("status", json!({ "state": "off" })); } voice.report(&sh); disk.lost(&emit); say_goodbye(&mut con).await; return; }
+                None | Some(NetCmd::Quit) => { if sh.gen.load(Relaxed) == gen { *sh.sink.lock().unwrap() = None; emit("status", json!({ "state": "off" })); } voice.report(&sh); if up { disk.leave(&mut con); } disk.lost(&emit); say_goodbye(&mut con).await; return; }
                 // Not connected yet: sent as soon as we are.
                 Some(NetCmd::Mutes | NetCmd::Game) if !up => {}
                 Some(c @ (NetCmd::Mutes | NetCmd::Away { .. })) => match { if let NetCmd::Away { on, text } = c { away = on.then_some(text); } say_mutes(&mut con, &sh, &away) } { Ok(h) => { asked = Some(h); refused = 0; let now = mutes(); if told.1 != now.1 { line.blame.clear(); } told = now; } Err(e) => { let (code, detail) = err_code(&e); emit("error", json!({ "code": code, "detail": detail })); } },
@@ -612,8 +615,9 @@ mod tests {
     use super::*;
     #[test]
     fn a_group_that_was_deleted_goes() {
-        let mut g = Groups::default(); g.put(0, 6); g.put(0, 7); g.put(1, 7); assert_eq!((&g.s[..], &g.c[..]), (&[6, 7][..], &[7][..]));
-        g.at[0] = std::time::Instant::now().checked_sub(Duration::from_secs(2)); g.put(0, 6); assert_eq!((&g.s[..], &g.c[..]), (&[6][..], &[7][..]));
+        let mut g = Groups::default(); g.put(0, vec![6, 7]); g.put(0, vec![8]); g.put(1, vec![7]); assert_eq!((&g.s[..], &g.c[..]), (&[6, 7, 8][..], &[7][..]));
+        g.put(0, vec![6, 8]); g.put(0, vec![6]); g.put(0, vec![]); assert_eq!((&g.s[..], &g.c[..]), (&[6][..], &[7][..]));
+        g.at[0] = std::time::Instant::now().checked_sub(Duration::from_secs(2)); g.put(0, vec![9]); assert_eq!(g.s, [9]);
     }
     #[test]
     fn only_real_pictures_reach_the_page() {

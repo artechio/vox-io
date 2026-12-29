@@ -1084,6 +1084,7 @@ const EN = {
   "یکی از تیم‌ها خالی شد؛ دوباره بچین": "One team is empty now. Make the teams again",
   "پیامت نرفت؛ دوباره بفرستش": "Your message wasn't sent. Send it again",
   "قدرت حرف زدن": "Talk power",
+  "قدرت لازم برای حرف زدن": "Power needed to talk",
   "بتونه اجازه‌ی حرف زدن بخواد": "May ask to talk",
   "به بقیه اجازه‌ی حرف زدن بده": "May let others talk",
   "وقتی حرف می‌زنه، بقیه آروم‌تر شن": "Others get quieter while they talk",
@@ -1310,4 +1311,7 @@ const EN = {
   "دانلود شد: {0}": "Downloaded: {0}",
   "موضوع پیام": "Subject",
   "فرستنده: {0}": "From {0}",
+  "{0} توی {1}": "{0} in {1}",
+  "دسترسی‌هاش این‌جا…": "Their permissions here…",
+  "دسترسی‌هاش توی این کانال…": "Their permissions in this channel…",
 };

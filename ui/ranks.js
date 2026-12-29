@@ -3,7 +3,7 @@
    Like the rest of the admin's things it is shown to everybody; the server refuses what is not allowed. */
 /** The permissions people ask for, by subject, in plain words. The others show their own name. */
 const PERMS = {
-  'حرف زدن': { i_client_talk_power: 'قدرت حرف زدن', b_client_request_talker: 'بتونه اجازه‌ی حرف زدن بخواد', b_client_set_flag_talker: 'به بقیه اجازه‌ی حرف زدن بده', b_client_is_priority_speaker: 'وقتی حرف می‌زنه، بقیه آروم‌تر شن', b_client_force_push_to_talk: 'فقط با کلید حرف بزنه', i_client_whisper_power: 'قدرت پچ‌پچ', i_client_needed_whisper_power: 'قدرت لازم برای پچ‌پچ باهاش' },
+  'حرف زدن': { i_client_talk_power: 'قدرت حرف زدن', i_client_needed_talk_power: 'قدرت لازم برای حرف زدن', b_client_request_talker: 'بتونه اجازه‌ی حرف زدن بخواد', b_client_set_flag_talker: 'به بقیه اجازه‌ی حرف زدن بده', b_client_is_priority_speaker: 'وقتی حرف می‌زنه، بقیه آروم‌تر شن', b_client_force_push_to_talk: 'فقط با کلید حرف بزنه', i_client_whisper_power: 'قدرت پچ‌پچ', i_client_needed_whisper_power: 'قدرت لازم برای پچ‌پچ باهاش' },
   'چت': { b_client_channel_textmessage_send: 'نوشتن توی چت کانال', b_client_server_textmessage_send: 'نوشتن توی چت سرور', i_client_private_textmessage_power: 'قدرت پیام خصوصی', b_client_offline_textmessage_send: 'فرستادن پیام آفلاین', i_client_poke_power: 'قدرت سیخونک' },
   'آدم‌ها': { i_client_move_power: 'قدرت جابه‌جا کردن بقیه', i_client_needed_move_power: 'قدرت لازم برای جابه‌جا کردنش', i_client_kick_from_channel_power: 'قدرت بیرون انداختن از کانال', i_client_needed_kick_from_channel_power: 'قدرت لازم برای بیرون انداختنش از کانال', i_client_kick_from_server_power: 'قدرت بیرون انداختن از سرور', i_client_needed_kick_from_server_power: 'قدرت لازم برای بیرون انداختنش از سرور', i_client_ban_power: 'قدرت بن کردن', i_client_needed_ban_power: 'قدرت لازم برای بن کردنش', i_client_ban_max_bantime: 'بلندترین بن (ثانیه)', b_client_ban_list: 'دیدن بن‌ها', b_client_ban_create: 'بن دستی', b_client_ban_delete: 'برداشتن بن', i_client_complain_power: 'قدرت شکایت', b_client_complain_list: 'دیدن شکایت‌ها', b_client_complain_delete: 'پاک کردن شکایت‌ها', b_client_modify_description: 'نوشتن توضیح کنار اسم بقیه', b_client_modify_own_description: 'نوشتن توضیح کنار اسم خودش', b_client_remoteaddress_view: 'دیدن IP بقیه', b_client_ignore_bans: 'هیچ‌وقت بن نشه', b_client_ignore_antiflood: 'سرور جلوی تند کار کردنش رو نگیره', i_client_max_avatar_filesize: 'بزرگ‌ترین عکس پروفایل (بایت)', b_client_avatar_delete_other: 'پاک کردن عکس بقیه' },
   'کانال‌ها': { i_channel_join_power: 'قدرت رفتن توی کانال', i_channel_needed_join_power: 'قدرت لازم برای رفتن توش', b_channel_join_ignore_password: 'بدون رمز بره تو', b_channel_join_ignore_maxclients: 'توی کانال پر هم بره', i_channel_subscribe_power: 'قدرت دیدن آدم‌های کانال', i_channel_needed_subscribe_power: 'قدرت لازم برای دیدن آدم‌هاش', b_channel_create_temporary: 'ساختن کانال موقت', b_channel_create_semi_permanent: 'ساختن کانال تا خاموش شدن سرور', b_channel_create_permanent: 'ساختن کانال همیشگی', b_channel_create_child: 'ساختن کانال زیر یه کانال دیگه', b_channel_create_with_password: 'ساختن کانال رمزدار', i_channel_modify_power: 'قدرت تغییر کانال', i_channel_needed_modify_power: 'قدرت لازم برای تغییرش', b_channel_modify_name: 'تغییر اسم کانال', b_channel_modify_topic: 'تغییر موضوع کانال', b_channel_modify_description: 'تغییر توضیح کانال', b_channel_modify_password: 'تغییر رمز کانال', b_channel_modify_parent: 'بردن کانال زیر یکی دیگه', b_channel_modify_sortorder: 'جابه‌جا کردن کانال', b_channel_modify_maxclients: 'تغییر ظرفیت کانال', b_channel_modify_needed_talk_power: 'تعیین قدرت لازم برای حرف زدن', i_channel_delete_power: 'قدرت پاک کردن کانال', i_channel_needed_delete_power: 'قدرت لازم برای پاک کردنش', b_channel_delete_permanent: 'پاک کردن کانال همیشگی', b_channel_delete_temporary: 'پاک کردن کانال موقت' },
@@ -12,7 +12,7 @@ const PERMS = {
   'سرور': { b_virtualserver_modify_name: 'تغییر اسم سرور', b_virtualserver_modify_welcomemessage: 'تغییر پیام خوش‌آمد', b_virtualserver_modify_password: 'تغییر رمز سرور', b_virtualserver_modify_maxclients: 'تغییر ظرفیت سرور', b_virtualserver_modify_hostbanner: 'تغییر بنر سرور', b_virtualserver_modify_icon_id: 'تغییر آیکن سرور', b_virtualserver_join_ignore_password: 'بدون رمز وصل شه', b_client_use_reserved_slot: 'توی سرور پر هم جا داشته باشه' },
 };
 const PERM_NAME = Object.assign({}, ...Object.values(PERMS));
-/** A channel only says what somebody needs there, so nothing else would do anything. */
+/** What a channel is usually asked for: what somebody needs there. The others work, too; a search and "all" show them. */
 const forRoom = n => /^i_(channel|client|ft)_needed_/.test(n) && !/^i_client_needed_(?!talk)/.test(n);
 const permHead = n => Object.keys(PERMS).find(k => n in PERMS[k]) || (/_ft_|^i_max_icon|icon/.test(n) ? 'فایل و آیکن' : /group|permission|token/.test(n) ? 'گروه‌ها و دسترسی‌ها' : /serverinstance|serverquery|virtualserver/.test(n) ? 'سرور' : /textmessage|poke/.test(n) ? 'چت' : /talk|whisper|speaker/.test(n) ? 'حرف زدن' : /_channel_/.test(n) ? 'کانال‌ها' : 'آدم‌ها');
 /** What stands here is set at another place in the app, or would only confuse. */
@@ -22,10 +22,14 @@ let permAll = null; // the list of the server we are on; `leftRanks` empties it
 const people2 = new Map(); // number in the database → { name, uid }
 function leftRanks() { permAll = null; people2.clear(); }
 async function permList() { return permAll ??= (await desk({ do: 'names' }))?.data || null; }
-/** The name of somebody who may not be here. One question after the other, or the server takes it for a flood. */
+/** Ten questions at once, then one a second, or the server takes it for a flood. */
+let breath = 10, breathAt = 0;
+async function slowly() { const now = Date.now(); breath = Math.min(10, breath + (now - breathAt) / 1000) - 1; breathAt = now; if (breath < 0) await new Promise(r => setTimeout(r, -breath * 1000)); }
+/** The name of somebody who may not be here. */
 async function whoIs(db) {
   const c = state?.clients.find(c => c.db === db); if (c) return { name: c.name, uid: c.uid, here: true }; if (people2.has(db)) return people2.get(db);
-  const r = (await desk({ do: 'known', db }, true))?.data?.[0], v = r ? { name: nameFor(r.uid, r.name), uid: r.uid } : null; if (v) people2.set(db, v); return v;
+  const at = current; await slowly(); if (!state || current !== at || flooding()) return null;
+  const r = (await desk({ do: 'known', db }, true))?.data?.[0], v = r ? { name: nameFor(r.uid, r.name), uid: r.uid } : null; if (state && current === at && !flooding()) people2.set(db, v); return v;
 }
 /** People to choose from: who is here, then the contacts who are not. */
 function peopleChoice(not = new Set()) {
@@ -43,33 +47,40 @@ function deskPage(title, back, ...head) {
 }
 
 /* ---------- the permissions of a group, a channel or a person ---------- */
-/** `of`: sgroup, cgroup, channel or client; `id`: its number. */
-async function rights(of, id, title, back) {
+/** `of`: sgroup, cgroup, channel, client or there (one person in one `channel`); `id`: its number. */
+async function rights(of, id, title, back, channel) {
+  const more = channel ? { channel: Number(channel) } : {};
   const find = el('input', { type: 'search', dir: 'auto', placeholder: tr('بگرد: بن، کانال، فایل…'), ariaLabel: tr('بگرد'), oninput: () => draw() });
   let which = 'some'; const kinds = el('.seg', { role: 'group' }, [['some', tr('مهم‌ها')], ['set', tr('تنظیم‌شده')], ['all', tr('همه')]].map(([k, t]) => el('button', { type: 'button', ariaPressed: String(k === which), onclick: e => { which = k; for (const b of kinds.children) b.ariaPressed = String(b === e.currentTarget); draw(); } }, t)));
   const page = deskPage(title, back, el('p.hint', {}, tr('عددها یعنی قدرت: هرکی عددش به قدرت لازم برسه، می‌تونه. جای خالی یعنی این‌جا تنظیم نشده.')), el('.finder', {}, find, kinds));
-  const all = await permList(), r = all && await desk({ do: 'perms', of, id: Number(id) }); if (!page.on()) return; if (!r) return page.fill(el('p.empty', {}, tr('سرور این رو نشونت نمی‌ده.')));
+  const all = await permList(), r = all && await desk({ do: 'perms', of, id: Number(id), ...more }); if (!page.on()) return; if (!r) return page.fill(el('p.empty', {}, tr('سرور این رو نشونت نمی‌ده.')));
   const byId = new Map(all.map(p => [p.id, p])), now = new Map(), grants = new Map(); let open = null;
   for (const v of r.data) { const n = v.name?.replace(/^i_needed_modify_power_/, '') || byId.get(v.id)?.name; if (n) (v.grant ? grants : now).set(v.grant && v.name ? all.find(p => p.name.replace(/^[bi]_/, '') === n)?.name || n : n, v); }
   const grantName = n => 'i_needed_modify_power_' + n.replace(/^[bi]_/, '');
   /** Sends it at once. What the server refuses jumps back. */
   async function put(n, value, extra = {}) {
-    const old = now.get(n), v = { skip: false, neg: false, ...old, ...extra, value }; const ok = await desk(value == null ? { do: 'permDrop', of, id: Number(id), perm: n } : { do: 'permSet', of, id: Number(id), perm: n, value, skip: !!v.skip, neg: !!v.neg });
-    if (ok) { if (value == null) now.delete(n); else now.set(n, v); } if (page.on()) draw();
+    const old = now.get(n), v = { skip: false, neg: false, ...old, ...extra, value }; const ok = await desk(value == null ? { do: 'permDrop', of, id: Number(id), perm: n, ...more } : { do: 'permSet', of, id: Number(id), perm: n, value, skip: !!v.skip, neg: !!v.neg, ...more });
+    if (ok) { if (value == null) now.delete(n); else now.set(n, v); } if (page.on()) redo(n);
   }
-  async function grant(n, value) { if (await desk(value == null ? { do: 'permDrop', of, id: Number(id), perm: grantName(n) } : { do: 'permSet', of, id: Number(id), perm: grantName(n), value })) { if (value == null) grants.delete(n); else grants.set(n, { value }); } if (page.on()) draw(); }
+  async function grant(n, value) { if (await desk(value == null ? { do: 'permDrop', of, id: Number(id), perm: grantName(n), ...more } : { do: 'permSet', of, id: Number(id), perm: grantName(n), value, ...more })) { if (value == null) grants.delete(n); else grants.set(n, { value }); } if (page.on()) redo(n); }
+  /** Only this row, since the user may be typing in the next one by now. While a number in this one is being typed, the row waits until that is done. */
+  function redo(n) {
+    const p = all.find(p => p.name === n), e = page.box.querySelector(`[data-perm="${n}"]`), at = document.activeElement; if (!p || !e) return;
+    if (e.contains(at) && at.type === 'number' && !at.disabled) { if (!e.late) { e.late = true; at.addEventListener('blur', () => setTimeout(() => { e.late = false; if (e.isConnected && !at.disabled) redo(n); }), { once: true }); } return; }
+    const l = x => [...x.querySelectorAll('input,select,button')], i = l(e).indexOf(at), f = line(p); e.replaceWith(f); l(f)[i]?.focus({ preventScroll: true });
+  }
   const number = (v, label, f) => { const i = el('input', { type: 'number', dir: 'ltr', value: v ?? '', placeholder: '—', min: -1, max: 2147483647, ariaLabel: label, onchange: () => { const t = i.value.trim(), x = Math.trunc(+t); if (t !== '' && !(x >= -2147483648 && x <= 2147483647)) return draw(); i.disabled = true; f(t === '' ? null : x); } }); return i; };
   function line(p) {
-    const n = p.name, v = now.get(n), t = PERM_NAME[n] ? tr(PERM_NAME[n]) : n, more = open === n;
+    const n = p.name, v = now.get(n), t = PERM_NAME[n] ? tr(PERM_NAME[n]) : n, wide = open === n;
     const field = n[0] === 'b' ? pickOf([['', '—'], ['1', tr('بله')], ['0', tr('نه')]], v ? String(+!!v.value) : '', { ariaLabel: t, onchange: e => { e.target.disabled = true; put(n, e.target.value === '' ? null : +e.target.value); } }) : number(v?.value, t, x => put(n, x));
     const flag = (k, label) => el('label.row', {}, label, el('input.sw', { type: 'checkbox', checked: !!v?.[k], disabled: !v, onchange: e => { e.target.disabled = true; put(n, v.value, { [k]: e.target.checked }); } }));
-    const row = el('.perm' + (v ? '.has' : ''), {}, el('div', {}, el('b', { dir: 'auto' }, t), PERM_NAME[n] ? '' : el('small', { dir: 'auto' }, p.text || '')), field, el('button.text', { type: 'button', ariaLabel: tr('بیشتر برای {0}', t), title: tr('بیشتر'), ariaExpanded: String(more), onclick: () => { open = more ? null : n; draw(); page.box.querySelector(`[data-perm="${n}"] .text`)?.focus(); } }, '⋯'),
-      more && el('.extra', {}, el('small', { dir: 'ltr' }, n), p.text && PERM_NAME[n] ? el('small', { dir: 'auto' }, p.text) : '', el('label.row', {}, tr('قدرت لازم برای تغییر همین'), number(grants.get(n)?.value, tr('قدرت لازم برای تغییر همین'), x => grant(n, x))),
+    const row = el('.perm' + (v ? '.has' : ''), {}, el('div', {}, el('b', { dir: 'auto' }, t), PERM_NAME[n] ? '' : el('small', { dir: 'auto' }, p.text || '')), field, el('button.text', { type: 'button', ariaLabel: tr('بیشتر برای {0}', t), title: tr('بیشتر'), ariaExpanded: String(wide), onclick: () => { open = wide ? null : n; draw(); page.box.querySelector(`[data-perm="${n}"] .text`)?.focus(); } }, '⋯'),
+      wide && el('.extra', {}, el('small', { dir: 'ltr' }, n), p.text && PERM_NAME[n] ? el('small', { dir: 'auto' }, p.text) : '', el('label.row', {}, tr('قدرت لازم برای تغییر همین'), number(grants.get(n)?.value, tr('قدرت لازم برای تغییر همین'), x => grant(n, x))),
         of === 'sgroup' || of === 'client' ? flag('skip', tr('نقش کانال عوضش نکنه')) : '', of === 'sgroup' ? flag('neg', tr('بین گروه‌هاش، کمترین عدد حساب شه')) : ''));
     row.dataset.perm = n; return row;
   }
   function draw() {
-    const q = find.value.trim().toLowerCase(), l = all.filter(p => !permHidden(p.name) && (q || which !== 'some' || (p.name in PERM_NAME)) && (of !== 'channel' || which === 'all' || now.has(p.name) || forRoom(p.name)) && (q || which !== 'set' || now.has(p.name) || grants.has(p.name)) && (!q || [p.name, p.text || '', PERM_NAME[p.name] ? tr(PERM_NAME[p.name]) : ''].some(t => t.toLowerCase().includes(q))));
+    const q = find.value.trim().toLowerCase(), l = all.filter(p => !permHidden(p.name) && (q || which !== 'some' || (p.name in PERM_NAME)) && (of !== 'channel' || q || which === 'all' || now.has(p.name) || forRoom(p.name)) && (q || which !== 'set' || now.has(p.name) || grants.has(p.name)) && (!q || [p.name, p.text || '', PERM_NAME[p.name] ? tr(PERM_NAME[p.name]) : ''].some(t => t.toLowerCase().includes(q))));
     const had = document.activeElement?.closest?.('.perm')?.dataset.perm, heads = Object.keys(PERMS), of2 = new Map(heads.map(h => [h, []])); for (const p of l) of2.get(permHead(p.name)).push(p);
     const order = h => Object.keys(PERMS[h]), at = (h, n) => { const i = order(h).indexOf(n); return i < 0 ? 999 : i; }; for (const [h, x] of of2) x.sort((a, b) => at(h, a.name) - at(h, b.name));
     page.fill([...of2].filter(([, x]) => x.length).flatMap(([h, x]) => [el('h3', {}, tr(h)), ...x.map(line)]), l.length ? '' : el('p.empty', {}, q ? tr('چیزی پیدا نشد') : tr('هنوز چیزی تنظیم نشده.')));
@@ -98,21 +109,24 @@ async function rename(of, g, back) { const n = (await ask(tr('اسم تازه ب
 
 async function members(g, back) {
   const page = deskPage(tr('اعضای {0}', g.name), back), r = await desk({ do: 'members', group: g.id }); if (!page.on()) return; if (!r) return page.fill(el('p.empty', {}, tr('سرور این رو نشونت نمی‌ده.')));
-  const l = r.data.map(m => ({ db: m.db, name: m.name && nameFor(m.uid, m.name) })), again = () => members(g, back), who = pickOf(peopleChoice(new Set(l.map(m => m.db))), '', { ariaLabel: tr('کی؟'), required: true });
+  const l = r.data.map(m => ({ db: m.db, name: m.name && nameFor(m.uid, m.name) })), again = () => page.on() && members(g, back), who = pickOf(peopleChoice(new Set(l.map(m => m.db))), '', { ariaLabel: tr('کی؟'), required: true });
   const add = el('form.line', { onsubmit: async e => { e.preventDefault(); const db = who.value && await chosen(who.value); if (db && await desk({ do: 'memberAdd', group: g.id, db })) again(); } }, who, el('button.key', {}, tr('اضافه کن')));
-  const row = m => { const b = el('b', { dir: 'auto' }, m.name || tr('شماره‌ی {0}', fa(m.db))), s = el('small', {}, state.clients.some(c => c.db === m.db) ? tr('آنلاین') : ''); m.b = b; return el('.idn.slim', {}, el('div', {}, b, s), el('.acts', {}, sure(tr('بردارش'), async x => { x.disabled = true; if (await desk({ do: 'memberDrop', group: g.id, db: m.db })) again(); else x.disabled = false; }))); };
+  const row = m => { const b = el('b', { dir: 'auto' }, m.name || tr('شماره‌ی {0}', fa(m.db))), s = el('small', {}, state.clients.some(c => c.db === m.db) ? tr('آنلاین') : ''); m.b = b; return el('.idn.slim', {}, el('div', {}, b, s), el('.acts', {}, el('button.text', { type: 'button', onclick: () => rights('client', m.db, tr('دسترسی‌های {0}', b.textContent), () => members(g, back)) }, tr('دسترسی‌ها')), sure(tr('بردارش'), async x => { x.disabled = true; if (await desk({ do: 'memberDrop', group: g.id, db: m.db })) again(); else x.disabled = false; }))); };
   page.fill(add, l.map(row), l.length ? '' : el('p.empty', {}, tr('کسی توی این گروه نیست.'))); await nameThem(l.filter(m => !m.name), page);
 }
 /** Names come one by one behind the list; a long one stops at a hundred. */
-async function nameThem(l, page) { for (const m of l.slice(0, 100)) { const w = await whoIs(m.db); if (!page.on()) return; if (w) m.b.textContent = w.name; } }
+async function nameThem(l, page) { for (const m of l.slice(0, 100)) { const w = await whoIs(m.db); if (!page.on() || flooding()) return; if (w) m.b.textContent = w.name; } }
 
 /** Who has which role in a channel. */
 async function roles(c, back) {
   const page = deskPage(tr('نقش‌ها توی {0}', roomTitle(c)), back, el('p.hint', {}, tr('هر نقش فقط توی همین کانال کار می‌کنه.'))), r = await desk({ do: 'roles', channel: Number(c.id) }); if (!page.on()) return; if (!r) return page.fill(el('p.empty', {}, tr('سرور این رو نشونت نمی‌ده.')));
-  const first = state.first?.c, gs = (state.cgroups || []).map(g => [String(g.id), g.name]), l = r.data.filter(m => m.group !== first), again = () => roles(c, back), give = (db, group) => desk({ do: 'role', channel: Number(c.id), db, group });
+  const first = state.first?.c, gs = (state.cgroups || []).map(g => [String(g.id), g.name]), l = r.data.filter(m => m.group !== first), again = () => page.on() && roles(c, back), give = (db, group) => desk({ do: 'role', channel: Number(c.id), db, group });
   const who = pickOf(peopleChoice(new Set(l.map(m => m.db))), '', { ariaLabel: tr('کی؟'), required: true }), what = pickOf(gs.filter(g => +g[0] !== first), '', { ariaLabel: tr('نقش') });
   const add = el('form.line.three', { onsubmit: async e => { e.preventDefault(); const db = who.value && what.value && await chosen(who.value); if (db && await give(db, +what.value)) again(); } }, who, what, el('button.key', {}, tr('بده بهش')));
-  page.fill(add, l.map(m => { const b = el('b', { dir: 'auto' }, tr('شماره‌ی {0}', fa(m.db))); m.b = b; const s = pickOf(gs, String(m.group), { ariaLabel: tr('نقش'), onchange: async () => { s.disabled = true; if (await give(m.db, +s.value)) again(); else { s.value = String(m.group); s.disabled = false; } } }); return el('.idn.slim', {}, el('div', {}, b), s); }),
+  /** What somebody may do in this channel alone, with or without a role. */
+  const there = (db, name) => rights('there', db, tr('{0} توی {1}', name, roomTitle(c)), () => roles(c, back), c.id);
+  const alone = el('button.text', { type: 'button', onclick: async () => { if (!who.value) return who.focus(); const name = who.selectedOptions[0].textContent, db = await chosen(who.value); if (db && page.on()) there(db, name); } }, tr('دسترسی‌هاش این‌جا…'));
+  page.fill(add, el('.acts', {}, alone), l.map(m => { const b = el('b', { dir: 'auto' }, tr('شماره‌ی {0}', fa(m.db))); m.b = b; const s = pickOf(gs, String(m.group), { ariaLabel: tr('نقش'), onchange: async () => { s.disabled = true; if (await give(m.db, +s.value)) again(); else { s.value = String(m.group); s.disabled = false; } } }); return el('.idn.slim', {}, el('div', {}, b), el('.acts', {}, s, el('button.text', { type: 'button', onclick: () => there(m.db, b.textContent) }, tr('دسترسی‌ها…')))); }),
     l.length ? '' : el('p.empty', {}, tr('این‌جا هنوز کسی نقشی نداره.')), el('.acts', {}, el('button.text', { type: 'button', onclick: () => { deskTab = 'roles'; manage(); } }, tr('ساختن و تغییر نقش‌ها'))));
   await nameThem(l, page);
 }

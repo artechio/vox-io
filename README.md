@@ -48,8 +48,8 @@ It cleans up voices, yours and theirs, and brings a soundboard, a music bot and 
 </table>
 
 ### Everything else you need on a server
-- Pictures in the chat, profile pictures, your own names for contacts, and a start page that shows which friends are online.
-- For admins: channels, kicks, bans, groups, complaints and keys. The server decides who may do what.
+- Pictures in the chat, channel files, offline messages, profile pictures, your own names for contacts, and a start page that shows which friends are online.
+- For admins: drag channels and people around, groups, channel roles and every permission, icons, the server banner, kicks, bans, complaints and keys. The server decides who may do what.
 - Import your identity from the official client (its exported `.ini` file) and keep your groups and permissions.
 - A mini player that stays on top, and an icon next to the clock.
 
@@ -77,8 +77,8 @@ This is early software, and a small volunteer project.
 | Status | Features |
 |---|---|
 | **Used on a real server** | Voice both ways, noise removal, studio voice |
-| **Built, but hardly tried outside our own tests** | One-click sound setup, removing the echo of others, “Whose fault is it?”, voices from different spots, voice changer, overlay, mini player, soundboard sounds from the web, music commands, the sound of a program, whisper, pictures in the chat, profile pictures, game names, friends online, invite links, “While you were away”, admin tools |
-| **Not there yet** | Several servers at once, file browser, permission editor, recording, whisper to whole groups, plugins |
+| **Built, but hardly tried outside our own tests** | One-click sound setup, removing the echo of others, “Whose fault is it?”, voices from different spots, voice changer, overlay, mini player, soundboard sounds from the web, music commands, the sound of a program, whisper, pictures in the chat, profile pictures, game names, friends online, invite links, “While you were away”, channel files, offline messages, admin tools |
+| **Not there yet** | Several servers at once, recording, whisper to whole groups, plugins |
 
 If something does not work, **Settings → Report a bug** prepares a GitHub issue with the log and takes out addresses and names. Issues are public, so look it over before you post it.
 

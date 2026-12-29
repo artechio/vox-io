@@ -58,6 +58,14 @@ impl Ids {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// One key in 256 begins with a zero; its file could not be read again.
+    #[test]
+    fn a_key_with_zeros_in_front_survives_the_trip() {
+        for zeros in [0, 1, 2] {
+            let mut b = [7u8; 32]; b[..zeros].fill(0); let k = tsproto_types::crypto::EccKeyPrivP256::from_short(&b).unwrap();
+            let back = Identity::new_from_ts_str(&format!("5V{}", k.to_ts_obfuscated())).unwrap(); assert_eq!(back.key().to_short(), k.to_short(), "{zeros}");
+        }
+    }
     #[test]
     fn the_old_identity_stays_the_default_and_files_survive_the_trip() {
         let old = net::identity("").1;

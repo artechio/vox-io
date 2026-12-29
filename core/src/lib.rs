@@ -158,9 +158,15 @@ impl Engine {
     pub fn cmd(&self, c: NetCmd) {
         let left = match &*self.net.lock().unwrap() { Some(n) => n.send(c).err().map(|e| e.0), None => Some(c) };
         // Something the user wrote must not vanish without a word.
-        if let Some(NetCmd::Say { no: Some(no), .. }) = left { (self.emit)("said", json!({ "no": no, "code": "offline", "detail": "" })); }
+        match left {
+            Some(NetCmd::Say { no: Some(no), .. }) => (self.emit)("said", json!({ "no": no, "code": "offline", "detail": "" })),
+            Some(NetCmd::File(j)) => files::tell(&j, "lost", 0, 0, &self.emit),
+            _ => {}
+        }
     }
 
+    /// Another number means another server, or the same one entered again.
+    pub fn visit(&self) -> u64 { self.sh.gen.load(Relaxed) as u64 }
     pub fn set_mutes(&self, muted: bool, deaf: bool) {
         self.sh.muted.store(muted, Relaxed);
         self.sh.deaf.store(deaf, Relaxed);
