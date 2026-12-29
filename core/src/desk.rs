@@ -4,12 +4,18 @@ use crate::Emit;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use time::Duration;
-use tsclientlib::{messages::{c2s, s2c::InMessage}, ChannelGroupId, ChannelId, ClientDbId, Codec, Connection, Error, GroupType, HostMessageMode, MessageHandle, OutCommandExt, ServerGroupId, TokenType};
+use tsclientlib::{messages::{c2s, s2c::InMessage}, ChannelGroupId, ChannelId, ClientDbId, Codec, Connection, Error, GroupType, HostMessageMode, MessageHandle, OutCommandExt, PermissionType, ServerGroupId, TokenType};
+use tsproto_packets::packets::{Direction, Flags as Sent, OutCommand, PacketType};
 
 /// Only what is given is changed.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Form { name: Option<String>, topic: Option<String>, text: Option<String>, password: Option<String>, /** temp, semi or perm. */ kind: Option<String>, /** Below zero: no limit. */ max: Option<i32>, power: Option<i32>, music: Option<bool>, quality: Option<u8>, first: Option<bool> }
+
+/// Who may come in and what the server does by itself. Only what is given is changed; the groups are those people get without anybody doing anything.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Guard { level: Option<u8>, sgroup: Option<u64>, cgroup: Option<u64>, /** Whoever makes a channel gets this role in it. */ maker: Option<u64>, /** So many complaints are a ban, for so long, and are forgotten after so long. */ strikes: Option<u32>, out: Option<u32>, forget: Option<u32>, /** Every command costs points; so many are taken off again and again, and above these a command or the address is refused. */ calm: Option<u32>, block: Option<u32>, shut: Option<u32> }
 
 /// Whose permissions: those of a server group, a channel group, a channel, one person on the whole server (by the number in the database), or that person in one channel.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -30,6 +36,15 @@ pub enum Ask {
     Complaints, Settle { target: u64, from: u64 },
     Keys, KeyNew { group: u64, #[serde(default)] channel: u64, #[serde(default)] text: String }, KeyDrop { key: String },
     Server, ServerSet { name: Option<String>, welcome: Option<String>, slots: Option<u16>, password: Option<String>, /** The picture, where a click on it leads, and after how many seconds it is fetched anew. */ banner: Option<String>, link: Option<String>, every: Option<u32>, /** What everybody is told when they come in, and how: 0 not at all, 1 a line, 2 a window, 3 a window and out again. */ host: Option<String>, host_mode: Option<u8> },
+    Guard { form: Guard },
+    /// Everybody who was ever here, a page at a time, or those whose name (or unique id) is like this; and forgetting one of them.
+    People { #[serde(default)] from: u32, #[serde(default)] find: String }, Forget { db: u64 },
+    /// The log of the server, the newest first; `from`: where the last page ended.
+    Log { #[serde(default)] from: Option<u64> },
+    /// Passwords that end by themselves, with the channel they lead to.
+    Passes, PassNew { password: String, #[serde(default)] text: String, secs: u32, #[serde(default)] channel: u64, #[serde(default)] room: String }, PassDrop { password: String },
+    /// Every permission of one person in one channel, with where it comes from.
+    Whence { db: u64, channel: u64 },
     /// The permissions there are, with what the server says about them.
     Names, Perms { of: Of, id: u64, /** Only for `There`. */ #[serde(default)] channel: u64 },
     /// By name, never by number: a list that is counted wrongly must not give somebody another right than the one on the screen.
@@ -51,15 +66,15 @@ pub enum Ask {
 }
 struct Open { no: u32, msg: MessageHandle, what: What }
 #[derive(Clone, Copy, PartialEq)]
-enum What { Plain, About(u64), Bans, Complaints, Keys, KeyNew, Server, Names, Perms, Members, Roles, Known, Inbox, Letter, Files }
-impl What { /** An empty list is said as an error. */ fn list(self) -> bool { matches!(self, What::Bans | What::Complaints | What::Keys | What::Perms | What::Members | What::Roles | What::Inbox | What::Files) } }
+enum What { Plain, About(u64), Bans, Complaints, Keys, KeyNew, Server, Names, Perms, Members, Roles, Known, Inbox, Letter, Files, People, Log, Passes, Whence }
+impl What { /** An empty list is said as an error. */ fn list(self) -> bool { matches!(self, What::Bans | What::Complaints | What::Keys | What::Perms | What::Members | What::Roles | What::Inbox | What::Files | What::People | What::Log | What::Passes | What::Whence) } }
 impl Ask {
     /// The password of a channel, which the page knows only locked.
-    pub fn secret(&mut self) -> Option<&mut String> { match self { Ask::FileDrop { password, .. } | Ask::Files { password, .. } | Ask::FileName { password, .. } | Ask::FileDir { password, .. } => Some(password), _ => None } }
+    pub fn secret(&mut self) -> Option<&mut String> { match self { Ask::FileDrop { password, .. } | Ask::Files { password, .. } | Ask::FileName { password, .. } | Ask::FileDir { password, .. } | Ask::PassNew { room: password, .. } => Some(password), _ => None } }
 }
 
 #[derive(Default)]
-pub struct Desk { late: Vec<(u32, u64, std::time::Instant)>, open: Vec<Open>, rows: Vec<(What, Value)>, /** The last number in the list of permissions. */ count: u32 }
+pub struct Desk { late: Vec<(u32, u64, std::time::Instant)>, open: Vec<Open>, rows: Vec<(What, Value)>, /** The last number in the list of permissions. */ count: u32, /** Where the next page of the log begins. */ page: u64 }
 
 fn some(s: &str) -> Option<std::borrow::Cow<'_, str>> { (!s.trim().is_empty()).then(|| s.trim().into()) }
 fn secret(p: &Option<String>) -> (Option<bool>, Option<std::borrow::Cow<'static, str>>) { match p.as_deref() { None => (None, None), Some("") => (Some(false), Some("".into())), Some(p) => (Some(true), Some(tsproto_types::crypto::encode_password(p.as_bytes()).into())) } }
@@ -102,6 +117,15 @@ fn send(con: &mut Connection, a: Ask) -> Result<(MessageHandle, What), Error> {
         Ask::KeyDrop { key } => (out!(OutTokenDeleteMessage, c2s::OutTokenDeletePart { token: key.as_str().into() }), What::Plain),
         Ask::Server => (c2s::OutServerVariablesRequestMessage::new().send_with_result(con)?, What::Server),
         Ask::ServerSet { name, welcome, slots, password, banner, link, every, host, host_mode } => (out!(OutServerEditMessage, c2s::OutServerEditPart { hostmessage: host.map(Into::into), hostmessage_mode: host_mode.map(|m| match m { 1 => HostMessageMode::Log, 2 => HostMessageMode::Modal, 3 => HostMessageMode::Modalquit, _ => HostMessageMode::None }), hostbanner_gfx_url: banner.map(Into::into), hostbanner_url: link.map(Into::into), hostbanner_gfx_interval: every.map(|s| Duration::seconds(s.into())), name: name.map(Into::into), welcome_message: welcome.map(Into::into), max_clients: slots, password: secret(&password).1, ..nothing() }), What::Plain),
+        Ask::Guard { form: g } => { let secs = |s: Option<u32>| s.map(|s| Duration::seconds(s.into())); (out!(OutServerEditMessage, c2s::OutServerEditPart { needed_identity_security_level: g.level, default_server_group: g.sgroup.map(ServerGroupId), default_channel_group: g.cgroup.map(ChannelGroupId), default_channel_admin_group: g.maker.map(ChannelGroupId), complain_autoban_count: g.strikes, complain_autoban_time: secs(g.out), complain_remove_time: secs(g.forget), antiflood_points_tick_reduce: g.calm, antiflood_points_to_command_block: g.block, antiflood_points_to_ip_block: g.shut, ..nothing() }), What::Plain) }
+        Ask::People { from, find } if find.trim().is_empty() => (out!(OutClientDbListRequestMessage, c2s::OutClientDbListRequestPart { offset: Some(from), limit: Some(PAGE) }), What::People),
+        Ask::People { find, .. } => (search(find.trim()).send_with_result(con)?, What::People),
+        Ask::Forget { db } => (out!(OutClientDbDeleteMessage, c2s::OutClientDbDeletePart { client_db_id: ClientDbId(db) }), What::Plain),
+        Ask::Log { from } => (out!(OutLogViewMessage, c2s::OutLogViewPart { lines: Some(100), reverse: Some(true), instance_log: Some(false), offset: from }), What::Log),
+        Ask::Passes => (c2s::OutServerTempPasswordListRequestMessage::new().send_with_result(con)?, What::Passes),
+        Ask::PassNew { password, text, secs, channel, room } => (out!(OutServerTempPasswordAddMessage, c2s::OutServerTempPasswordAddPart { password: password.into(), description: text.into(), duration: Duration::seconds(secs.into()), target_channel_id: ChannelId(channel), target_channel_password: room.into() }), What::Plain),
+        Ask::PassDrop { password } => (out!(OutServerTempPasswordDelMessage, c2s::OutServerTempPasswordDelPart { password: password.into() }), What::Plain),
+        Ask::Whence { db, channel } => (out!(OutPermOverviewRequestMessage, c2s::OutPermOverviewRequestPart { channel_id: ChannelId(channel), client_db_id: ClientDbId(db), permission_id: Some(tsclientlib::Permission(0)), permission_name_id: None }), What::Whence),
         Ask::FileDrop { channel, path, password } => (out!(OutDeleteFileMessage, c2s::OutDeleteFilePart { channel_id: ChannelId(channel), channel_password: pass(password), name: path.as_str().into() }), What::Plain),
         Ask::Names => (c2s::OutPermListRequestMessage::new().send_with_result(con)?, What::Names),
         Ask::Perms { of, id, channel } => (match of {
@@ -142,6 +166,14 @@ fn send(con: &mut Connection, a: Ask) -> Result<(MessageHandle, What), Error> {
         Ask::FileName { channel, path, to, password } => (out!(OutRenameFileMessage, c2s::OutRenameFilePart { channel_id: ChannelId(channel), channel_password: pass(password), target_channel_id: None, target_channel_password: None, old_name: path.into(), new_name: to.into() }), What::Plain),
         Ask::FileDir { channel, path, password } => (out!(OutCreateDirectoryMessage, c2s::OutCreateDirectoryPart { channel_id: ChannelId(channel), channel_password: pass(password), directory_name: path.into() }), What::Plain),
     })
+}
+const PAGE: u32 = 100;
+/// The generated question knows no options: `-details` brings more than the number, `-uid` looks for the unique id.
+fn search(find: &str) -> OutCommand {
+    let mut c = OutCommand::new(Direction::C2S, Sent::empty(), PacketType::Command, "clientdbfind");
+    if uid(find).is_some_and(|u| u.0.len() == 20) { c.write_arg("pattern", &find); c.write_bin_arg("-uid", b""); }
+    else { let plain: String = find.chars().flat_map(|c| matches!(c, '%' | '_' | '\\').then_some('\\').into_iter().chain([c])).collect(); c.write_arg("pattern", &format!("%{plain}%")); }
+    c.write_bin_arg("-details", b""); c
 }
 fn same(channel: u64) -> c2s::OutChannelEditPart<'static> {
     c2s::OutChannelEditPart { channel_id: ChannelId(channel), order: None, name: None, topic: None, is_default: None, has_password: None, password: None, is_permanent: None, is_semi_permanent: None, codec: None, codec_quality: None, needed_talk_power: None, max_clients: None, max_family_clients: None, codec_latency_factor: None, is_unencrypted: None, delete_delay: None, is_max_clients_unlimited: None, is_max_family_clients_unlimited: None, inherits_max_family_clients: None, phonetic_name: None, description: None }
@@ -191,7 +223,7 @@ impl Desk {
     pub fn lost(&mut self, emit: &Emit) { for l in self.late.drain(..) { say(emit, l.0, Some("lost".into()), json!(null)); } for o in self.open.drain(..) { say(emit, o.no, Some("lost".into()), json!(null)); } self.rows.clear(); self.count = 0; }
     /// Rows come before the answer they belong to. Without an open question nobody wants them.
     pub fn hear(&mut self, m: &InMessage) {
-        let mut put = |w: What, v: Value| if self.open.iter().any(|o| o.what == w) && self.rows.len() < 5000 { self.rows.push((w, v)); };
+        let mut put = |w: What, v: Value| if self.open.iter().any(|o| o.what == w) && self.rows.len() < 50_000 { self.rows.push((w, v)); };
         match m {
             InMessage::BanList(l) => for b in l.iter() { put(What::Bans, json!({ "id": b.ban_id, "ip": b.ip, "name": b.name, "uid": b.uid.to_string(), "last": b.last_nickname, "at": b.created.unix_timestamp(), "secs": b.duration.whole_seconds(), "by": b.invoker_name, "text": b.reason, "hits": b.enforcements })) },
             InMessage::ComplainList(l) => for c in l.iter() { put(What::Complaints, json!({ "target": c.target_client_db_id.0, "name": c.target_name, "from": c.from_client_db_id.0, "by": c.from_name, "text": c.message, "at": c.timestamp.unix_timestamp() })) },
@@ -210,6 +242,11 @@ impl Desk {
             InMessage::ClientDbIdFromUid(l) => for c in l.iter() { put(What::Known, json!({ "db": c.client_db_id.0, "uid": c.client_uid.to_string() })) },
             InMessage::OfflineMessageList(l) => for m in l.iter() { put(What::Inbox, json!({ "id": m.message_id, "uid": m.client_uid.to_string(), "subject": m.subject, "at": m.timestamp.unix_timestamp(), "seen": m.is_read })) },
             InMessage::OfflineMessage(l) => for m in l.iter() { put(What::Letter, json!({ "id": m.message_id, "uid": m.client_uid.to_string(), "subject": m.subject, "text": m.message, "at": m.timestamp.unix_timestamp() })) },
+            InMessage::ClientDbList(l) => for c in l.iter().filter(|c| c.client_db_id.0 > 0) { put(What::People, json!({ "db": c.client_db_id.0, "uid": c.uid.to_string(), "name": c.name, "at": c.last_connected.unix_timestamp(), "since": c.created.unix_timestamp(), "times": c.connections_total, "text": c.description, "ip": c.last_ip })) },
+            InMessage::ClientDbFind(l) => for c in l.iter().filter(|c| c.client_db_id.0 > 0) { put(What::People, json!({ "db": c.client_db_id.0, "uid": c.uid.to_string(), "name": c.name, "at": c.last_connected.unix_timestamp(), "times": c.connections_total })) },
+            InMessage::ServerLog(l) => { for r in l.iter() { put(What::Log, json!(r.log)); } if let Some(r) = l.iter().next() { self.page = r.last_offset; } }
+            InMessage::ServerTempPasswordList(l) => for p in l.iter().filter(|p| !p.password_clear.is_empty()) { put(What::Passes, json!({ "password": p.password_clear, "by": p.nickname, "text": p.description, "end": p.end.unix_timestamp(), "channel": p.target_channel_id.0.to_string() })) },
+            InMessage::PermOverview(l) => for p in l.iter() { put(What::Whence, json!({ "of": match p.permission_type { PermissionType::ServerGroup => "sgroup", PermissionType::GlobalClient => "client", PermissionType::Channel => "channel", PermissionType::ChannelGroup => "cgroup", PermissionType::ChannelClient => "there" }, "a": p.id1, "b": p.id2, "id": p.permission_id.0, "value": p.permission_value, "neg": p.permission_negated, "skip": p.permission_skip })) },
             InMessage::FileList(l) => for f in l.iter().filter(|f| !f.name.is_empty()) { put(What::Files, json!({ "name": f.name, "size": f.size, "at": f.date_time.unix_timestamp(), "dir": !f.is_file })) },
             _ => {}
         }
@@ -224,7 +261,9 @@ impl Desk {
         if o.what == What::Names { self.count = 0; let guess = code.is_some() || rows.is_empty(); let all = if guess { names() } else { rows }; emit("admin", json!({ "no": o.no, "ok": true, "code": null, "data": all, "guess": guess })); return true; }
         let data = match o.what {
             What::About(ch) if code.is_none() => { self.late.push((o.no, ch, std::time::Instant::now())); self.look(con, emit); return true; }
-            What::Server => s.map_or(json!(null), |s| { let v = &s.server; json!({ "name": v.name, "welcome": v.welcome_message, "slots": v.max_clients, "banner": v.hostbanner_gfx_url, "link": v.hostbanner_url, "host": v.hostmessage, "host_mode": how(v.hostmessage_mode), "every": v.hostbanner_gfx_interval.whole_seconds(), "locked": v.optional_data.as_ref().is_some_and(|o| o.has_password), "up": v.optional_data.as_ref().map(|o| o.uptime.whole_seconds()), "version": v.version.split_whitespace().next(), "os": v.platform }) }),
+            What::Server => s.map_or(json!(null), |s| { let v = &s.server; json!({ "name": v.name, "welcome": v.welcome_message, "slots": v.max_clients, "banner": v.hostbanner_gfx_url, "link": v.hostbanner_url, "host": v.hostmessage, "host_mode": how(v.hostmessage_mode), "every": v.hostbanner_gfx_interval.whole_seconds(), "locked": v.optional_data.as_ref().is_some_and(|o| o.has_password), "up": v.optional_data.as_ref().map(|o| o.uptime.whole_seconds()), "version": v.version.split_whitespace().next(), "os": v.platform,
+                "guard": v.optional_data.as_ref().map(|o| json!({ "level": o.needed_identity_security_level, "sgroup": v.default_server_group.0, "cgroup": v.default_channel_group.0, "maker": o.default_channel_admin_group.0, "strikes": o.complain_autoban_count, "out": o.complain_autoban_time.whole_seconds(), "forget": o.complain_remove_time.whole_seconds(), "calm": o.antiflood_points_tick_reduce, "block": o.antiflood_points_to_command_block, "shut": o.antiflood_points_to_ip_block })) }) }),
+            What::Log => json!({ "lines": rows, "next": std::mem::take(&mut self.page) }),
             _ => json!(rows),
         };
         if code.is_some() { emit("admin", json!({ "no": o.no, "ok": false, "code": code, "data": data, "lack": lack })); } else { say(emit, o.no, None, data); } true
@@ -284,6 +323,22 @@ mod tests {
         let t = rows(What::Letter, &[b"notifymessage msgid=4 cluid=YQ== subject=hi message=there timestamp=9"]); assert_eq!(t[0]["text"], "there");
         // nobody asked: nothing is kept
         let mut d = Desk::default(); d.hear(&InMessage::new(&OutPacket::new_with_dir(Direction::S2C, Flags::NEWPROTOCOL, PacketType::Command).header(), b"notifymessagelist msgid=4 cluid=YQ== subject=hi timestamp=9 flag_read=0").unwrap()); assert!(d.rows.is_empty());
+    }
+    #[test]
+    fn who_was_here_the_log_and_the_passwords() {
+        let p = rows(What::People, &[b"notifyclientdblist cldbid=5 client_unique_identifier=YQ== client_nickname=A client_created=5 client_lastconnected=9 client_totalconnections=3 client_description client_lastip=::1|cldbid=6 client_unique_identifier=ServerQuery client_nickname=B client_created=5 client_lastconnected=8 client_totalconnections=0 client_description client_lastip"]);
+        assert_eq!((p.len(), &p[0]["db"], &p[0]["at"], &p[0]["times"], &p[1]["name"]), (2, &json!(5), &json!(9), &json!(3), &json!("B")));
+        assert_eq!(rows(What::People, &[b"notifyclientdbfind cldbid=5 client_unique_identifier=YQ== client_nickname=A client_lastconnected=9 client_totalconnections=3"])[0]["uid"], "YQ==");
+        let l = rows(What::Log, &[br"notifyserverlog last_pos=7 file_size=90 l=a\pb|l=c"]); assert_eq!(l, [json!("a|b"), json!("c")]);
+        let t = rows(What::Passes, &[br"notifyservertemppasswordlist nickname=S uid=YQ== desc=x pw_clear=a\sb start=1 end=61 tcid=4 tcpw"]); assert_eq!((&t[0]["password"], &t[0]["channel"], &t[0]["end"]), (&json!("a b"), &json!("4"), &json!(61)));
+        let w = rows(What::Whence, &[b"notifypermoverview cldbid=5 cid=1 t=0 id1=6 id2=0 p=3 v=75 n=0 s=1|t=3 id1=1 id2=8 p=3 v=10 n=0 s=0"]); assert_eq!((&w[0]["of"], &w[0]["skip"], &w[1]["of"], &w[1]["b"], &w[1]["value"]), (&json!("sgroup"), &json!(true), &json!("cgroup"), &json!(8), &json!(10)));
+    }
+    /// A name is looked for as it is written, whatever it holds.
+    #[test]
+    fn a_search_is_no_pattern() {
+        let t = |f: &str| String::from_utf8(search(f).into_packet().content().to_vec()).unwrap();
+        assert_eq!(t("a b"), r"clientdbfind pattern=%a\sb% -details"); assert_eq!(t("50%_"), r"clientdbfind pattern=%50\\%\\_% -details");
+        assert!(t("lknVNryNPbDTVPPaimAsaAOHQn8=").ends_with("= -uid -details") && !t("lknVNryNPbDTVPPaimAsaAOHQn8=").contains('%'));
     }
     #[test]
     fn what_makes_no_sense_is_not_asked() {

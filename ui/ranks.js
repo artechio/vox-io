@@ -20,7 +20,7 @@ const permHidden = n => /^i_icon_id$|^b_group_is_permanent$|^i_group_auto_update
 
 let permAll = null; // the list of the server we are on; `leftRanks` empties it
 const people2 = new Map(); // number in the database → { name, uid }
-function leftRanks() { permAll = null; people2.clear(); }
+function leftRanks() { permAll = crowd = null; people2.clear(); }
 /** A server that does not tell its numbers gets those of the usual list (`guess`). `sure`: only what the server said itself, and nothing is told when it does not. */
 async function permList(sure) {
   let l = permAll; if (!l) { const r = await desk({ do: 'names' }, sure); if (!r) return null; l = r.data; l.guess = !!r.guess; if (!sure || !l.guess) permAll = l; }
@@ -51,12 +51,12 @@ function deskPage(title, back, ...head) {
 }
 
 /* ---------- the permissions of a group, a channel or a person ---------- */
-/** `of`: sgroup, cgroup, channel, client or there (one person in one `channel`); `id`: its number. */
-async function rights(of, id, title, back, channel) {
+/** `of`: sgroup, cgroup, channel, client or there (one person in one `channel`); `id`: its number. `who`: the name of a person who may not be here. */
+async function rights(of, id, title, back, channel, who) {
   const more = channel ? { channel: Number(channel) } : {};
   const find = el('input', { type: 'search', dir: 'auto', placeholder: tr('بگرد: بن، کانال، فایل…'), ariaLabel: tr('بگرد'), oninput: () => draw() });
   let which = 'some'; const kinds = el('.seg', { role: 'group' }, [['some', tr('مهم‌ها')], ['set', tr('تنظیم‌شده')], ['all', tr('همه')]].map(([k, t]) => el('button', { type: 'button', ariaPressed: String(k === which), onclick: e => { which = k; for (const b of kinds.children) b.ariaPressed = String(b === e.currentTarget); draw(); } }, t)));
-  const page = deskPage(title, back, el('p.hint', {}, tr('عددها یعنی قدرت: هرکی عددش به قدرت لازم برسه، می‌تونه. جای خالی یعنی این‌جا تنظیم نشده.')), el('.finder', {}, find, kinds));
+  const page = deskPage(title, back, el('p.hint', {}, tr('عددها یعنی قدرت: هرکی عددش به قدرت لازم برسه، می‌تونه. جای خالی یعنی این‌جا تنظیم نشده.')), el('.finder', {}, find, kinds, of === 'client' || of === 'there' ? el('button.text.from', { type: 'button', onclick: () => { const c = state?.clients.find(c => c.db === Number(id)); whence(Number(id), c?.name || who || tr('شماره‌ی {0}', fa(id)), channel || c?.channel || mine()?.channel, () => rights(of, id, title, back, channel, who)); } }, tr('هر کدوم از کجا میاد؟')) : ''));
   const all = await permList(), r = all && await desk({ do: 'perms', of, id: Number(id), ...more }); if (!page.on()) return; if (!r) return page.fill(el('p.empty', {}, tr('سرور این رو نشونت نمی‌ده.')));
   const byId = new Map(all.map(p => [p.id, p])), now = new Map(), grants = new Map(); let open = null;
   for (const v of r.data) { const n = v.name?.replace(/^i_needed_modify_power_/, '') || byId.get(v.id)?.name; if (n) (v.grant ? grants : now).set(v.grant && v.name ? all.find(p => p.name.replace(/^[bi]_/, '') === n)?.name || n : n, v); }
@@ -115,7 +115,7 @@ async function members(g, back) {
   const page = deskPage(tr('اعضای {0}', g.name), back), r = await desk({ do: 'members', group: g.id }); if (!page.on()) return; if (!r) return page.fill(el('p.empty', {}, tr('سرور این رو نشونت نمی‌ده.')));
   const l = r.data.map(m => ({ db: m.db, name: m.name && nameFor(m.uid, m.name) })), again = () => page.on() && members(g, back), who = pickOf(peopleChoice(new Set(l.map(m => m.db))), '', { ariaLabel: tr('کی؟'), required: true });
   const add = el('form.line', { onsubmit: async e => { e.preventDefault(); const db = who.value && await chosen(who.value); if (db && await desk({ do: 'memberAdd', group: g.id, db })) again(); } }, who, el('button.key', {}, tr('اضافه کن')));
-  const row = m => { const b = el('b', { dir: 'auto' }, m.name || tr('شماره‌ی {0}', fa(m.db))), s = el('small', {}, state.clients.some(c => c.db === m.db) ? tr('آنلاین') : ''); m.b = b; return el('.idn.slim', {}, el('div', {}, b, s), el('.acts', {}, el('button.text', { type: 'button', onclick: () => rights('client', m.db, tr('دسترسی‌های {0}', b.textContent), () => members(g, back)) }, tr('دسترسی‌ها')), sure(tr('بردارش'), async x => { x.disabled = true; if (await desk({ do: 'memberDrop', group: g.id, db: m.db })) again(); else x.disabled = false; }))); };
+  const row = m => { const b = el('b', { dir: 'auto' }, m.name || tr('شماره‌ی {0}', fa(m.db))), s = el('small', {}, state.clients.some(c => c.db === m.db) ? tr('آنلاین') : ''); m.b = b; return el('.idn.slim', {}, el('div', {}, b, s), el('.acts', {}, el('button.text', { type: 'button', onclick: () => rights('client', m.db, tr('دسترسی‌های {0}', b.textContent), () => members(g, back), null, b.textContent) }, tr('دسترسی‌ها')), sure(tr('بردارش'), async x => { x.disabled = true; if (await desk({ do: 'memberDrop', group: g.id, db: m.db })) again(); else x.disabled = false; }))); };
   page.fill(add, l.map(row), l.length ? '' : el('p.empty', {}, tr('کسی توی این گروه نیست.'))); await nameThem(l.filter(m => !m.name), page);
 }
 /** Names come one by one behind the list; a long one stops at a hundred. */
@@ -128,7 +128,7 @@ async function roles(c, back) {
   const who = pickOf(peopleChoice(new Set(l.map(m => m.db))), '', { ariaLabel: tr('کی؟'), required: true }), what = pickOf(gs.filter(g => +g[0] !== first), '', { ariaLabel: tr('نقش') });
   const add = el('form.line.three', { onsubmit: async e => { e.preventDefault(); const db = who.value && what.value && await chosen(who.value); if (db && await give(db, +what.value)) again(); } }, who, what, el('button.key', {}, tr('بده بهش')));
   /** What somebody may do in this channel alone, with or without a role. */
-  const there = (db, name) => rights('there', db, tr('{0} توی {1}', name, roomTitle(c)), () => roles(c, back), c.id);
+  const there = (db, name) => rights('there', db, tr('{0} توی {1}', name, roomTitle(c)), () => roles(c, back), c.id, name);
   const alone = el('button.text', { type: 'button', onclick: async () => { if (!who.value) return who.focus(); const name = who.selectedOptions[0].textContent, db = await chosen(who.value); if (db && page.on()) there(db, name); } }, tr('دسترسی‌هاش این‌جا…'));
   page.fill(add, el('.acts', {}, alone), l.map(m => { const b = el('b', { dir: 'auto' }, tr('شماره‌ی {0}', fa(m.db))); m.b = b; const s = pickOf(gs, String(m.group), { ariaLabel: tr('نقش'), onchange: async () => { s.disabled = true; if (await give(m.db, +s.value)) again(); else { s.value = String(m.group); s.disabled = false; } } }); return el('.idn.slim', {}, el('div', {}, b), el('.acts', {}, s, el('button.text', { type: 'button', onclick: () => there(m.db, b.textContent) }, tr('دسترسی‌ها…')))); }),
     l.length ? '' : el('p.empty', {}, tr('این‌جا هنوز کسی نقشی نداره.')), el('.acts', {}, el('button.text', { type: 'button', onclick: () => { deskTab = 'roles'; manage(); } }, tr('ساختن و تغییر نقش‌ها'))));

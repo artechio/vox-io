@@ -27,7 +27,7 @@ const personRows = (uid, real, close) => !uid ? [] : [
   kept(uid) ? el('button.text', { onclick: () => { close(); dropPerson(uid); } }, tr('حذف از مخاطبین')) : ''];
 function peopleMenu(uid, at) {
   const c = state?.clients.find(c => c.uid === uid); if (c) return person(c.id, at);
-  const p = $('#pop'), m = prefs.people[uid]; if (!m) return; p.replaceChildren(el('h2', { dir: 'auto' }, m.name || m.was), m.name ? el('p', { dir: 'auto' }, m.was) : '', state ? el('button.text', { onclick: () => { p.hidePopover(); writeTo(uid, m.name || m.was); } }, tr('پیام آفلاین')) : '', state ? el('button.text', { onclick: async () => { p.hidePopover(); const at = current, db = await chosen('u' + uid); if (db && state && current === at && !$('#dlg').open) rights('client', db, tr('دسترسی‌های {0}', m.name || m.was)); } }, tr('دسترسی‌های خودش…')) : '', ...personRows(uid, m.was, () => p.hidePopover())); place(p, at);
+  const p = $('#pop'), m = prefs.people[uid]; if (!m) return; p.replaceChildren(el('h2', { dir: 'auto' }, m.name || m.was), m.name ? el('p', { dir: 'auto' }, m.was) : '', state ? el('button.text', { onclick: () => { p.hidePopover(); writeTo(uid, m.name || m.was); } }, tr('پیام آفلاین')) : '', state ? el('button.text', { onclick: async () => { p.hidePopover(); const at = current, db = await chosen('u' + uid); if (db && state && current === at && !$('#dlg').open) rights('client', db, tr('دسترسی‌های {0}', m.name || m.was), null, null, m.name || m.was); } }, tr('دسترسی‌های خودش…')) : '', ...personRows(uid, m.was, () => p.hidePopover())); place(p, at);
 }
 let peopleSig;
 function drawPeople() {

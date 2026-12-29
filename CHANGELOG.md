@@ -1,5 +1,13 @@
 # What is new
 
+## 0.23.0
+- Everybody who was ever on the server
+- The server’s log: who did what
+- Passwords for guests that end by themselves
+- Server safety: newcomers, complaints and flooding
+- Where each permission of a person comes from
+- When your group changes, you see into the channels it opens right away
+
 ## 0.22.0
 - Why somebody was kicked or banned, and for how long
 - Answer the bots of a server

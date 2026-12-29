@@ -142,6 +142,42 @@ async def roles(q, a, u):
     who = await g.evaluate("n=>state.clients.find(c=>c.name===n).id", u.name); await g.evaluate("([d,n])=>rights('client',d,n)", [int(db), u.name]); await until(g, "()=>document.querySelectorAll('.perm').length>40"); await put(g, P('i_client_poke_power') + ' > input', '7'); await until_(lambda: of(f'clientpermlist cldbid={db} -permsid').get('i_client_poke_power') == '7', 'one person'); await a.shut()
     # what a user may not see is said, not left empty
     await u.g.evaluate("()=>{deskTab='roles';roles(state.channels.find(c=>c.name==='Dota'))}"); await asyncio.sleep(1); print('   a user sees roles:', repr(await u.g.inner_text('.desk')), repr(await u.g.inner_text('#toasts'))); assert 'does not show' in await u.g.inner_text('.desk') and 'permission' in await u.g.inner_text('#toasts'); await u.shut()
+async def watch(q, a, u):
+    """Everybody who was ever here, the log, a guest password that lets somebody in, safety, and where a permission comes from."""
+    g, h = a.g, u.g; db, cid = person(q, u.name)['client_database_id'], chan(q, 'Dota')['cid']; await g.evaluate("()=>{deskTab='people';manage()}"); await until(g, "()=>$('.desk .idn')", 15000); await g.fill('.desk input', person(q, u.name)['client_unique_identifier']); row = g.locator('.desk .idn'); await until_(lambda: row.count(), 'found'); await asyncio.sleep(1.2); assert await row.count() == 1 and u.name in await row.inner_text() and 'Online' in await row.inner_text()
+    old = next(x for x in q('clientdblist start=0 duration=200') if int(x['cldbid']) > 2 and x['cldbid'] not in {c['client_database_id'] for c in q('clientlist')}); await g.fill('.desk input', old['client_unique_identifier']); await until_(lambda: g.evaluate("n=>$('.desk .idn .del')&&$('.desk .idn').textContent.includes(n)", old['client_nickname']), 'an old one'); await asyncio.sleep(.6); await row.locator('.del').click(); await row.locator('.del').click()
+    def gone():
+        try: q(f"clientdbinfo cldbid={old['cldbid']}"); return False
+        except RuntimeError: return True
+    await until_(gone, 'forgotten'); await g.click('#dlg [data-k=log]'); await until(g, "()=>$$n('.log p')>20"); print('   log:', repr(await g.inner_text('.log p >> nth=0'))); n = await g.locator('.log p').count(); await g.click('.log button'); await until(g, "n=>$$n('.log p')>n", n)
+    # a password for guests, on a server that has one
+    q('serveredit virtualserver_password=real')
+    try:
+        await g.click('#dlg [data-k=passes]'); await g.fill('.line input >> nth=0', 'guest pw'); await g.fill('.line input >> nth=1', 'a friend'); await g.select_option('.line select >> nth=1', cid); await g.click('.line .key'); await until_(lambda: g.evaluate("()=>$('.desk .idn')?.textContent.includes('guest pw')"), 'made'); q(f'channeladdperm cid={cid} permsid=i_channel_needed_join_power permvalue=0')
+        await u.leave(); await u.shut(); await asyncio.sleep(1); await h.evaluate("()=>{prefs.servers[0].password='guest pw'}"); await u.join(); print('   the guest stands in', next(c['channel_name'] for c in q('channellist') if c['cid'] == person(q, u.name)['cid'])); assert person(q, u.name)['cid'] == cid
+        d = g.locator('.desk .idn .del'); await d.click(); await d.click(); await until_(lambda: not q('servertemppasswordlist'), 'gone')
+    finally: q('serveredit virtualserver_password='); await h.evaluate("()=>{delete prefs.servers[0].password}")
+    # safety
+    i = lambda: q('serverinfo')[0]; was = i(); await g.click('#dlg [data-k=guard]'); await until(g, "()=>$('.desk form h3')"); f = g.locator('.desk input[type=number]'); await f.nth(0).fill('9'); await f.nth(1).fill('4'); await f.nth(2).fill('30'); await g.locator('.desk select').nth(0).select_option(label='Normal'); await g.click('.desk .go')
+    try: await until_(lambda: (i()['virtualserver_needed_identity_security_level'], i()['virtualserver_complain_autoban_count'], i()['virtualserver_complain_autoban_time']) == ('9', '4', '1800'), 'safety'); assert i()['virtualserver_default_server_group'] != was['virtualserver_default_server_group'] and i()['virtualserver_antiflood_points_needed_command_block'] == was['virtualserver_antiflood_points_needed_command_block']
+    finally: [q(f'serveredit {k}={was[k]}') for k in ('virtualserver_needed_identity_security_level', 'virtualserver_complain_autoban_count', 'virtualserver_complain_autoban_time', 'virtualserver_default_server_group')]
+    await a.shut(); await g.evaluate("([d,n])=>rights('client',d,n,null,null,n)", [int(db), u.name]); await g.click('#dlg .from'); await until(g, "()=>$$n('.why')>10"); assert 'Dota' in await g.inner_text('#dlg .hint'); await a.shut()
+    # what counts, where the server says it: the power to talk, with every mixture
+    clid = person(q, u.name)['clid']; P = 'permsid=i_client_talk_power permvalue='; sg = [q(f'servergroupadd name=W{n}')[0]['sgid'] for n in 'AB']; cg = q('channelgroupadd name=WC')[0]['cgid']; clean = [f'servergroupdel sgid={x} force=1' for x in sg] + [f'channelgroupdel cgid={cg} force=1']; q(f'channelgroupaddperm cgid={cg} {P}3')
+    try:
+        for x in sg: q(f'servergroupaddclient sgid={x} cldbid={db}')
+        async def same(what):
+            q(f'clientmove clid={clid} cid=1'); q(f'clientmove clid={clid} cid={cid}'); await asyncio.sleep(.3); real = next(c for c in q('clientlist -voice') if c['clid'] == clid)['client_talk_power']; ours = await g.evaluate("async([db,c])=>{const id=(await permList(true)).find(p=>p.name==='i_client_talk_power').id,r=await desk({do:'whence',db,channel:c});return String(counts(r.data.filter(x=>x.id===id))?.value??0)}", [int(db), int(cid)]); assert ours == real, f'{what}: {ours}, the server says {real}'
+        grp = lambda n, v, neg=0, skip=0: q(f'servergroupaddperm sgid={sg[n]} {P}{v} permnegated={neg} permskip={skip}')
+        grp(0, 10); grp(1, 20); await same('two groups'); grp(0, 10, 1); await same('one negated'); grp(1, 40, 0, 1); grp(0, 30); await same('skip'); q(f'setclientchannelgroup cgid={cg} cid={cid} cldbid={db}'); await same('skip and a role'); grp(1, 20, 0, 1); await same('a skip that does not count'); q(f'clientaddperm cldbid={db} {P}5 permskip=0'); q(f'channeladdperm cid={cid} {P}7'); await same('person, channel, role')
+        q(f'clientaddperm cldbid={db} {P}5 permskip=1'); await same('person with skip'); q(f'channelclientaddperm cid={cid} cldbid={db} {P}2'); await same('here alone')
+    finally:
+        for c in clean + [f'channeldelperm cid={cid} permsid=i_client_talk_power', f'clientdelperm cldbid={db} permsid=i_client_talk_power', f'channelclientdelperm cid={cid} cldbid={db} permsid=i_client_talk_power', f'setclientchannelgroup cgid=8 cid={cid} cldbid={db}']:
+            try: q(c)
+            except RuntimeError as e: print('   not cleaned:', e)
+    # moved out of the channel it arrived in, it still sees who is there
+    await until_(lambda: h.evaluate("n=>state.clients.some(c=>c.name===n)&&!state.channels.some(c=>c.dark)", a.name), 'still seen'); q(f'clientmove clid={clid} cid=1')
+    await h.evaluate("()=>{deskTab='people';manage()}"); await until(h, "()=>$('.desk').textContent.includes('does not show')"); await h.click('#dlg [data-k=log]'); await until(h, "()=>$('.desk').textContent.includes('does not show')"); await u.shut()
 async def pictures(q, a, u):
     """Icons of a channel, a group and the server; the banner."""
     import base64; g = a.g
@@ -153,7 +189,7 @@ async def pictures(q, a, u):
     await a.shut(); await g.evaluate("()=>{const x=state.sgroups.find(x=>x.name==='Server Admin');pickIcon('sgroup',x.id,x.icon,x.name)}"); await until_(lambda: g.locator('.icons button').count(), 'to choose from'); await until_(lambda: g.locator(f'.icons button[data-ico="{n}"]').count(), 'the new one'); await g.locator(f'.icons button[data-ico="{n}"]').click(); await until_(lambda: any(int(x['iconid']) & 0xffffffff == n for x in q('servergrouplist')), 'icon of the group'); await until_(lambda: u.g.evaluate("()=>!!document.querySelector('.who .ico')"), 'beside the name', 12)
     await a.shut(); q('serveredit virtualserver_icon_id=0'); await asyncio.sleep(.6); u.events.clear(); await g.evaluate("()=>pickIcon('server',0,1,'x')"); await own('#3a3'); await until_(lambda: q('serverinfo')[0]['virtualserver_icon_id'] != '0', 'icon of the server', 15); await until_(lambda: any(e == 'icon' and v.get('data') for e, v in u.events), 'the other one got it', 15); await a.shut()
     await a.menu(await a.row('Dota'), 'Icon'); await g.click('#dlg .acts.top .del'); await until_(lambda: chan(q, 'Dota')['channel_icon_id'] == '0', 'taken away'); await until_(lambda: u.g.evaluate("()=>!state.channels.find(c=>c.name==='Dota').icon"), 'gone'); await a.shut()
-    await u.g.evaluate("()=>{window.demoBanner=%s}" % ('(' + PX + ")([468,60,'#345'])")); q('serveredit virtualserver_hostbanner_gfx_url= virtualserver_hostbanner_url= virtualserver_hostbanner_gfx_interval=0'); await asyncio.sleep(.5); await g.evaluate("()=>{deskTab='server';manage()}"); await until(g, "()=>$('.desk form')"); await g.evaluate("()=>{$('.desk details').open=true}"); f = g.locator('.desk details input'); await f.nth(0).fill('https://example.com/b.png'); await f.nth(1).fill('https://example.com'); await g.locator('.desk details select').select_option(index=1); await g.click('.desk .go'); i = lambda: q('serverinfo')[0]
+    await u.g.evaluate("()=>{window.demoBanner=%s}" % ('(' + PX + ")([468,60,'#345'])")); q('serveredit virtualserver_hostbanner_gfx_url= virtualserver_hostbanner_url= virtualserver_hostbanner_gfx_interval=0'); await asyncio.sleep(.5); await g.evaluate("()=>{deskTab='server';manage()}"); await until(g, "()=>$('.desk form')"); await g.evaluate("()=>{$('.desk details').open=true}"); f = g.locator('.desk details input'); await f.nth(0).fill('https://example.com/b.png'); await f.nth(1).fill('https://example.com'); await g.locator('.desk details select').first.select_option(index=1); await g.click('.desk .go'); i = lambda: q('serverinfo')[0]
     await until_(lambda: i()['virtualserver_hostbanner_gfx_url'] == 'https://example.com/b.png' and i()['virtualserver_hostbanner_url'] == 'https://example.com', 'banner'); await until_(lambda: u.g.evaluate("()=>state.banner?.gfx==='https://example.com/b.png'&&!$('#banner').hidden"), 'the other one sees it'); print('   every', i()['virtualserver_hostbanner_gfx_interval'], await u.g.evaluate("()=>state.banner.every")); await a.shut()
 async def files(q, a, u):
     """Sending, fetching, folders, names; a locked channel; a user without the right."""
@@ -249,7 +285,7 @@ async def lost(q, a, u):
 
 async def told(q, a, u):
     """What the server and its programs say: kicks and bans with a reason, its message, a private word, rooms that are closed or full, who has priority."""
-    g, h = a.g, u.g; note = lambda x, k='server': x.g.evaluate("k=>(chats.get(k)||[]).slice(-6).map(m=>m.text+(m.ev?.end||'')).join(' / ').replace(/[\\u2068\\u2069]/g,'')", k); who = lambda: g.evaluate("n=>state.clients.find(c=>c.name===n)?.id", u.name); ch = chan(q, 'Quiet')['cid']; q('bandelall')
+    await asyncio.sleep(4); g, h = a.g, u.g; note = lambda x, k='server': x.g.evaluate("k=>(chats.get(k)||[]).slice(-6).map(m=>m.text+(m.ev?.end||'')).join(' / ').replace(/[\\u2068\\u2069]/g,'')", k); who = lambda: g.evaluate("n=>state.clients.find(c=>c.name===n)?.id", u.name); ch = chan(q, 'Quiet')['cid']; q('bandelall')
     async def again(): await u.leave(); await u.shut(); await asyncio.sleep(1); await u.join(); await asyncio.sleep(2.5)
     await h.evaluate("c=>net({op:'join',channel:Number(c)})", ch); await until_(lambda: person(q, u.name)['cid'] == ch, 'moved'); await g.evaluate("i=>net({op:'kick',id:i,server:false,text:'too loud'})", await who())
     await until_(lambda: person(q, u.name)['cid'] != ch, 'out of the room'); await asyncio.sleep(.5); n, m = await note(u, 'channel'), await note(a); assert f'You were kicked from Quiet ({a.name}): too loud' in n and 'You moved' not in n.split('kicked')[1], n; assert f'was kicked from the channel ({a.name}): too loud' in m, m
@@ -278,7 +314,7 @@ async def stopped(q, a, u):
     finally: q('serverstart sid=1'); q('use sid=1')
     for x in (a, u): await until_(lambda: x.g.evaluate("()=>!lost&&!!state"), 'back', 60)
 
-ALL = (channels, drag, groups, roles, pictures, files, letters, rules, faces, talking, voice, bot, friends, told, stopped, lost)
+ALL = (channels, drag, groups, roles, watch, pictures, files, letters, rules, faces, talking, voice, bot, friends, told, stopped, lost)
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files']); q = Query(); q('bandelall'); q('serveredit virtualserver_antiflood_points_needed_ip_block=100000'); a, u = await One().start(b, 'Boss'), await One().start(b, 'Guest'); await a.join(); await u.join()

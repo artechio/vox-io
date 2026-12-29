@@ -347,6 +347,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
     let mut faces = Faces::new(ftx);
     let mut sign = Sign::default();
     let mut pics = tokio::time::interval(Duration::from_millis(1000));
+    let mut peek = 0u8; // seconds until all channels are asked for again
     pics.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
@@ -387,6 +388,8 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                     }
                     sign.look(&mut con, &emit, &req.address);
                     desk.look(&con, &emit); let own = con.get_state().map(|s| s.own_client).ok();
+                    // Another group may look into other channels, but the server shows them only when asked again: a moment later, so that several changes are one question.
+                    if evs.iter().any(|e| matches!(e, Event::PropertyAdded { id: PropertyId::ClientServerGroup(c, _), .. } | Event::PropertyRemoved { id: PropertyId::ClientServerGroup(c, _), .. } if Some(*c) == own)) && came.elapsed() > SETTLED { peek = 2; }
                     groups.hear(&evs); for e in evs { match &e {
                         Event::PropertyChanged { id: PropertyId::ClientInputMuted(c) | PropertyId::ClientAwayMessage(c), .. } => line.blame.rest(*c),
                         Event::PropertyChanged { id: PropertyId::ClientChannel(c), .. } => if Some(*c) == own { line.blame.clear() } else { line.blame.forget(*c) },
@@ -465,7 +468,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
             Some(d) = srx.recv() => shots.done(d, &mut con, &req.address, &emit),
             Some(d) = irx.recv() => icons.done(d, &mut con, &emit),
             Some(d) = drx.recv() => disk.done(d, &mut con, &emit),
-            _ = pics.tick() => if up { icons.tick(&mut con, &emit); disk.tick(&mut con, &emit); if asked.is_none() && refused > 0 { wait = wait.saturating_sub(1); if wait == 0 { if let Ok(h) = say_mutes(&mut con, &sh, &away) { asked = Some(h); told = mutes(); } } } desk.look(&con, &emit); sign.look(&mut con, &emit, &req.address); shots.tick(&mut con, &emit); let mine = sh.face.lock().unwrap().clone(); faces.tick(&mut con, &mine, &emit) },
+            _ = pics.tick() => if up { if peek > 0 { peek -= 1; if peek == 0 { if let Ok(sub) = con.get_state().map(|s| s.server.set_subscribed(true)) { let _ = sub.send(&mut con); } } } icons.tick(&mut con, &emit); disk.tick(&mut con, &emit); if asked.is_none() && refused > 0 { wait = wait.saturating_sub(1); if wait == 0 { if let Ok(h) = say_mutes(&mut con, &sh, &away) { asked = Some(h); told = mutes(); } } } desk.look(&con, &emit); sign.look(&mut con, &emit, &req.address); shots.tick(&mut con, &emit); let mine = sh.face.lock().unwrap().clone(); faces.tick(&mut con, &mine, &emit) },
             _ = log.tick() => voice.report(&sh),
             _ = tick.tick() => {
                 voice.peak = voice.peak.max(f32::from_bits(sh.mic_db.load(Relaxed)));

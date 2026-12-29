@@ -568,6 +568,12 @@ impl Connection {
 			extra: ExtraInfo::default(),
 		});
 		channel.subscribed = true;
+		// Asking for all channels leaves out the one we are in, which we see anyway. It stays in view after
+		// we left, or the server says otherwise.
+		let own = self.clients.get(&self.own_client).map(|c| c.channel);
+		if let Some(channel) = own.and_then(|c| self.channels.get_mut(&c)) {
+			channel.subscribed = true;
+		}
 		Ok(())
 	}
 
