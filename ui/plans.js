@@ -7,6 +7,8 @@ const signOf = t => /^\s*(?:\p{RI}{2}|(?=\D)\p{Extended_Pictographic}\p{EMod}?\u
 const signless = t => { const s = signOf(t); return s ? t.trim().slice(s.length).replace(/^[\s|｜・•·︱│┃┊╎:._\-–—]+/u, '').trim() || t : t; };
 function signDrawn(s) { const c = el('canvas', { width: 32, height: 32 }), x = c.getContext('2d'); x.font = '25px "Segoe UI Emoji","Noto Color Emoji",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.fillText(s, 16, 18); return c.toDataURL('image/png'); }
 const planSum = (rooms, groups) => [rooms && tr(rooms === 1 ? 'یه کانال' : '{0} کانال', fa(rooms)), groups && tr(groups === 1 ? 'یه گروه' : '{0} گروه', fa(groups))].filter(Boolean).join(tr('، '));
+/** The icon of this name in some packs that are here already. */
+const exactly = (n, ids) => { for (const k of n ? ids : []) { const i = packs[k]?.icons.findIndex(x => x[0] === n) ?? -1; if (i >= 0) return { k, i }; } return null; };
 const PLAN_NO = { link: 'این لینک قالب دیسکورد نیست.', gone: 'این قالب دیگه توی دیسکورد نیست.' };
 
 async function planPage() {
@@ -16,8 +18,11 @@ async function planPage() {
     if (p) return planShow(p); say.textContent = tr(PLAN_NO[no] || 'دیسکورد جواب نداد. اگه فیلتره، با فیلترشکن امتحان کن.'); } }, link, go);
   const page = deskPage(tr('قالب سرور')); planLang = ''; if (!planList) { try { planList = await call('plans'); } catch { } if (!page.on()) return; }
   page.fill(el('p.hint', {}, tr('کانال‌ها و گروه‌های آماده. چیزی که الان داری دست نمی‌خوره.')), form, say,
-    ...(planList ? [el('.plans', {}, planList.map(p => el('button.plan', { type: 'button', onclick: () => planShow(p) }, el('b', { dir: 'auto' }, planName(p)), el('span', { dir: 'auto' }, planName(p.about)), el('small', {}, planSum(p.rooms.filter(r => r.kind === 'voice').length, p.groups.length)))))]
+    ...(planList ? [el('.plans', {}, planList.map(p => el('button.plan', { type: 'button', 'data-ic': p.ic, onclick: () => planShow(p) }, el('b', {}, planName(p)), el('span', { dir: 'auto' }, planName(p.about)), el('small', {}, planSum(p.rooms.filter(r => r.kind === 'voice').length, p.groups.length)))))]
       : [el('p.empty', {}, tr('قالب‌ها نرسیدن؛ اینترنتت رو چک کن.')), el('button.text', { type: 'button', onclick: planPage }, tr('دوباره'))]));
+  // The logos come a moment later; without them the names are enough.
+  if (!planList || !await getSets() || !page.on()) return; const ids = named(packSets.find(s => s.id === prefs.iconSet && named(s).length) || packSets[0]); await Promise.all(ids.map(getPack)); if (!page.on()) return;
+  sheets(page.box); for (const b of page.box.querySelectorAll('.plan')) { const f = exactly(b.dataset.ic, ids); if (f) b.prepend(cut(f.k, f.i)); }
 }
 
 /** What will be made, each with a switch. Nothing happens before the button is pressed. */
@@ -30,9 +35,7 @@ async function planShow(p) {
   /** { cut } an element to show, { data } the picture for the server. */
   function iconFor(x) {
     if (look === 'none') return null; const s = signOf(x.r.en); if (look === 'own') return s ? { key: s, show: () => el('i.cut.sign', { ariaHidden: 'true' }, s), data: () => signDrawn(s) } : null;
-    const set = packSets?.find(s => s.id === look); if (!set) return null; const ids = named(set); let f = null;
-    if (x.r.ic) for (const k of ids) { const i = packs[k]?.icons.findIndex(([n]) => n === x.r.ic) ?? -1; if (i >= 0) { f = { k, i }; break; } }
-    f ??= guess(signless(x.r.en), ids, 1)[0]; return f ? { key: f.k + f.i, show: () => cut(f.k, f.i), data: () => cutOut(f.k, f.i) } : null;
+    const set = packSets?.find(s => s.id === look); if (!set) return null; const ids = named(set); const f = exactly(x.r.ic, ids) || guess(signless(x.r.en), ids, 1)[0]; return f ? { key: f.k + f.i, show: () => cut(f.k, f.i), data: () => cutOut(f.k, f.i) } : null;
   }
   const nameOf = x => { const n = planName(x.r); return look !== 'none' && iconFor(x) ? signless(n) : n; };
   const there = x => (groups.includes(x) ? haveG : have).has(nameOf(x).toLowerCase()), seen = x => x.r.kind !== 'text' || texts, will = x => x.on && seen(x) && !there(x);
