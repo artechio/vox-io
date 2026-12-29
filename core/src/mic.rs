@@ -67,6 +67,12 @@ pub fn quiet(sh: &Shared, secs: u64) {
     let no = { let mut t = sh.take.lock().unwrap(); let no = t.no.wrapping_add(1); *t = crate::tune::Take { no, max: (secs as usize + 1) * 48000, ..Default::default() }; no }; sh.taking.store(true, Relaxed);
     std::thread::sleep(std::time::Duration::from_secs(secs)); let mut t = sh.take.lock().unwrap(); if t.no == no { t.from = t.x.len(); }
 }
+/// The plain microphone for a report, before anything is done to it. What the automatic setup recorded comes back afterwards.
+pub fn sample(sh: &Shared, secs: u64) -> Vec<f32> {
+    let (no, old) = { let mut t = sh.take.lock().unwrap(); let no = t.no.wrapping_add(1); (no, std::mem::replace(&mut *t, crate::tune::Take { no, max: secs as usize * 48000, ..Default::default() })) }; sh.taking.store(true, Relaxed);
+    std::thread::sleep(std::time::Duration::from_secs(secs)); let mut t = sh.take.lock().unwrap(); if t.no != no { return vec![]; } sh.taking.store(false, Relaxed);
+    std::mem::replace(&mut *t, crate::tune::Take { no, ..old }).x
+}
 /// Listens for `secs` seconds, in which the user talks.
 pub fn check(sh: &Shared, secs: u64) -> Value {
     let want = sh.cfg.lock().unwrap().input.clone(); let w = want.clone(); let id = aside(move || chosen(&w).map(|m| m.1)).flatten();

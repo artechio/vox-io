@@ -415,7 +415,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 }
                 Some(Ok(StreamItem::MessageResult(h, r))) if asked == Some(h) => { asked = None; match r {
                     Ok(_) => refused = 0,
-                    Err(e) => { refused += 1; wait = 1 << (refused - 1).min(5); tracing::warn!("microphone state refused: {:?}", e.error); if refused == MUTE_TRIES { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })); } }
+                    Err(e) => { refused += 1; wait = 1 << (refused - 1).min(5); tracing::warn!("microphone state refused: {:?}", e.error); if refused == MUTE_TRIES { tracing::warn!("microphone state given up: {:?}", e.error); emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })); } }
                 } }
                 // Right after coming back a server may find all our questions too much at once.
                 Some(Ok(StreamItem::MessageResult(h, r))) if crown == Some(h) => { crown = None; match r {

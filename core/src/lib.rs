@@ -64,7 +64,7 @@ pub struct Engine {
     /// The microphone as it was in Windows before it was put right.
     before: Mutex<Vec<mic::Before>>,
     /// How the voice sounded before the settings were found, and with which ones.
-    first: Mutex<(tune::Take, AudioCfg)>,
+    first: Mutex<(tune::Take, AudioCfg)>, sample: Mutex<Vec<f32>>,
 }
 
 fn on_thread<F: std::future::Future<Output = ()>>(name: &str, f: impl FnOnce() -> F + Send + 'static) {
@@ -118,7 +118,7 @@ impl Engine {
                 }
             });
         }
-        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Default::default(), kept: Arc::new(kept), last: Default::default(), here: Default::default(), clips: Default::default(), loading: Default::default(), mic, tries: Default::default(), before: Default::default(), first: Default::default() })
+        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Default::default(), kept: Arc::new(kept), last: Default::default(), here: Default::default(), clips: Default::default(), loading: Default::default(), mic, tries: Default::default(), before: Default::default(), first: Default::default(), sample: Default::default() })
     }
 
     /// The last "mic" event, for a page that came too late to hear it, and in `device` the last one of that name.
@@ -216,6 +216,10 @@ impl Engine {
     /// Every transfer of a file has its own number, also over several connections.
     pub fn file_no(&self) -> u32 { static NO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1); NO.fetch_add(1, Relaxed) }
     pub fn try_no(&self) -> u32 { self.tries.fetch_add(1, Relaxed) + 1 }
+    /// Records a sample for a report: how loud its loudest moment is, in dB. `None` when nothing came from the microphone. It stays in memory until it is sent or dropped.
+    pub fn sample(&self) -> Option<f32> { let x = mic::sample(&self.sh, 8); let p = x.iter().fold(0f32, |m, v| m.max(v.abs())); let ok = p > 1e-4; *self.sample.lock().unwrap() = if ok { x } else { vec![] }; ok.then(|| 20.0 * p.log10()) }
+    pub fn sample_play(&self) { let x = self.sample.lock().unwrap().clone(); self.replay(&x, 1.0); }
+    pub fn sample_take(&self) -> Vec<f32> { std::mem::take(&mut *self.sample.lock().unwrap()) }
     pub fn mic_quiet(&self) { mic::quiet(&self.sh, 3) }
     /// `first`: how it sounds now is kept, to be compared later.
     pub fn mic_check(&self, first: bool) -> serde_json::Value { let c = self.sh.cfg.lock().unwrap().clone(); let r = mic::check(&self.sh, 7); if first { *self.first.lock().unwrap() = (self.sh.take.lock().unwrap().clone(), c); } r }

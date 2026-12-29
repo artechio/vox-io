@@ -525,7 +525,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
             sending |= want;
             board |= fx && !muted;
             sh.tx.store(want, Relaxed);
-            if key { sh.keyed.fetch_add(1, Relaxed); if !want { sh.dumb.fetch_add(1, Relaxed); } }
+            if key && !muted { sh.keyed.fetch_add(1, Relaxed); if !want { sh.dumb.fetch_add(1, Relaxed); } }
             if sending {
                 pcm.extend(f.iter().map(|v| soft_clip(*v)));
                 if pcm.len() >= 960 {

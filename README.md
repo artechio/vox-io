@@ -86,7 +86,7 @@ If something does not work, **Settings → Report a bug** sends the log straight
 Nothing is counted or tracked. Besides your server, the app talks to:
 
 - **GitHub**, for updates and the list of supporters
-- **logs.artechio.com**, our own address for reports. When something went wrong, the app asks once whether it may send a report; without your yes nothing goes. A report holds the log, the version of the app and of Windows, no names, server addresses or chats. It ends up in a private place on GitHub that only we read
+- **logs.artechio.com**, our own address for reports. When something went wrong, the app asks once whether it may send a report; without your yes nothing goes. A report holds the log, the version of the app and of Windows, no names, server addresses or chats. When you report a bug by hand, you can add a short recording of your own microphone; it is never recorded without your click. All of it ends up in a private place on GitHub that only we read
 - **myinstants.com**, when you open the built-in group of the soundboard, use a sound that is not on your computer yet, or search
 - **your saved servers**, once a minute while the start page is open, to show who is online. You can switch this off
 - **web streams**, when you play one, or when others do and you have allowed links in the bot’s chat commands

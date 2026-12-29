@@ -5,7 +5,7 @@ use std::time::Duration;
 /// `whole`: the most the entire answer may take. Without it only silence counts, for large files.
 pub fn get(url: &str, agent: &str, accept: &str, whole: Option<Duration>) -> Result<ureq::Response, ureq::Error> { through(system().and_then(|s| pick(&s)).as_deref(), url, agent, accept, whole, None) }
 /// Hands over a text, the same two ways.
-pub fn post(url: &str, agent: &str, body: &str) -> Result<(), ureq::Error> { through(system().and_then(|s| pick(&s)).as_deref(), url, agent, "*/*", Some(Duration::from_secs(30)), Some(body)).map(|_| ()) }
+pub fn post(url: &str, agent: &str, body: &str) -> Result<(), ureq::Error> { through(system().and_then(|s| pick(&s)).as_deref(), url, agent, "*/*", Some(Duration::from_secs(if body.len() > 200_000 { 150 } else { 30 })), Some(body)).map(|_| ()) }
 
 fn through(proxy: Option<&str>, url: &str, agent: &str, accept: &str, whole: Option<Duration>, body: Option<&str>) -> Result<ureq::Response, ureq::Error> {
     let ask = |b: ureq::AgentBuilder| {
