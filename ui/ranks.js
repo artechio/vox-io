@@ -21,7 +21,11 @@ const permHidden = n => /^i_icon_id$|^b_group_is_permanent$|^i_group_auto_update
 let permAll = null; // the list of the server we are on; `leftRanks` empties it
 const people2 = new Map(); // number in the database → { name, uid }
 function leftRanks() { permAll = null; people2.clear(); }
-async function permList() { return permAll ??= (await desk({ do: 'names' }))?.data || null; }
+/** A server that does not tell its numbers gets those of the usual list (`guess`). `sure`: only what the server said itself, and nothing is told when it does not. */
+async function permList(sure) {
+  let l = permAll; if (!l) { const r = await desk({ do: 'names' }, sure); if (!r) return null; l = r.data; l.guess = !!r.guess; if (!sure || !l.guess) permAll = l; }
+  return sure && l.guess ? null : l;
+}
 /** Ten questions at once, then one a second, or the server takes it for a flood. */
 let breath = 10, breathAt = 0;
 async function slowly() { const now = Date.now(); breath = Math.min(10, breath + (now - breathAt) / 1000) - 1; breathAt = now; if (breath < 0) await new Promise(r => setTimeout(r, -breath * 1000)); }

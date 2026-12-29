@@ -1314,4 +1314,7 @@ const EN = {
   "{0} توی {1}": "{0} in {1}",
   "دسترسی‌هاش این‌جا…": "Their permissions here…",
   "دسترسی‌هاش توی این کانال…": "Their permissions in this channel…",
+  "اجازه‌ی این کار رو نداری: {0}": "You don’t have permission for this: {0}",
+  "زیادی کوتاه یا بلنده": "Too short or too long",
+  "سرور اسمت رو قبول نکرد؛ باید ۳ تا ۳۰ حرف باشه": "The server refused your name: it needs 3 to 30 letters",
 };

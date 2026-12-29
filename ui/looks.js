@@ -45,6 +45,8 @@ async function getBanner() {
 
 /* ---------- moving channels with the mouse ---------- */
 let held = null; // the channel that is being dragged
+// While something is dragged the pointer says nothing. If it does, the end was missed, and the list would wait for it forever.
+addEventListener('pointermove', () => { if (held != null || dragged != null) { held = null; undrag(); } });
 /** Where it would go: above that one, below it (and everything inside it), or into it. */
 function spot(e, c, y) { const r = e.getBoundingClientRect(), k = (y - r.top) / r.height, sp = c.depth === 0 && spacer(c.name); return sp ? (k < .5 ? 'over' : 'under') : k < .28 ? 'over' : k > .72 ? 'under' : 'into'; }
 function wayTo(moved, c, where) {

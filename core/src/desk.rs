@@ -84,6 +84,8 @@ fn send(con: &mut Connection, a: Ask) -> Result<(MessageHandle, What), Error> {
             (out!(OutChannelEditMessage, c2s::OutChannelEditPart { channel_id: ChannelId(channel), order: None, name: f.name.map(Into::into), topic: f.topic.map(Into::into), is_default: f.first.filter(|d| *d), has_password: has, password: pass, is_permanent: perm, is_semi_permanent: semi, codec: codec(f.music), codec_quality: f.quality.map(|q| q.min(10)), needed_talk_power: f.power,
                 max_clients: f.max.map(|m| m.max(-1)), max_family_clients: None, codec_latency_factor: None, is_unencrypted: None, delete_delay: None, is_max_clients_unlimited: f.max.map(|m| m < 0), is_max_family_clients_unlimited: None, inherits_max_family_clients: None, phonetic_name: None, description: f.text.map(Into::into) }), What::Plain)
         }
+        // Among its neighbours a channel is not moved but changed: a move to where it is already is refused (`ChannelAlreadyIn`), whatever the order.
+        Ask::Place { channel, parent, after } if con.get_state().is_ok_and(|s| s.channels.get(&ChannelId(channel)).is_some_and(|c| c.parent.0 == parent)) => (out!(OutChannelEditMessage, c2s::OutChannelEditPart { order: Some(ChannelId(after)), ..same(channel) }), What::Plain),
         Ask::Place { channel, parent, after } => (out!(OutChannelMoveMessage, c2s::OutChannelMovePart { channel_id: ChannelId(channel), parent_id: ChannelId(parent), order: Some(ChannelId(after)) }), What::Plain),
         Ask::Drop { channel } => (out!(OutChannelDeleteMessage, c2s::OutChannelDeletePart { channel_id: ChannelId(channel), force: true }), What::Plain),
         Ask::Bans => (c2s::OutBanListRequestMessage::new().send_with_result(con)?, What::Bans),
@@ -140,6 +142,9 @@ fn send(con: &mut Connection, a: Ask) -> Result<(MessageHandle, What), Error> {
         Ask::FileName { channel, path, to, password } => (out!(OutRenameFileMessage, c2s::OutRenameFilePart { channel_id: ChannelId(channel), channel_password: pass(password), target_channel_id: None, target_channel_password: None, old_name: path.into(), new_name: to.into() }), What::Plain),
         Ask::FileDir { channel, path, password } => (out!(OutCreateDirectoryMessage, c2s::OutCreateDirectoryPart { channel_id: ChannelId(channel), channel_password: pass(password), directory_name: path.into() }), What::Plain),
     })
+}
+fn same(channel: u64) -> c2s::OutChannelEditPart<'static> {
+    c2s::OutChannelEditPart { channel_id: ChannelId(channel), order: None, name: None, topic: None, is_default: None, has_password: None, password: None, is_permanent: None, is_semi_permanent: None, codec: None, codec_quality: None, needed_talk_power: None, max_clients: None, max_family_clients: None, codec_latency_factor: None, is_unencrypted: None, delete_delay: None, is_max_clients_unlimited: None, is_max_family_clients_unlimited: None, inherits_max_family_clients: None, phonetic_name: None, description: None }
 }
 const ICON: &str = "i_icon_id";
 fn pass(p: String) -> std::borrow::Cow<'static, str> { secret(&Some(p)).1.unwrap_or_default() }
@@ -210,19 +215,19 @@ impl Desk {
         }
     }
     /// True when the answer was for the page.
-    pub fn answer(&mut self, con: &Connection, msg: MessageHandle, code: Option<String>, emit: &Emit) -> bool {
+    pub fn answer(&mut self, con: &Connection, msg: MessageHandle, code: Option<String>, lack: Option<u32>, emit: &Emit) -> bool {
         let Some(i) = self.open.iter().position(|o| o.msg == msg) else { return false }; let o = self.open.remove(i);
         let mut rows = vec![]; self.rows.retain_mut(|r| if r.0 == o.what { rows.push(r.1.take()); false } else { true });
         // An empty list is said as an error.
         let code = code.filter(|c| !(c.ends_with("EmptyResult") && o.what.list()));
         let s = con.get_state().ok();
-        if o.what == What::Names { self.count = 0; let all = if code.is_none() && !rows.is_empty() { rows } else { names() }; say(emit, o.no, None, json!(all)); return true; }
+        if o.what == What::Names { self.count = 0; let guess = code.is_some() || rows.is_empty(); let all = if guess { names() } else { rows }; emit("admin", json!({ "no": o.no, "ok": true, "code": null, "data": all, "guess": guess })); return true; }
         let data = match o.what {
             What::About(ch) if code.is_none() => { self.late.push((o.no, ch, std::time::Instant::now())); self.look(con, emit); return true; }
             What::Server => s.map_or(json!(null), |s| { let v = &s.server; json!({ "name": v.name, "welcome": v.welcome_message, "slots": v.max_clients, "banner": v.hostbanner_gfx_url, "link": v.hostbanner_url, "every": v.hostbanner_gfx_interval.whole_seconds(), "locked": v.optional_data.as_ref().is_some_and(|o| o.has_password), "up": v.optional_data.as_ref().map(|o| o.uptime.whole_seconds()), "version": v.version.split_whitespace().next(), "os": v.platform }) }),
             _ => json!(rows),
         };
-        say(emit, o.no, code, data); true
+        if code.is_some() { emit("admin", json!({ "no": o.no, "ok": false, "code": code, "data": data, "lack": lack })); } else { say(emit, o.no, None, data); } true
     }
 }
 /// Above this bit stands how much power is needed to change the permission itself ("grant").

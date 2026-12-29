@@ -641,6 +641,19 @@ async def ranks(b):
     # names that cannot be had say nothing, and a flood ends the questions; a window that was closed stays closed
     await g.click('#dlg > .acts .go'); await g.evaluate("()=>{$('#toasts').replaceChildren();people2.clear();asks.length=0;window.demoDesk=a=>{asks.push(a);return a.do==='known'?{code:a.db===904?'ClientIsFlooding':'DatabaseEmptyResult'}:a.do==='roles'?[...Array(9)].map((_,i)=>({db:900+i,group:5})):[]};roles(state.channels[2])}"); await g.wait_for_timeout(700); assert await g.evaluate("()=>asks.filter(a=>a.do==='known').length") == 5 and await g.evaluate("()=>$('#toasts').childElementCount") == 0
     await g.evaluate("()=>{$('.desk .idn select').value='8';$('.desk .idn select').dispatchEvent(new Event('change'));$('#dlg').close()}"); await g.wait_for_timeout(200); assert not await g.evaluate("()=>$('#dlg').open"); return g
+async def refusals(b):
+    # what the server lacks is named; its own numbers only, never those of the usual list
+    g = await page(b); await join(g); T = "()=>$('#toasts').textContent"; no = "([l,x])=>{$('#toasts').replaceChildren();fire('error',{code:'PermissionsClientInsufficient',detail:'x',lack:l})}"
+    await g.evaluate("()=>{const o=desk;window.names={guess:true,data:[{id:122,name:'b_wrong'}]};desk=(a,...r)=>a.do==='names'?Promise.resolve(names):o(a,...r)}")
+    await g.evaluate(no, [122, 0]); await g.wait_for_timeout(200); t = await g.evaluate(T); assert 'permission' in t and 'b_wrong' not in t, t
+    await g.evaluate("()=>{names={data:[{id:122,name:'b_channel_modify_sortorder'},{id:7,name:'b_odd'}]}}"); await g.evaluate(no, [122, 0]); await g.wait_for_timeout(200); t = await g.evaluate(T); assert 'Change the order of channels' in t, t
+    await g.evaluate(no, [7, 0]); await g.wait_for_timeout(200); assert 'b_odd' in await g.evaluate(T)
+    # the name of a ban as it is, a real pattern as it stands
+    assert await g.evaluate(r"()=>[banned('Bad \\(Guy\\)\\.x'),banned('\\\\_\\(x\\)'),banned('.*\\.ru'),banned('Ali')].join(' ')") == r'Bad (Guy).x \_(x) .*\.ru Ali'
+    # a drag whose end was missed does not hold the list back
+    await g.evaluate("()=>{held='4';dragged=null;const s=structuredClone(demoState);s.channels[0].name='Renamed';fire('state',s)}"); await g.wait_for_timeout(150); assert not await g.locator('.room', has_text='Renamed').count(); await g.mouse.move(300, 300); await until(g, "()=>held==null&&$('#rooms').textContent.includes('Renamed')")
+    # a name the server does not take
+    await g.evaluate("()=>fire('status',{state:'off',code:'ParameterInvalidSize',detail:'x'})"); await until(g, "()=>$('#helloMsg').textContent.includes('3 to 30')"); return g
 async def looks(b):
     # icons, the banner, moving channels
     g = await page(b); await g.evaluate(RANKS); PX = "()=>{const c=document.createElement('canvas');c.width=600;c.height=100;const x=c.getContext('2d');x.fillStyle='#a33';x.fillRect(0,0,600,100);return c.toDataURL()}"; px = await g.evaluate(PX)
@@ -937,5 +950,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, bell, keep, log, bring, again_bot, show, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, friends, whisper, vote, teams, fits, news, default, blame, shots, music, stats, desk, ranks, looks, store, invite, back, repairs, loose, reports) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, bell, keep, log, bring, again_bot, show, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, friends, whisper, vote, teams, fits, news, default, blame, shots, music, stats, desk, ranks, refusals, looks, store, invite, back, repairs, loose, reports) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
 if __name__ == "__main__": asyncio.run(main())

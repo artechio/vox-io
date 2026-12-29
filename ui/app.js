@@ -36,7 +36,7 @@ const ERR = {
   ServerMaxclientsReached: 'سرور پره', ChannelMaxclientsReached: 'این کانال پره', ChannelMaxfamilyReached: 'این کانال پره', ClientNicknameInuse: 'این اسم رو یکی دیگه برداشته',
   ClientIsFlooding: 'خیلی تند شد؛ چند ثانیه صبر کن', ClientVersionOutdated: 'سرور این نسخه رو قبول نمی‌کنه', IdentityLevel: 'سطح امنیت سرور خیلی بالاست', ChannelAlreadyIn: '',
   ClientTooManyClonesConnected: 'سرور فکر می‌کنه از قبل وصلی؛ اگه جای دیگه بازه ببندش، یا یه دقیقه صبر کن', ClientProtocolLimitReached: 'سرور پره', ServerIsNotRunning: 'سرور خاموشه', ConnectFailedBanned: 'از سرور بن شدی',
-  KickServer: 'از سرور انداختنت بیرون', KickServerBan: 'از سرور بن شدی', LostConnection: 'اتصال قطع شد', Serverstop: 'سرور خاموش شد', offline: 'اول وصل شو',
+  ParameterInvalidSize: 'زیادی کوتاه یا بلنده', ShortName: 'سرور اسمت رو قبول نکرد؛ باید ۳ تا ۳۰ حرف باشه', KickServer: 'از سرور انداختنت بیرون', KickServerBan: 'از سرور بن شدی', LostConnection: 'اتصال قطع شد', Serverstop: 'سرور خاموش شد', offline: 'اول وصل شو',
 };
 const errText = e => (e.code in ERR ? tr(ERR[e.code]) : /perm/i.test(e.code) ? tr('اجازه‌ی این کار رو نداری') : e.code === 'Track' ? tr('پخش نشد: {0}', e.detail.split('\n')[0]) : tr('نشد: {0}', e.detail || e.code));
 
@@ -149,7 +149,7 @@ let refused = null;
 function giveBack(code) {
   const s = current, f = $('#connect'); if (!s || s.gone || prefs.servers.includes(s)) return; const wrong = code === 'ServerInvalidPassword';
   refused = wrong ? { ...s, password: '' } : s; f.address.value = s.address; f.nickname.value = s.nickname; if (wrong) f.password.value = '';
-  const bad = wrong ? f.password : code === 'ClientNicknameInuse' ? f.nickname : null; if (bad) { bad.focus(); bad.select(); }
+  const bad = wrong ? f.password : /^(ClientNicknameInuse|ParameterInvalidSize)$/.test(code) ? f.nickname : null; if (bad) { bad.focus(); bad.select(); }
 }
 $('#connect').onsubmit = async e => {
   e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
@@ -167,7 +167,7 @@ function onStatus(s) {
   else if (s.state === 'identity') { const t = tr('سرور سطح امنیت {0} می‌خواد؛ چند دقیقه طول می‌کشه…', fa(s.level)); hello(t, true); $('#helloMsg').append(' ', el('button.text', { type: 'button', onclick: () => $('#leave').click() }, tr('بی‌خیال'))); $('#net').textContent = t; }
   else if (s.state === 'off') { if (state) { note('server', tr('اتصال قطع شد'), 'plug'); if (!leaving) ring('off', tr('اتصال قطع شد')); }
     body.dataset.view = 'hello'; wipe(); drawServers(); drawSupport(); setTimeout(lookAround, 3000);
-    hello(leaving || !s.code || s.code === 'None' ? '' : errText(s) + (s.by ? ` (${nameFor(s.byUid, s.by)})` : '')); if (!leaving && s.code && s.code !== 'None') giveBack(s.code); leaving = false; turnedAway(s.code);
+    hello(leaving || !s.code || s.code === 'None' ? '' : errText(s.code === 'ParameterInvalidSize' ? { code: 'ShortName' } : s) + (s.by ? ` (${nameFor(s.byUid, s.by)})` : '')); if (!leaving && s.code && s.code !== 'None') giveBack(s.code); leaving = false; turnedAway(s.code);
   }
   drawMini(); overlay();
 }
@@ -239,7 +239,7 @@ function onError(e) {
   wanted = null;
   if (e.code === 'ChannelInvalidPassword' && trying) { const { c, set, key, carry: who } = trying; trying = null; if (key) return enter(c); if (!set) { delete current?.rooms?.[c.id]; save(); return who != null ? carry(who, c, true) : enter(c, true); } }
   else if (e.code === 'ChannelInvalidPassword' && botWay && botWay === mine()?.channel && !$('#dlg').open) return void botCome(true);
-  if (moving && moveError(e)) return; toast(errText(e));
+  if (moving && moveError(e)) return; if (e.lack && /perm/i.test(e.code)) return barred(e.lack); toast(errText(e));
 }
 /* The stage is a bento: whoever is talking gets the big cell, the rest pack around them.
    Cells are placed by hand so they can glide between sizes without stretching what's inside. */
