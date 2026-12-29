@@ -4,7 +4,7 @@ Unicode true
 Name "Vox I/O"
 OutFile "..\dist\VoxIO-Setup.exe"
 ; Who made this and what it is, in the properties of the file. Virus scanners distrust an installer that says nothing.
-!define VER "0.20.2"
+!define VER "0.20.3"
 VIProductVersion "${VER}.0"
 VIFileVersion "${VER}.0"
 VIAddVersionKey "ProductName" "Vox I/O"
@@ -21,6 +21,7 @@ BrandingText "Sponsored by Artech I/O Studio  -  artechio.com"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\VoxIO.exe"
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "Your settings, chats and identities stay in $APPDATA\com.artechio.voxio for the next time. If you do not want them any more, or give this computer away, delete that folder too."
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"

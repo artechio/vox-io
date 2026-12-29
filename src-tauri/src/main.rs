@@ -111,17 +111,87 @@ fn connect(a: State<App>, mut req: ConnectReq, id: Option<String>) -> Result<(),
     a.eng.connect(req);
     Ok(())
 }
-/// Keys are kept so that only this Windows account can read them.
-fn save_ids(dir: &Path, i: &Ids) -> Result<(), String> {
-    let s = serde_json::to_string(i).map_err(|e| e.to_string())?;
-    let p = sys::protect(&s);
-    save(dir.join("identities.json"), if p.is_empty() { &s } else { &p })
+/// Locked text that only this Windows account can read, and only if it really opens again.
+fn seal(s: &str) -> Option<String> { Some(sys::protect(s)).filter(|l| !l.is_empty() && sys::unprotect(l) == s) }
+/// Keys lie locked on the disk. If Windows refuses, they are written as they are, since a lost key is worse; the next start locks them.
+fn save_key(p: PathBuf, s: &str) -> Result<(), String> {
+    let l = seal(s);
+    if l.is_none() && cfg!(windows) { tracing::warn!("Windows does not lock the keys, they stay readable for now"); }
+    save(p, l.as_deref().unwrap_or(s))
 }
-fn load_ids(dir: &PathBuf) -> Ids {
-    load(&dir.join("identities.json"), |s| serde_json::from_str::<Ids>(&sys::unprotect(s)).ok().filter(|i| !i.list.is_empty()))
-        .unwrap_or_else(|| Ids::load("", &fs::read_to_string(dir.join("identity.json")).unwrap_or_default()))
+/// Files that Windows did not open wait beside `p` as `.shut`, `.shut2` and so on, each with a number of its own. The oldest first.
+fn shut(p: &Path) -> Vec<(u32, PathBuf)> {
+    let stem = p.file_stem().unwrap_or_default().to_string_lossy() + ".shut";
+    let mut l: Vec<_> = p.parent().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten().filter_map(|f| {
+        let n = f.file_name().to_string_lossy().strip_prefix(&*stem)?.strip_suffix(".json")?.to_string();
+        Some((if n.is_empty() { 1 } else { n.parse().ok()? }, f.path()))
+    }).collect();
+    l.sort(); l
 }
-fn load_bot(dir: &Path) -> String { load(&dir.join("bot-identity.json"), |s| (!s.trim_matches(['\0', ' ', '\n']).is_empty()).then(|| s.to_string())).unwrap_or_default() }
+/// What `save_key` wrote, now and earlier, and what waited and opens today.
+fn load_key<T>(p: &Path, read: impl Fn(&str) -> Option<T>) -> (Option<T>, Vec<(PathBuf, T)>) {
+    let read = |s: &str| Some(sys::unprotect(s)).filter(|s| !s.trim_matches(['\0', ' ', '\n']).is_empty()).and_then(|s| read(&s));
+    let open = |p: &Path| fs::read_to_string(p).ok();
+    let bad = p.with_extension("bad.json");
+    // `load` has room for one `.bad` only: a locked one goes to those that wait, before the next takes its place. What opens and is no key stays.
+    let aside = || if open(&bad).is_some_and(|s| sys::locked(&s) && (sys::unprotect(&s).is_empty() || read(&s).is_some())) {
+        let n = shut(p).last().map_or(1, |l| l.0 + 1);
+        if let Err(e) = fs::rename(&bad, p.with_extension(if n == 1 { "shut.json".into() } else { format!("shut{n}.json") })) { tracing::warn!("locked key not put aside: {e}"); }
+    };
+    aside();
+    let now = load(p, read);
+    // The copy with the very same words did open: nothing is missing.
+    if now.is_some() && open(&bad).is_some_and(|s| sys::locked(&s) && open(&p.with_extension("bak")) == Some(s)) { let _ = fs::remove_file(&bad); }
+    aside();
+    (now, shut(p).into_iter().filter_map(|(_, f)| { let v = read(&open(&f)?)?; Some((f, v)) }).collect())
+}
+fn save_ids(dir: &Path, i: &Ids) -> Result<(), String> { save_key(dir.join("identities.json"), &serde_json::to_string(i).map_err(|e| e.to_string())?) }
+fn read_ids(s: &str) -> Option<Ids> { serde_json::from_str::<Ids>(s).ok().filter(|i| !i.list.is_empty()) }
+/// Whose key this is; None when it is no key.
+fn uid(s: &str) -> Option<String> { if s.is_empty() { return None; } let (i, t) = voxio_core::net::identity(s); (t == s).then(|| i.key().to_pub().get_uid()) }
+fn has(i: &Ids, key: &str) -> bool { i.list.iter().any(|o| o.data == key || uid(&o.data).is_some_and(|u| uid(key) == Some(u))) }
+/// Up to 0.7 the app had another name, and this folder.
+fn first_folder(dir: &Path) -> PathBuf { dir.with_file_name("com.artechio.hamseda") }
+fn load_ids(dir: &Path) -> Ids {
+    let (now, back) = load_key(&dir.join("identities.json"), read_ids);
+    // The numbers and the default are those of the list that was missing first; what was made meanwhile is added.
+    back.into_iter().map(|b| b.1).chain(now).reduce(|mut all, new| {
+        for mut x in new.list {
+            if has(&all, &x.data) { continue; }
+            if all.list.iter().any(|o| o.id == x.id) { x.id = (all.list.iter().filter_map(|o| o.id.parse::<u32>().ok()).max().unwrap_or(0) + 1).to_string(); }
+            all.list.push(x);
+        }
+        all
+    // The single identity from before 0.10.
+    }).unwrap_or_else(|| Ids::load("", &[dir, &first_folder(dir)].iter().find_map(|d| fs::read_to_string(d.join("identity.json")).ok().map(|s| sys::unprotect(&s)).filter(|s| uid(s).is_some())).unwrap_or_default()))
+}
+/// Files from earlier versions hold keys in plain words. One that is safely in the list goes; every other one is locked where it lies, so no key is lost.
+fn lock_old(dir: &Path) {
+    // The list as it is on the disk now, not as we remember it.
+    let open = |p: &Path| fs::read_to_string(p).ok().filter(|s| sys::locked(s)).and_then(|s| read_ids(&sys::unprotect(&s)));
+    let p = dir.join("identities.json"); let Some(i) = open(&p) else { return };
+    let gone = |p: &Path| if let Err(e) = fs::remove_file(p) { tracing::warn!("old key not deleted: {e}"); };
+    for (_, f) in shut(&p) { if open(&f).is_some_and(|o| o.list.iter().all(|x| has(&i, &x.data))) { gone(&f); } }
+    for d in [dir, &first_folder(dir)] { for n in ["identity", "identities", "bot-identity"] {
+        let _ = fs::remove_file(d.join(format!("{n}.tmp")));
+        for e in ["json", "bak", "bad.json"] {
+            let p = d.join(format!("{n}.{e}")); let Ok(b) = fs::read(&p) else { continue };
+            let s = String::from_utf8_lossy(&b);
+            if n == "identity" && Some(sys::unprotect(&s)).is_some_and(|s| uid(&s).is_some() && has(&i, &s)) { gone(&p); }
+            else if !sys::locked(&s) { if let Some(l) = seal(&s) { if let Err(e) = swap(&d.join(format!("{n}.tmp")), &p, l.as_bytes()) { tracing::warn!("old key not locked: {e}"); } } }
+        }
+    } }
+}
+fn save_bot(dir: &Path, s: &str) -> Result<(), String> { save_key(dir.join("bot-identity.json"), s) }
+fn load_bot(dir: &Path) -> String {
+    let p = dir.join("bot-identity.json");
+    let (now, back) = load_key(&p, |s| Some(s.to_string()));
+    // The bot has one key only: the first one that was missing counts, those made while it was away go once it is safely back.
+    let back: Vec<_> = back.into_iter().filter(|b| serde_json::from_str::<Value>(&b.1).is_ok()).collect();
+    let Some(s) = back.first().map(|b| b.1.clone()) else { return now.unwrap_or_default() };
+    if save_bot(dir, &s).is_ok() && fs::read_to_string(&p).is_ok_and(|t| sys::unprotect(&t) == s) { for (f, _) in back { let _ = fs::remove_file(f); } }
+    s
+}
 /// A server wanted a higher level of an identity and it took minutes: what is on the disk gets it too, or the next start does the work again.
 fn keep_raised(dir: &Path, ids: &mut Ids, better: impl Fn(&str) -> String) -> Result<(), String> {
     // Text that cannot be read gives a new identity, another one each time: that is not a raised one.
@@ -129,7 +199,7 @@ fn keep_raised(dir: &Path, ids: &mut Ids, better: impl Fn(&str) -> String) -> Re
     let mut new = false;
     for x in &mut ids.list { if let Some(d) = up(&x.data) { x.data = d; new = true; } }
     let one = if new { save_ids(dir, ids) } else { Ok(()) };
-    one.and(up(&load_bot(dir)).map_or(Ok(()), |d| save(dir.join("bot-identity.json"), &d)))
+    one.and(up(&load_bot(dir)).map_or(Ok(()), |d| save_bot(dir, &d)))
 }
 /// act: "list" | "create" | "rename" | "default" | "remove"
 #[tauri::command(async)]
@@ -196,7 +266,7 @@ fn bot_start(a: State<App>, name: String, volume: f32, password: Option<String>)
     let _turn = a.ids.lock().unwrap(); // a raised one is written only after this one
     let old = load_bot(&a.dir);
     let id = a.eng.bot_start(name, old.clone(), volume, password.map(|p| sys::unprotect(&p)))?;
-    if id != old { save(a.dir.join("bot-identity.json"), &id)?; }
+    if id != old { save_bot(&a.dir, &id)?; }
     Ok(())
 }
 #[tauri::command]
@@ -317,6 +387,8 @@ fn update_check() -> Result<Option<String>, String> {
 /// Downloads and checks the installer, starts it and leaves. It waits for us to close, then opens the new version.
 #[tauri::command(async)]
 fn update_install(a: State<App>, app: tauri::AppHandle) -> Result<(), String> {
+    // Our folders are open to every program of the user. Nothing from there is started with more rights than those have.
+    if sys::raised() { tracing::warn!("update: not as administrator"); return Err("admin".into()); }
     let run = || -> Result<(), String> {
         let u = update::check(env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())?.ok_or("none")?;
         let to = a.dir.join("update.exe");
@@ -439,8 +511,15 @@ fn watch_game(eng: Arc<Engine>, show: Arc<AtomicBool>, emit: Emit, over: Arc<ove
     });
 }
 
+/// The overlay only shows. All it asks for is what to show.
+fn may(window: &str, cmd: &str) -> bool { window != overlay::NAME || cmd == "overlay_view" }
+fn guard(all: impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static) -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static { move |i| may(i.message.webview_ref().label(), i.message.command()) && all(i) }
+/// The pages of the app, by the address Windows and the others give them. No window shows anything else; links open in the browser.
+fn ours(u: &tauri::Url) -> bool { matches!((u.scheme(), u.host_str(), u.port()), ("http" | "https", Some("tauri.localhost"), None) | ("tauri", Some("localhost"), None)) || u.as_str() == "about:blank" }
+
 fn main() {
-    let b = tauri::Builder::default();
+    voxio_core::decode::only_there();
+    let b = tauri::Builder::default().plugin(tauri::plugin::Builder::<tauri::Wry>::new("stay").on_navigation(|_, u| ours(u)).build());
     // Started again while we sit next to the clock: come forward instead of opening twice.
     #[cfg(windows)]
     let b = {
@@ -455,8 +534,8 @@ fn main() {
     b.plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
-            // Up to 0.7 the app had another name: bring its settings and learned voice along, once.
-            if let Some(old) = dir.parent().map(|p| p.join("com.artechio.hamseda")).filter(|o| o.is_dir() && !dir.join("prefs.json").exists()) {
+            // From the time of the other name: bring settings and learned voice along, once. Nothing old may lie over what has moved already.
+            if let Some(old) = Some(first_folder(&dir)).filter(|o| o.is_dir() && !dir.join("prefs.json").exists() && !dir.join("identities.json").exists()) {
                 let _ = std::fs::create_dir_all(&dir);
                 for f in std::fs::read_dir(old).into_iter().flatten().flatten().filter(|f| f.path().is_file()) { let _ = std::fs::copy(f.path(), dir.join(f.file_name())); }
             }
@@ -488,7 +567,7 @@ fn main() {
             let ids = load_ids(&dir);
             let app_ = App { eng, lines, dir, keys, show_game, ids: Mutex::new(ids), over, hide: AtomicBool::new(false), mini: Default::default(), invite: Mutex::new(std::env::var(NEXT).ok().or_else(|| invited(std::env::args())).unwrap_or_default()), turn: Default::default() };
             std::env::remove_var(NEXT);
-            { let i = app_.ids.lock().unwrap(); if let Err(e) = save_ids(&app_.dir, &i) { tracing::warn!("identities not saved: {e}"); } }
+            { let i = app_.ids.lock().unwrap(); if let Err(e) = save_ids(&app_.dir, &i) { tracing::warn!("identities not saved: {e}"); } lock_old(&app_.dir); }
             app.manage(app_);
             let h = app.handle().clone();
             let _ = voxio_core::net::ON_RAISED.set(Box::new(move || { let a = h.state::<App>(); let mut i = a.ids.lock().unwrap(); if let Err(e) = keep_raised(&a.dir, &mut i, |s| voxio_core::net::identity(s).1) { tracing::warn!("identities not saved: {e}"); } }));
@@ -503,9 +582,9 @@ fn main() {
             let h = w.app_handle();
             if h.state::<App>().hide.load(Relaxed) && tray::there(h) { let _ = w.hide(); } else { leave(h); }
         })
-        .invoke_handler(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_state, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, set_audio, protect, connect, disconnect, net, mutes, monitor, reveal, take_invite, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
+        .invoke_handler(guard(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_state, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, set_audio, protect, connect, disconnect, net, mutes, monitor, reveal, take_invite, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
             chats_load, chats_save, chats_forget, bot_start, bot_stop, bot_forget, bot, pick, pick_folder, save_picture, set_keys, again, whisper_to, who_is_on, open_link, win,
-            voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, support, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray])
+            voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, support, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray]))
         .run(tauri::generate_context!())
         .expect("could not start");
 }
@@ -585,6 +664,96 @@ mod tests {
         let saved = super::load_ids(&d); assert_eq!(saved.list.iter().map(|x| x.data.as_str()).collect::<Vec<_>>(), [high.as_str(), &other, "?"]);
         save(d.join("bot-identity.json"), &bot).unwrap(); super::keep_raised(&d, &mut i, better).unwrap(); assert_eq!(super::load_bot(&d), bot_high);
         let _ = fs::remove_dir_all(d);
+    }
+    #[test]
+    fn the_windows_stay_with_our_pages() {
+        let f = |s: &str| super::ours(&s.parse().unwrap());
+        assert!(f("http://tauri.localhost/") && f("https://tauri.localhost/overlay.html") && f("tauri://localhost/index.html#x"));
+        for s in ["https://example.com/", "http://tauri.localhost.example.com/", "http://tauri.localhost:8080/", "http://localhost/", "file:///C:/x.html", "data:text/html,x"] { assert!(!f(s), "{s}"); }
+        assert!(super::may("overlay", "overlay_view") && super::may("main", "connect"));
+        for c in ["connect", "reveal", "update_install", "identity_export"] { assert!(!super::may("overlay", c), "{c}"); }
+        let c: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap(); let c = c["app"]["security"]["csp"].as_str().unwrap();
+        for r in ["object-src 'none'", "base-uri 'none'", "form-action 'none'"] { assert!(c.contains(r), "{r}"); }
+    }
+    /// A folder of its own, with room for the first one beside it.
+    #[cfg(not(windows))]
+    fn home(n: &str) -> (PathBuf, PathBuf) {
+        let r = std::env::temp_dir().join(format!("voxio-{n}-{}", std::process::id())); let _ = fs::remove_dir_all(&r);
+        let (d, old) = (r.join("app"), super::first_folder(&r.join("app"))); for d in [&d, &old] { fs::create_dir_all(d).unwrap(); } (d, old)
+    }
+    /// One start of the app, as far as keys go.
+    #[cfg(not(windows))]
+    fn start(d: &Path) -> Ids { let i = super::load_ids(d); super::save_ids(d, &i).unwrap(); super::lock_old(d); i }
+    #[cfg(not(windows))]
+    fn plain(d: &Path) -> Vec<String> { fs::read_dir(d).unwrap().flatten().filter(|f| !fs::read_to_string(f.path()).unwrap().starts_with("dpapi:")).map(|f| f.file_name().to_string_lossy().into_owned()).collect() }
+    #[cfg(not(windows))]
+    #[test]
+    fn no_key_stays_readable_and_none_is_lost() {
+        let (d, old) = home("keys"); let new = || voxio_core::net::identity("").1; let (first, bot, other, broken) = (new(), new(), new(), "[{\"key\":\"half");
+        for d in [&d, &old] { fs::write(d.join("identity.json"), &first).unwrap(); }
+        fs::write(old.join("bot-identity.json"), &other).unwrap(); fs::write(d.join("identities.bad.json"), broken).unwrap(); fs::write(d.join("identity.ini"), "exported").unwrap();
+        save(d.join("bot-identity.json"), &bot).unwrap();
+        // Windows does not lock today: nothing goes away.
+        sys::BROKEN.set(true); assert_eq!(start(&d).list[0].data, first); assert!(d.join("identity.json").exists() && old.join("identity.json").exists()); assert_eq!(super::load_bot(&d), bot);
+        sys::BROKEN.set(false); assert_eq!(start(&d).list[0].data, first);
+        assert!(!d.join("identity.json").exists() && !old.join("identity.json").exists());
+        assert_eq!((plain(&d), plain(&old)), (vec!["identity.ini".to_string()], vec![])); assert!(d.join("identities.bak").exists() && d.join("bot-identity.bak").exists());
+        assert_eq!((super::load_bot(&d), sys::unprotect(&fs::read_to_string(old.join("bot-identity.json")).unwrap()), sys::unprotect(&fs::read_to_string(d.join("identities.bad.json")).unwrap())), (bot, other.clone(), broken.into()));
+        super::save_bot(&d, &other).unwrap(); assert_eq!(super::load_bot(&d), other); assert!(plain(&d).len() == 1);
+        // An old key that is not in the list is locked, not deleted; the next start leaves it alone.
+        fs::write(d.join("identity.json"), &other).unwrap(); start(&d); start(&d); assert_eq!(sys::unprotect(&fs::read_to_string(d.join("identity.json")).unwrap()), other);
+        // The move stopped in the middle: the key is still in the first folder.
+        for f in fs::read_dir(&d).unwrap().flatten() { let _ = fs::remove_file(f.path()); }
+        fs::write(old.join("identity.json"), &other).unwrap(); assert_eq!(start(&d).list[0].data, other); assert!(!old.join("identity.json").exists());
+        let _ = fs::remove_dir_all(d.parent().unwrap());
+    }
+    #[cfg(not(windows))]
+    #[test]
+    fn a_locked_file_that_does_not_open_today_comes_back() {
+        let (d, _) = home("shut"); let mut i = start(&d); i.create("admin"); i.set_default("2"); super::save_ids(&d, &i).unwrap();
+        let bot = voxio_core::net::identity("").1; super::save_bot(&d, &bot).unwrap();
+        sys::BROKEN.set(true);
+        let new = start(&d); assert_eq!(new.list.len(), 1); assert_eq!(super::load_bot(&d), ""); super::save_bot(&d, &new.list[0].data).unwrap();
+        assert_eq!(start(&d).list[0].data, new.list[0].data, "the same one until then");
+        sys::BROKEN.set(false);
+        let all = start(&d); assert_eq!((all.default.as_str(), all.list.len()), ("2", 3)); assert_eq!(all.list.iter().map(|x| (x.id.as_str(), &x.data)).collect::<Vec<_>>(), [("1", &i.list[0].data), ("2", &i.list[1].data), ("3", &new.list[0].data)]);
+        assert_eq!(super::load_bot(&d), bot); assert!(!d.join("identities.shut.json").exists() && !d.join("bot-identity.shut.json").exists());
+        assert_eq!(start(&d).list.len(), 3); assert_eq!(super::load_bot(&d), bot); assert!(plain(&d).is_empty());
+        let _ = fs::remove_dir_all(d.parent().unwrap());
+    }
+    #[cfg(not(windows))]
+    #[test]
+    fn many_locked_files_wait_beside_each_other() {
+        let new = || voxio_core::net::identity("").1; let dead = "dpapi:00"; let keys = |i: &Ids| i.list.iter().map(|x| x.data.clone()).collect::<Vec<_>>();
+        // One that never opens again is already there, and an earlier one was left as `.bad`.
+        let (d, _) = home("shut-a"); let mut i = start(&d); i.create("admin"); i.set_default("2"); super::save_ids(&d, &i).unwrap(); let bot = new(); super::save_bot(&d, &bot).unwrap();
+        let mut left = Ids::default(); left.create("left"); fs::write(d.join("identities.bad.json"), sys::protect(&serde_json::to_string(&left).unwrap())).unwrap();
+        for n in ["identities", "bot-identity"] { fs::write(d.join(format!("{n}.shut.json")), dead).unwrap(); }
+        sys::BROKEN.set(true); let one = start(&d); assert_eq!(super::load_bot(&d), ""); super::save_bot(&d, &new()).unwrap();
+        sys::BROKEN.set(false); let all = keys(&start(&d));
+        assert_eq!(all.len(), 4); for k in keys(&i).iter().chain(&keys(&one)).chain(&keys(&left)) { assert!(all.contains(k)); }
+        assert_eq!((super::load_bot(&d), super::load_bot(&d)), (bot.clone(), bot));
+        for n in ["identities", "bot-identity"] { assert_eq!(super::shut(&d.join(format!("{n}.json"))), [(1, d.join(format!("{n}.shut.json")))]); assert_eq!(fs::read_to_string(d.join(format!("{n}.shut.json"))).unwrap(), dead); }
+        let _ = fs::remove_dir_all(d.parent().unwrap());
+        // Windows comes back while the app runs, and refuses again at the next starts.
+        let (d, _) = home("shut-b"); let mut i = start(&d); i.create("admin"); super::save_ids(&d, &i).unwrap(); let mut want = keys(&i);
+        for _ in 0..3 {
+            sys::BROKEN.set(true); let mut i = start(&d);
+            sys::BROKEN.set(false); i.create("more"); super::save_ids(&d, &i).unwrap(); want.extend(keys(&i));
+        }
+        let i = start(&d); assert_eq!(keys(&i), want); assert!(i.list.iter().enumerate().all(|(n, x)| x.id == (n + 1).to_string()));
+        assert!(super::shut(&d.join("identities.json")).is_empty()); assert_eq!(keys(&start(&d)), want);
+        let _ = fs::remove_dir_all(d.parent().unwrap());
+    }
+    #[cfg(not(windows))]
+    #[test]
+    fn a_copy_that_opens_brings_nothing_back_that_was_removed() {
+        let (d, _) = home("same"); let mut i = start(&d); i.create("gone"); super::save_ids(&d, &i).unwrap();
+        // The file did not open for a moment, its copy did.
+        let first = std::cell::Cell::new(true); let p = d.join("identities.json");
+        assert!(super::load_key(&p, |s| if first.replace(false) { None } else { super::read_ids(s) }).0.is_some()); assert!(super::shut(&p).is_empty() && !d.join("identities.bad.json").exists());
+        i.remove("2"); super::save_ids(&d, &i).unwrap(); assert_eq!(start(&d).list.len(), 1);
+        let _ = fs::remove_dir_all(d.parent().unwrap());
     }
     #[test]
     fn only_our_links_come_in() {

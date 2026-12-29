@@ -9,7 +9,7 @@ use futures::prelude::*;
 #[cfg(not(feature = "rug"))]
 use num_bigint::BigUint;
 #[cfg(not(feature = "rug"))]
-use num_traits::One;
+use num_traits::{One, Zero};
 use rand::RngExt;
 #[cfg(feature = "rug")]
 use rug::Integer;
@@ -28,6 +28,9 @@ use crate::license::Licenses;
 use crate::resend::{PacketId, ResenderState};
 
 type Result<T> = std::result::Result<T, Error>;
+
+/// Servers ask for about 10 000. This takes at most half a second.
+const MAX_PUZZLE_LEVEL: u32 = 1_000_000;
 
 #[derive(Error, Debug)]
 #[non_exhaustive]
@@ -70,6 +73,17 @@ pub enum Error {
 	TsProto(#[from] crate::Error),
 	#[error("Expected {0} but got {1}")]
 	UnexpectedPacket(&'static str, String),
+}
+
+/// Solve the RSA puzzle: y = x ^ (2 ^ level) % n
+#[cfg(not(feature = "rug"))]
+fn solve_puzzle(x: &[u8; 64], n: &[u8; 64], level: u32) -> Option<[u8; 64]> {
+	let ni = BigUint::from_bytes_be(n);
+	if ni.is_zero() {
+		return None;
+	}
+	let yi = BigUint::from_bytes_be(x).modpow(&(BigUint::one() << level as usize), &ni);
+	Some(algs::biguint_to_array(&yi))
 }
 
 pub struct Client {
@@ -285,7 +299,7 @@ impl Client {
 						let level = *level;
 						// Solve RSA puzzle: y = x ^ (2 ^ level) % n
 						// Use Montgomery Reduction
-						if level > 10_000_000 {
+						if level > MAX_PUZZLE_LEVEL {
 							// Reject too high exponents
 							return Err(Error::RsaPuzzleTooHighLevel(level));
 						}
@@ -317,13 +331,13 @@ impl Client {
 
 						#[cfg(not(feature = "rug"))]
 						let y = {
-							let xi = BigUint::from_bytes_be(&x);
-							let ni = BigUint::from_bytes_be(&n);
-							let e = BigUint::one() << level as usize;
-							let yi = xi.modpow(&e, &ni);
-							info!(parent: &self.con.span, level, x = %xi, n = %ni, y = %yi,
-								"Solve RSA puzzle");
-							algs::biguint_to_array(&yi)
+							info!(parent: &self.con.span, level, "Solve RSA puzzle");
+							// A high level must not hold up everything else.
+							tokio::task::spawn_blocking(move || solve_puzzle(&x, &n, level))
+								.await
+								.ok()
+								.flatten()
+								.ok_or(Error::RsaPuzzle)?
 						};
 
 						// Create the command string
@@ -1050,6 +1064,53 @@ mod tests {
 		let r = time::timeout(Duration::from_secs(1), state.client.connect()).await?;
 		assert!(matches!(r, Err(Error::TsProto(crate::Error::Network(_)))), "{:?}", r);
 		Ok(())
+	}
+
+	/// What the client says when the server asks for this puzzle.
+	async fn puzzle(n: [u8; 64], level: u32) -> Result<super::Error> {
+		let TestConnection { mut client, mut server } = TestConnection::new()?;
+		let answers = async {
+			for step in [0, 2] {
+				let heard = |_: &mut Client, i| {
+					let this = |p: &InC2SInitBuf| p.data().data().get_step() == step;
+					Ok(matches!(i, StreamItem::C2SInit(p) if this(&p)).then_some(()))
+				};
+				server.filter_items(heard).await?;
+				server.send_packet(match step {
+					0 => OutS2CInit1::new(&[0; 16], [0; 4]),
+					_ => OutS2CInit3::new(&[1; 64], &n, level, &[0; 100]),
+				})?;
+			}
+			server.wait_disconnect().await
+		};
+		tokio::select!(
+			r = time::timeout(Duration::from_secs(5), client.connect()) => match r? {
+				Ok(()) => bail!("Connected to nobody"),
+				Err(e) => Ok(e),
+			},
+			_ = answers => bail!("Unexpected disconnect"),
+		)
+	}
+
+	#[tokio::test]
+	async fn a_puzzle_without_an_answer() -> Result<()> {
+		assert!(matches!(puzzle([0; 64], 10_000).await?, Error::RsaPuzzle));
+		let e = puzzle([0xff; 64], MAX_PUZZLE_LEVEL + 1).await?;
+		assert!(matches!(e, Error::RsaPuzzleTooHighLevel(_)));
+		Ok(())
+	}
+
+	#[cfg(not(feature = "rug"))]
+	#[test]
+	fn puzzle_answer() {
+		let n = |i: u8| {
+			let mut n = [0; 64];
+			n[63] = i;
+			n
+		};
+		// 3 ^ (2 ^ 5) % 7
+		assert_eq!(solve_puzzle(&n(3), &n(7), 5), Some(n(2)));
+		assert_eq!(solve_puzzle(&n(3), &n(1), 5), Some(n(0)));
 	}
 
 	/// Check if init packet is sent and connect timeout is working.

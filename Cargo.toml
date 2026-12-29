@@ -4,12 +4,18 @@ resolver = "2"
 exclude = ["vendor"]
 [patch.crates-io]
 symphonia-codec-aac = { path = "vendor/symphonia-codec-aac" } # a gap of zeros in a file ended the app
+# These ask for as much memory as a damaged file says it needs, and a request that cannot be met ends the app: no `catch_unwind` holds that.
+symphonia-core = { path = "vendor/symphonia-core" }
+symphonia-codec-vorbis = { path = "vendor/symphonia-codec-vorbis" }
+symphonia-format-isomp4 = { path = "vendor/symphonia-format-isomp4" }
+symphonia-format-riff = { path = "vendor/symphonia-format-riff" }
+symphonia-metadata = { path = "vendor/symphonia-metadata" }
 [profile.release]
 opt-level = 3
 lto = "thin"
 codegen-units = 4
 strip = true
-panic = "abort"
+panic = "unwind" # only for damaged sounds (`guard` in core/src/decode.rs); any other panic still ends the app at once (`only_there`)
 [profile.dev]
 opt-level = 1
 debug = 0

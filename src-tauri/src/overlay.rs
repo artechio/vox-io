@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::{sync::Mutex, time::{Duration, Instant}};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-const NAME: &str = "overlay";
+pub const NAME: &str = "overlay";
 
 /// Size in points of a screen at 100 %, place from 0 (left, top) to 1 (right, bottom).
 #[derive(Clone, Deserialize, PartialEq, Debug)]

@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # Stops when Cargo.lock does not fit, so only the versions that were checked are built in.
+      - run: cargo fetch --locked --target x86_64-pc-windows-msvc
       - run: choco install nsis -y --no-progress
       - run: ./build.ps1
         shell: pwsh

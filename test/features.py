@@ -455,7 +455,7 @@ async def news(b):
     assert 'already connected' in await g.evaluate("()=>errText({code:'ClientTooManyClonesConnected',detail:'x'})"); return g
 async def show(b):
     # "show me": everything the app can do has a guide. Every line of the news has one too, but for repairs; every step points at something that is there, can be clicked on, and is above everything
-    g = await page(b); plain = ['A short network gap no longer throws you off the server', 'Tidier settings in a small window', 'Clearer messages when a server refuses you']
+    g = await page(b); plain = ['A safer app', 'Servers that ask for a high security level work too', 'A message that could not be sent comes back into the field', 'A short network gap no longer throws you off the server', 'Tidier settings in a small window', 'Clearer messages when a server refuses you']
     assert await g.evaluate("()=>NEWS.flatMap(n=>n[1]).filter(l=>!showOf(l)).map(tr)") == plain and await g.evaluate("()=>{const all=NEWS.flatMap(n=>n[1]);return IDS.flatMap(k=>GUIDES[k].of||[]).filter((l,i,a)=>!all.includes(l)||a.indexOf(l)!==i)}") == []
     go = "#tip .go"; ready = "()=>walking&&!walking.busy&&!$('#coach').hidden"; over = "()=>!walking&&$('#coach').hidden&&$('#pop').popover==='auto'"; wrong = []
     # without a server: what needs none is shown, the rest waits for one

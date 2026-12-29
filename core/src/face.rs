@@ -41,16 +41,35 @@ pub fn md5(b: &[u8]) -> String { use md5::Digest; md5::Md5::digest(b).iter().map
 /// Width and height as the file says. A small file can hold a picture that fills the memory.
 fn size(b: &[u8]) -> Option<(u32, u32)> {
     let be = |i: usize| Some(u16::from_be_bytes(b.get(i..i + 2)?.try_into().ok()?) as u32);
-    if b.starts_with(b"\x89PNG\r\n\x1a\n") { let n = |i: usize| Some(u32::from_be_bytes(b.get(i..i + 4)?.try_into().ok()?)); return Some((n(16)?, n(20)?)); }
-    if b.starts_with(b"GIF8") { let n = |i: usize| Some(u16::from_le_bytes(b.get(i..i + 2)?.try_into().ok()?) as u32); return Some((n(6)?, n(8)?)); }
+    if b.starts_with(b"\x89PNG\r\n\x1a\n") { let n = |i: usize| Some(u32::from_be_bytes(b.get(i..i + 4)?.try_into().ok()?)); return if b.get(12..16)? == b"IHDR" { Some((n(16)?, n(20)?)) } else { None }; }
+    if b.starts_with(b"GIF8") { return gif(b); }
     if !b.starts_with(b"\xff\xd8") { return None; }
     let mut i = 2;
+    // only what surely has a length is stepped over: a decoder goes on right behind anything else, and would read another size there
     loop {
         if *b.get(i)? != 0xff { return None; }
-        match *b.get(i + 1)? { 0xff => i += 1, 0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf => return Some((be(i + 7)?, be(i + 5)?)), 0x01 | 0xd0..=0xd8 => i += 2, _ => i += 2 + be(i + 2)?.max(2) as usize }
+        match *b.get(i + 1)? { 0xff => i += 1, 0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf => return Some((be(i + 7)?, be(i + 5)?)), 0x01 | 0xd0..=0xd7 => i += 2, 0xc4 | 0xcc | 0xdb..=0xdd | 0xe0..=0xef | 0xfe => i += 2 + be(i + 2)?.max(2) as usize, _ => return None }
     }
 }
-pub fn fits(b: &[u8]) -> bool { size(b).is_some_and(|(w, h)| (1..=4096).contains(&w) && (1..=4096).contains(&h)) }
+/// The largest of the canvas and every frame: a browser makes room for a frame that is larger than the canvas. A file may be cut off, but not strange.
+fn gif(b: &[u8]) -> Option<(u32, u32)> {
+    let n = |i: usize| Some(u16::from_le_bytes(b.get(i..i + 2)?.try_into().ok()?) as u32);
+    let colours = |f: u8| if f & 0x80 != 0 { 3usize << ((f & 7) + 1) } else { 0 };
+    let (mut w, mut h, mut i, mut any) = (n(6)?, n(8)?, 13 + colours(*b.get(10)?), false);
+    while let Some(&kind) = b.get(i) {
+        i += match kind {
+            0x21 => 2,
+            0x2c => { let (Some(x), Some(y), Some(fw), Some(fh), Some(&f)) = (n(i + 1), n(i + 3), n(i + 5), n(i + 7), b.get(i + 9)) else { break }; (w, h, any) = (w.max(x + fw), h.max(y + fh), true); 11 + colours(f) }
+            0 => { i += 1; continue }
+            0x3b => break,
+            _ => return None,
+        };
+        while let Some(&n) = b.get(i) { i += 1 + n as usize; if n == 0 { break; } }
+    }
+    any.then_some((w, h))
+}
+pub fn within(b: &[u8], most: u32) -> bool { size(b).is_some_and(|(w, h)| (1..=most).contains(&w) && (1..=most).contains(&h)) }
+pub fn fits(b: &[u8]) -> bool { within(b, 4096) }
 
 /// A person with a picture: in another channel, number, unique id, sum.
 type Seen = (bool, u16, String, String);
@@ -127,7 +146,7 @@ impl Faces {
         tokio::spawn(async move {
             let mut b = vec![]; let r = if f.size <= MAX { tokio::time::timeout(WAIT, f.stream.take(f.size).read_to_end(&mut b)).await.is_ok_and(|r| r.is_ok()) } else { false };
             let whole = r && b.len() as u64 == f.size;
-            if whole && fits(&b) { if let Some(p) = picture(&b) { emit("face", json!({ "uid": uid, "hash": hash, "data": p })); } }
+            if whole { if let Some(p) = picture(&b) { emit("face", json!({ "uid": uid, "hash": hash, "data": p })); } }
             let _ = tx.send(Done::Got(id.0, whole || f.size > MAX));
         });
         None
@@ -189,11 +208,40 @@ mod tests {
     fn only_real_pictures_of_a_sane_size() {
         let png = |w: u32, h: u32| [&b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"[..], &w.to_be_bytes(), &h.to_be_bytes(), &[8, 6, 0, 0, 0]].concat();
         let jpg = |h: u16, w: u16| [&[0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 1, 0xff, 0xff, 0xc2, 0, 17, 8][..], &h.to_be_bytes(), &w.to_be_bytes(), &[3; 12]].concat();
-        assert_eq!((size(&png(200, 100)), size(&jpg(100, 200)), size(b"GIF89a\x10\0\x20\0")), (Some((200, 100)), Some((200, 100)), Some((16, 32))));
+        assert_eq!((size(&png(200, 100)), size(&jpg(100, 200))), (Some((200, 100)), Some((200, 100))));
         for b in [png(50_000, 50_000), png(0, 5), jpg(9000, 9), vec![], vec![0xff, 0xd8], vec![0xff, 0xd8, 0xff, 0xe0, 0, 0], b"<svg>".to_vec(), b"\x89PNG\r\n\x1a\n".to_vec()] { assert!(!fits(&b)); }
         use base64::Engine; let url = |b: &[u8]| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(b));
         assert_eq!(read(&url(&png(9, 9))).unwrap(), png(9, 9)); assert!(read("").unwrap().is_empty());
         for u in ["x", "data:image/png;base64,??", &url(b"<svg>"), &url(&[png(9, 9), vec![0; MINE]].concat())] { assert!(read(u).is_err()); }
+        assert!(within(&png(1024, 1), 1024) && !within(&png(1025, 1), 1024));
         assert_eq!(md5(b"abc"), "900150983cd24fb0d6963f7d28e17f72");
+    }
+    /// A size inside of a comment or of a chunk nobody knows is not the size of the picture.
+    #[test]
+    fn a_size_is_read_where_a_browser_reads_it() {
+        let sof = |side: u16| [&[0xff, 0xc0, 0, 17, 8][..], &side.to_be_bytes(), &side.to_be_bytes(), &[3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]].concat();
+        let jpg = |before: &[u8]| { let c = sof(16); [&[0xff, 0xd8][..], before, &[0xff, 0xfe], &(c.len() as u16 + 2).to_be_bytes(), &c, &sof(300)].concat() };
+        // EXIF with a small picture in it, tables, fill bytes and markers without a length
+        for b in [&[][..], &[&[0xff, 0xe1, 0, 27][..], b"Exif\0\0", &sof(9)].concat(), &[0xff, 0xdb, 0, 3, 1, 0xff, 0xc4, 0, 3, 1, 0xff, 0xdd, 0, 4, 0, 8], &[0xff, 0xff, 0xff, 0x01, 0xff, 0xd0]] { assert_eq!(size(&jpg(b)), Some((300, 300)), "{b:x?}"); }
+        for m in [0x00, 0x02, 0xbf, 0xc8, 0xd8, 0xd9, 0xda, 0xde, 0xf0, 0xfd] { assert_eq!(size(&jpg(&[0xff, m, 0, 6])), None, "{m:x}"); assert_eq!(size(&jpg(&[0xff, 0xff, m, 0, 6])), None, "{m:x}"); }
+        let png = [&b"\x89PNG\r\n\x1a\n\0\0\0\x08voXx"[..], &[0, 0, 0, 16, 0, 0, 0, 16, 1, 2, 3, 4, 0, 0, 0, 13], b"IHDR", &[0, 0, 0x5a, 0, 0, 0, 0x5a, 0]].concat();
+        assert_eq!(size(&png), None);
+    }
+    /// The canvas says 1 x 1, a frame may say more.
+    #[test]
+    fn a_gif_is_as_large_as_its_frames() {
+        let le = |v: [u16; 4]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+        let head = |w: u16, h: u16| [b"GIF89a", &w.to_le_bytes()[..], &h.to_le_bytes(), &[0x80, 0, 0], &[7; 6]].concat(); // two colours
+        let frame = |x, y, w, h| [&[0x2c][..], &le([x, y, w, h]), &[0x81], &[0x2c; 12], &[2, 3, 0x2c, 0x2c, 0x3b, 1, 9, 0]].concat(); // four colours of its own
+        let more = [&[0x21, 0xff, 11][..], b"NETSCAPE2.0", &[3, 1, 0, 0, 0], &[0x21, 0xf9, 4, 0, 0, 0, 0, 0]].concat();
+        let end = vec![0x3b]; let g = |p: &[&[u8]]| p.concat();
+        let good = g(&[&head(16, 32), &more, &frame(0, 0, 16, 32), &more, &frame(4, 4, 2, 2), &end]);
+        assert_eq!(size(&good), Some((16, 32))); assert!(fits(&good));
+        assert_eq!(size(&good[..good.len() - 4]), Some((16, 32))); // cut off, still shown by a browser
+        assert_eq!(size(&g(&[&head(1, 1), &more, &frame(0, 0, 23000, 23000), &end])), Some((23000, 23000)));
+        assert_eq!(size(&g(&[&head(1, 1), &frame(0, 0, 1, 1), &frame(5000, 7, 1, 1), &end])), Some((5001, 8)));
+        assert_eq!(size(&g(&[&head(1, 1), &frame(0, 0, 65535, 65535)])), Some((65535, 65535)));
+        for b in [g(&[&head(1, 1)]), g(&[&head(1, 1), &more, &end]), g(&[&head(1, 1), &[0x99], &frame(0, 0, 1, 1)]), good[..9].to_vec()] { assert_eq!(size(&b), None); }
+        for n in 0..good.len() { size(&good[..n]); }
     }
 }

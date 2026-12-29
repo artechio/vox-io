@@ -101,6 +101,15 @@ pub struct EccKeyPubEd25519(pub CompressedEdwardsY);
 #[derive(Clone)]
 pub struct EccKeyPrivEd25519(pub Scalar);
 
+/// A key takes about 110 bytes. The parser calls itself for everything nested, so a long one could use
+/// up the stack.
+fn key_blocks(data: &[u8]) -> Result<Vec<ASN1Block>> {
+	if data.len() > 256 {
+		return Err(Error::WrongKeyLength);
+	}
+	Ok(simple_asn1::from_der(data)?)
+}
+
 /// Passwords are encoded as base64(sha1(password)).
 pub fn encode_password(password: &[u8]) -> String {
 	BASE64_STANDARD.encode(Sha1::digest(password).as_slice())
@@ -165,7 +174,7 @@ impl EccKeyPubP256 {
 	/// - `Integer`: X coordinate of the public key
 	/// - `Integer`: Y coordinate of the public key
 	pub fn from_tomcrypt(data: &[u8]) -> Result<Self> {
-		let blocks = simple_asn1::from_der(data)?;
+		let blocks = key_blocks(data)?;
 		if blocks.len() != 1 {
 			return Err(Error::TooManyAsn1Blocks);
 		}
@@ -385,7 +394,7 @@ impl EccKeyPrivP256 {
 	/// The TS3AudioBot stores two 1 bits in the first `BitString` and omits the
 	/// public key.
 	pub fn from_tomcrypt(data: &[u8]) -> Result<Self> {
-		let blocks = simple_asn1::from_der(data)?;
+		let blocks = key_blocks(data)?;
 		if blocks.len() != 1 {
 			return Err(Error::TooManyAsn1Blocks);
 		}
@@ -536,6 +545,22 @@ mod tests {
 
 	#[test]
 	fn parse_p256_priv_key() { EccKeyPrivP256::from_ts(TEST_PRIV_KEY).unwrap(); }
+
+	#[test]
+	fn a_deeply_nested_key() {
+		let mut data = vec![];
+		for _ in 0..50_000 {
+			// Written from the inside out, turned round at the end
+			let len = (data.len() as u32).to_be_bytes();
+			data.extend(len.iter().rev().chain(&[0x84, 0x30]));
+		}
+		data.reverse();
+		assert!(EccKeyPubP256::from_tomcrypt(&data).is_err());
+		assert!(EccKeyPrivP256::from_tomcrypt(&data).is_err());
+		for len in 0..=256 {
+			let _ = EccKeyPubP256::from_tomcrypt(&data[data.len() - len..]);
+		}
+	}
 
 	#[test]
 	fn p256_ecdh() {

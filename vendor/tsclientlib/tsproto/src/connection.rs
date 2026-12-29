@@ -210,7 +210,7 @@ impl Connection {
 		} else if p_id < cur_next {
 			gen
 		} else {
-			gen - 1
+			gen.wrapping_sub(1)
 		};
 
 		(in_recv_win, gen_id, cur_next, limit)

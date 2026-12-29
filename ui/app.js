@@ -908,7 +908,7 @@ $('#newsBtn').onclick = () => showNews(); $('#app').addEventListener('transition
 $('#update').onclick = async () => {
   if (!newer) return;
   if (!await ask(tr('برنامه بسته می‌شه و با نسخه‌ی {0} باز می‌شه.', fa(newer)), { ok: tr('نصب کن'), confirm: true })) return;
-  fetching = true; drawUpdate(); try { await call('update_install'); } catch { fetching = false; drawUpdate(); toast(tr('به‌روزرسانی نشد؛ یه بار دیگه بزن')); }
+  fetching = true; drawUpdate(); try { await call('update_install'); } catch (e) { fetching = false; drawUpdate(); toast(String(e) === 'admin' ? tr('برای به‌روزرسانی، Vox I/O رو ببند و معمولی باز کن، نه با Run as administrator') : tr('به‌روزرسانی نشد؛ یه بار دیگه بزن')); }
 };
 /** True when it could be asked. */
 const lookForUpdate = async () => { if (fetching) return true; try { newer = await call('update_check') || newer; drawUpdate(); return true; } catch { return false; } };

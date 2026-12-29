@@ -1,7 +1,7 @@
 //! Windows bits: key state, the program in front, and per-user encryption for saved passwords.
 #[cfg(windows)]
 mod imp {
-    use windows_sys::Win32::{Foundation::{CloseHandle, GetLastError, LocalFree, ERROR_ACCESS_DENIED, HANDLE, HWND, LPARAM, RECT}, Security::{Cryptography::*, GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY}, System::{SystemInformation::GetTickCount, Threading::*}, UI::{Input::KeyboardAndMouse::{GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO}, WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, CreateIcon, DestroyIcon, EnumWindows, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW, WM_SETICON}}};
+    use windows_sys::Win32::{Foundation::{CloseHandle, GetLastError, LocalFree, ERROR_ACCESS_DENIED, HANDLE, HWND, LPARAM, RECT}, Security::{Cryptography::*, GetTokenInformation, TokenElevation, TokenElevationType, TokenElevationTypeFull, TOKEN_ELEVATION, TOKEN_QUERY}, System::{SystemInformation::GetTickCount, Threading::*}, UI::{Input::KeyboardAndMouse::{GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO}, WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, CreateIcon, DestroyIcon, EnumWindows, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW, WM_SETICON}}};
     pub fn down(vk: i32) -> bool { vk > 0 && unsafe { GetAsyncKeyState(vk) } < 0 }
     /// How long nobody has touched keyboard or mouse, in milliseconds.
     pub fn idle() -> u32 { let mut i = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 }; unsafe { if GetLastInputInfo(&mut i) == 0 { 0 } else { GetTickCount().wrapping_sub(i.dwTime) } } }
@@ -71,6 +71,14 @@ mod imp {
             let r = high(h).unwrap_or(true); CloseHandle(h); r
         }
     }
+    /// Were we given more rights than the other programs of the user? Not where Windows has that question switched off: there all of them have the same.
+    pub fn raised() -> bool {
+        unsafe {
+            let mut t = std::ptr::null_mut(); if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut t) == 0 { return false; }
+            let (mut e, mut n) = (0i32, 0); let ok = GetTokenInformation(t, TokenElevationType, &mut e as *mut _ as _, 4, &mut n) != 0; CloseHandle(t);
+            ok && e == TokenElevationTypeFull
+        }
+    }
     /// Where a running program was started from. Asks Windows only; the program is not opened for reading.
     pub fn path(pid: u32) -> Option<String> {
         if pid == 0 { return None; }
@@ -122,21 +130,34 @@ mod imp {
     pub fn shown(_: isize, _: u32) -> bool { false }
     pub fn covered(_: isize, _: super::Area) -> bool { false }
     pub fn above(_: u32) -> bool { false }
+    pub fn raised() -> bool { false }
     pub fn path(_: u32) -> Option<String> { None }
     #[allow(dead_code)]
     pub fn icon(_: isize, _: &[u8], _: usize, _: bool) {}
+    #[cfg(not(test))]
     pub fn crypt(_: &[u8], _: bool) -> Option<Vec<u8>> { None }
+    // Stands in for Windows in the tests, which can also switch it off.
+    #[cfg(test)]
+    thread_local!(pub static BROKEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+    #[cfg(test)]
+    pub fn crypt(b: &[u8], enc: bool) -> Option<Vec<u8>> {
+        let turn = |b: &[u8]| b.iter().map(|x| x ^ 0x5a).collect::<Vec<u8>>();
+        if BROKEN.get() { None } else if enc { Some([b"win".as_slice(), &turn(b)].concat()) } else { b.strip_prefix(b"win").map(turn) }
+    }
 }
 #[allow(unused_imports)]
 pub use imp::icon;
 #[cfg(windows)]
 pub use imp::{no_switching, runs_as_admin, show_above};
-pub use imp::{above, area, covered, down, idle, front, path, shown};
+#[cfg(all(test, not(windows)))]
+pub use imp::BROKEN;
+pub use imp::{above, raised, area, covered, down, idle, front, path, shown};
 /// Left, top, right, bottom.
 pub type Area = [i32; 4];
 /// Does `window` lie over `part`? The edge does not count: Windows gives every window an invisible border, and a maximised one reaches onto the next screen with it.
 pub fn meets(window: Area, part: Area) -> bool { let e = 24; window[0] + e < part[2] && window[2] - e > part[0] && window[1] + e < part[3] && window[3] - e > part[1] }
 const TAG: &str = "dpapi:";
+pub fn locked(s: &str) -> bool { s.starts_with(TAG) }
 /// Empty when it can't be encrypted: better to ask again than to store it readable.
 pub fn protect(s: &str) -> String {
     if s.is_empty() { return String::new(); }

@@ -14,11 +14,11 @@
 #![recursion_limit = "128"]
 
 use std::borrow::Cow;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::convert::TryInto;
 use std::iter;
 use std::mem;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
@@ -281,6 +281,9 @@ struct ConnectedConnection {
 	client: client::Client,
 	cur_return_code: u16,
 	cur_filetransfer_id: u16,
+	/// The transfers we asked for and the server has not started yet: if it is an upload, and its
+	/// number.
+	asked_files: HashSet<(bool, u16)>,
 	/// If we are subscribed to the server. This will automatically subscribe to new channels.
 	subscribed: bool,
 	/// If a file stream can be opened, it gets put in here until the tcp
@@ -1152,6 +1155,7 @@ impl Connection {
 						client,
 						cur_return_code: 0,
 						cur_filetransfer_id: 0,
+						asked_files: Default::default(),
 						subscribed: false,
 						filetransfers: Default::default(),
 						connection_time: OffsetDateTime::now_utc(),
@@ -1347,14 +1351,93 @@ fn worth_retrying(error: &Error, ghost: &mut u8) -> bool {
 	}
 }
 
-/// Where the files of a server may be. Most servers announce `0.0.0.0`, the address they listen on, which leads
-/// nowhere on Windows (and to the own machine elsewhere); others an address of their own network.
+/// If an address belongs to the open internet, and not to this machine, a home network or a tunnel
+/// into one.
+fn is_public(ip: IpAddr) -> bool {
+	match ip.to_canonical() {
+		IpAddr::V4(ip) => {
+			let [a, b, c, _] = ip.octets();
+			!(matches!(a, 0 | 10 | 127 | 224..=255)
+				|| (a == 100 && b & 0xc0 == 64)
+				|| (a == 198 && b & 0xfe == 18)
+				|| (a, b, c) == (192, 0, 0)
+				|| ip.is_private()
+				|| ip.is_link_local())
+		}
+		// 2002::/16 and 2001::/32 carry an IPv4 address
+		IpAddr::V6(ip) => {
+			let s = ip.segments();
+			s[0] & 0xe000 == 0x2000 && s[0] != 0x2002 && (s[0], s[1]) != (0x2001, 0)
+		}
+	}
+}
+
+/// The address this machine would have for a peer. Nothing is sent for that.
+fn local_ip(peer: IpAddr) -> Option<IpAddr> {
+	let any: IpAddr =
+		if peer.is_ipv4() { Ipv4Addr::UNSPECIFIED.into() } else { Ipv6Addr::UNSPECIFIED.into() };
+	let socket = std::net::UdpSocket::bind((any, 0)).ok()?;
+	socket.connect((peer, 9)).ok()?;
+	Some(socket.local_addr().ok()?.ip())
+}
+
+/// If two addresses belong to the same machine or, with IPv6, to the same house: there every device
+/// has a public address, and all share the first half.
+fn same_house(a: IpAddr, b: IpAddr) -> bool {
+	match (a.to_canonical(), b.to_canonical()) {
+		(IpAddr::V6(a), IpAddr::V6(b)) => a.segments()[..4] == b.segments()[..4],
+		(a, b) => a == b,
+	}
+}
+
+/// The announced address of the files, unless it leads to the user's own machine or house.
+fn away_from_home(
+	announced: Option<IpAddr>, local: impl Fn(IpAddr) -> Option<IpAddr>,
+) -> Option<IpAddr> {
+	let ip = announced?.to_canonical();
+	(!local(ip).is_some_and(|l| same_house(l, ip))).then_some(ip)
+}
+
+/// Where the files of a server may be: at the public address it announces, and at the server itself.
+/// Most servers announce `0.0.0.0`, the address they listen on; others one of their own network,
+/// which here would be a stranger in the network of the user. A server at home is found by its own
+/// address.
 fn file_places(announced: Option<IpAddr>, server: IpAddr) -> Vec<IpAddr> {
-	let mut places: Vec<_> = announced.filter(|ip| !ip.is_unspecified()).into_iter().collect();
-	if !places.contains(&server) {
+	let mut places: Vec<_> = announced.filter(|ip| is_public(*ip)).into_iter().collect();
+	if !places.iter().any(|ip| ip.to_canonical() == server.to_canonical()) {
 		places.push(server);
 	}
 	places
+}
+
+/// Keys are one short word. Anything else could be a command for another program.
+fn is_file_key(key: &str) -> bool {
+	(1..=128).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_graphic())
+}
+
+/// The file transfer a command asks for: if it is an upload, and its number.
+fn asks_for_file(cmd: &OutCommand) -> Option<(bool, u16)> {
+	let (name, args) = CommandParser::new(cmd.0.content());
+	let up = match name {
+		b"ftinitupload" => true,
+		b"ftinitdownload" => false,
+		_ => return None,
+	};
+	args.filter_map(|a| if let CommandItem::Argument(a) = a { Some(a) } else { None })
+		.find(|a| a.name() == b"clientftfid")
+		.and_then(|a| a.value().get_parse::<tsproto_packets::Error, _>().ok())
+		.map(|id| (up, id))
+}
+
+/// Opens a transfer: the key is the first thing the server wants to hear.
+async fn file_open(places: Vec<IpAddr>, port: u16, key: String) -> Result<TcpStream> {
+	if !is_file_key(&key) {
+		return Err(Error::FiletransferIo(std::io::ErrorKind::InvalidData.into()));
+	}
+	let mut stream = file_connect(&places, port).await.map_err(Error::FiletransferIo)?;
+	stream.write_all(key.as_bytes()).await.map_err(Error::FiletransferIo)?;
+	stream.flush().await.map_err(Error::FiletransferIo)?;
+	Ok(stream)
 }
 
 async fn file_connect(places: &[IpAddr], port: u16) -> std::io::Result<TcpStream> {
@@ -1383,7 +1466,121 @@ mod file_tests {
 		assert_eq!(file_places(Some(ip("0.0.0.0")), server), [server]);
 		assert_eq!(file_places(Some(ip("::")), server), [server]);
 		assert_eq!(file_places(Some(server), server), [server]);
-		assert_eq!(file_places(Some(ip("10.0.0.2")), server), [ip("10.0.0.2"), server]);
+		// Files on a public machine of their own
+		assert_eq!(file_places(Some(ip("8.8.8.8")), server), [ip("8.8.8.8"), server]);
+		assert_eq!(file_places(Some(ip("2a01:4f8::1")), server), [ip("2a01:4f8::1"), server]);
+		// A server at home
+		let home = ip("192.168.1.5");
+		assert_eq!(file_places(Some(ip("0.0.0.0")), home), [home]);
+		assert_eq!(file_places(Some(home), home), [home]);
+		// Nobody is sent to another machine of the network, whatever the server is
+		for other in [
+			"127.0.0.1", "10.0.0.2", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1",
+			"224.0.0.1", "255.255.255.255", "0.0.0.1", "::1", "::ffff:127.0.0.1",
+			"::ffff:192.168.1.1", "fe80::1", "fc00::1", "ff02::1", "::127.0.0.1",
+			"64:ff9b::c0a8:101", "2002:c0a8:101::1",
+		] {
+			assert_eq!(file_places(Some(ip(other)), server), [server], "{other}");
+			assert_eq!(file_places(Some(ip(other)), home), [home], "{other}");
+		}
+	}
+
+	/// With IPv6 the devices of the user have public addresses, too.
+	#[test]
+	fn files_are_not_in_the_house_of_the_user() {
+		let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+		for (own, announced, home) in [
+			("2a01:4f8:1:2::5", "2a01:4f8:1:2::5", true),
+			("2a01:4f8:1:2::5", "2a01:4f8:1:2:9::1", true),
+			("2a01:4f8:1:2::5", "2a01:4f8:1:3::5", false),
+			("9.9.9.9", "9.9.9.9", true),
+			("9.9.9.9", "::ffff:9.9.9.9", true),
+			("9.9.9.9", "9.9.9.8", false),
+		] {
+			let left = away_from_home(Some(ip(announced)), |_| Some(ip(own)));
+			assert_eq!(left, (!home).then(|| ip(announced)), "{announced}");
+		}
+		assert_eq!(local_ip(ip("127.0.0.1")), Some(ip("127.0.0.1")));
+		assert_eq!(away_from_home(Some(ip("127.0.0.1")), local_ip), None);
+	}
+
+	#[test]
+	fn a_file_key_is_one_word() {
+		assert!(is_file_key("ZmlsZSBrZXkgb2YgYSBzZXJ2ZXI+/w=="));
+		for key in ["", "a b", "GET / HTTP/1.1\r\n\r\n", "a\n", "\u{e9}", &"a".repeat(129)] {
+			assert!(!is_file_key(key), "{:?}", key);
+		}
+	}
+
+	#[test]
+	fn a_transfer_is_known_by_its_command() {
+		let mut cmd = OutCommand::new(
+			tsproto_packets::packets::Direction::C2S,
+			tsproto_packets::packets::Flags::empty(),
+			PacketType::Command,
+			"ftinitdownload",
+		);
+		cmd.write_arg("clientftfid", &7);
+		assert_eq!(asks_for_file(&cmd), Some((false, 7)));
+		let cmd = c2s::OutInitUploadMessage::new(&mut iter::once(c2s::OutInitUploadPart {
+			client_filetransfer_id: 65280,
+			name: "/avatar clientftfid=1".into(),
+			channel_id: ChannelId(0),
+			channel_password: "".into(),
+			overwrite: true,
+			resume: false,
+			size: 1,
+			protocol: 1,
+		}));
+		assert_eq!(asks_for_file(&cmd), Some((true, 65280)));
+	}
+
+	/// The server opens a connection only for a transfer we asked for, and only once.
+	#[test]
+	fn a_transfer_nobody_asked_for_is_ignored() {
+		let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+		rt.block_on(async {
+			let start = |id: u16| {
+				let mut p = OutPacket::new_with_dir(
+					tsproto_packets::packets::Direction::S2C,
+					tsproto_packets::packets::Flags::empty(),
+					PacketType::Command,
+				);
+				let text = format!(
+					"notifystartdownload clientftfid={id} serverftfid=1 ftkey=abc port=1 size=9 \
+					 proto=1"
+				);
+				p.data_mut().extend_from_slice(text.as_bytes());
+				let dir = tsproto_packets::packets::Direction::S2C;
+				InCommandBuf::try_new(dir, p.data_mut().to_vec()).unwrap()
+			};
+			let key = tsproto_types::crypto::EccKeyPrivP256::create();
+			let InMessage::InitServer(init) = crate::tests::parse_msg(crate::tests::INIT) else {
+				panic!()
+			};
+			let mut book = data::Connection::new(key.to_pub(), &init);
+			let socket = Box::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+			let to = "127.0.0.1:9".parse().unwrap();
+			let mut con = ConnectedConnection {
+				client: client::Client::new(to, socket, key),
+				cur_return_code: 0,
+				cur_filetransfer_id: 0,
+				asked_files: Default::default(),
+				subscribed: false,
+				filetransfers: Default::default(),
+				connection_time: OffsetDateTime::now_utc(),
+			};
+			let mut options = Connection::build("127.0.0.1");
+			let mut hear = |con: &mut ConnectedConnection, id| {
+				con.handle_command(&mut book, &mut Default::default(), &mut options, start(id));
+				con.filetransfers.len()
+			};
+			assert_eq!(hear(&mut con, 0), 0);
+			con.download_file(ChannelId(0), "/icon_1", None, None).unwrap();
+			assert_eq!(hear(&mut con, 5), 0);
+			assert_eq!(hear(&mut con, 0), 1);
+			assert_eq!(hear(&mut con, 0), 1);
+		});
 	}
 
 	#[test]
@@ -1498,48 +1695,46 @@ impl ConnectedConnection {
 		} else if let InMessage::FileDownload(msg) = &msg {
 			for msg in msg.iter() {
 				let ft_id = FiletransferHandle(msg.client_filetransfer_id);
-				let (places, port) = (file_places(msg.ip, self.client.address.ip()), msg.port);
-				let key = msg.filetransfer_key.clone();
+				if !self.asked_files.remove(&(false, ft_id.0)) {
+					warn!(id = ft_id.0, "Nobody asked for this download, ignoring");
+					continue;
+				}
+				let places = file_places(
+					away_from_home(msg.ip, local_ip),
+					self.client.address.ip(),
+				);
 				let size = msg.size;
 
-				let fut = Box::new(async move {
-					let key = key;
-					let mut stream =
-						file_connect(&places, port).await.map_err(Error::FiletransferIo)?;
-					stream.write_all(key.as_bytes()).await.map_err(Error::FiletransferIo)?;
-					stream.flush().await.map_err(Error::FiletransferIo)?;
-					Ok(stream)
-				})
-				.map(move |res| match res {
-					Ok(stream) => {
-						StreamItem::FileDownload(ft_id, FileDownloadResult { size, stream })
-					}
-					Err(e) => StreamItem::FiletransferFailed(ft_id, e),
-				});
+				let fut = file_open(places, msg.port, msg.filetransfer_key.clone())
+					.map(move |res| match res {
+						Ok(stream) => {
+							StreamItem::FileDownload(ft_id, FileDownloadResult { size, stream })
+						}
+						Err(e) => StreamItem::FiletransferFailed(ft_id, e),
+					});
 
 				self.filetransfers.push(Box::pin(fut));
 			}
 		} else if let InMessage::FileUpload(msg) = &msg {
 			for msg in msg.iter() {
 				let ft_id = FiletransferHandle(msg.client_filetransfer_id);
-				let (places, port) = (file_places(msg.ip, self.client.address.ip()), msg.port);
-				let key = msg.filetransfer_key.clone();
+				if !self.asked_files.remove(&(true, ft_id.0)) {
+					warn!(id = ft_id.0, "Nobody asked for this upload, ignoring");
+					continue;
+				}
+				let places = file_places(
+					away_from_home(msg.ip, local_ip),
+					self.client.address.ip(),
+				);
 				let seek_position = msg.seek_position;
 
-				let fut = Box::new(async move {
-					let key = key;
-					let mut stream =
-						file_connect(&places, port).await.map_err(Error::FiletransferIo)?;
-					stream.write_all(key.as_bytes()).await.map_err(Error::FiletransferIo)?;
-					stream.flush().await.map_err(Error::FiletransferIo)?;
-					Ok(stream)
-				})
-				.map(move |res| match res {
-					Ok(stream) => {
-						StreamItem::FileUpload(ft_id, FileUploadResult { seek_position, stream })
-					}
-					Err(e) => StreamItem::FiletransferFailed(ft_id, e),
-				});
+				let fut = file_open(places, msg.port, msg.filetransfer_key.clone())
+					.map(move |res| match res {
+						Ok(stream) => {
+							StreamItem::FileUpload(ft_id, FileUploadResult { seek_position, stream })
+						}
+						Err(e) => StreamItem::FiletransferFailed(ft_id, e),
+					});
 
 				self.filetransfers.push(Box::pin(fut));
 			}
@@ -1766,6 +1961,7 @@ impl ConnectedConnection {
 	}
 
 	fn send_command(&mut self, packet: OutCommand) -> Result<()> {
+		self.asked_files.extend(asks_for_file(&packet));
 		self.client.send_packet(packet.into_packet()).map(|_| ()).map_err(Error::SendPacket)
 	}
 

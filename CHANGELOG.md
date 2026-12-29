@@ -1,5 +1,10 @@
 # What is new
 
+## 0.20.3
+- A safer app
+- Servers that ask for a high security level work too
+- A message that could not be sent comes back into the field
+
 ## 0.20.2
 - Notifications beside What’s new: no message gets lost
 - The display over the game stays as long as you see the game

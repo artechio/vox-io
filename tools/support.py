@@ -8,7 +8,7 @@ from pathlib import Path
 
 FILE = Path(__file__).parent.parent / 'support.json'
 SITE = os.environ.get('REYMIT_SITE', 'https://reymit.ir')
-PEOPLE = 60
+PEOPLE, LONG = 60, 80  # so many people, so many letters of a name
 
 
 def ask(secret, need):
@@ -42,7 +42,7 @@ def toman(v):
 def person(t):
     # The overlay puts names into its page as HTML, the app as plain text. Other currencies: the name without a number.
     ours = t.get('currency') in (None, '', 'Toman'); sum_ = t['real_amount'] if t.get('real_amount') is not None else t.get('amount')
-    return {'name': html.unescape(str(t.get('name') or '')).strip(), 'amount': toman(sum_) if ours else 0}
+    return {'name': html.unescape(str(t.get('name') or '')).strip()[:LONG].strip(), 'amount': toman(sum_) if ours else 0}
 
 
 def main():

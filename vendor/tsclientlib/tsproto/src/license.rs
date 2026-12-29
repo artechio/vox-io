@@ -165,7 +165,7 @@ impl Licenses {
 	pub fn parse(data: Vec<u8>) -> Result<Self> { Self::parse_internal(data, true) }
 
 	pub fn parse_internal(data: Vec<u8>, check_expired: bool) -> Result<Self> {
-		let version = data[0];
+		let version = *data.first().ok_or(Error::TooShort(0, "no version"))?;
 		if version != 0 && version != 1 {
 			return Err(Error::UnsupportedVersion(version));
 		}
@@ -513,6 +513,10 @@ impl License {
 				let o = BLOCK_MIN_LEN + 2 + p;
 				let len = data[o];
 				let len_usize = len as usize;
+				let cut = || Error::TooShort(len_usize, "cut off TS5 license property");
+				if len < 2 {
+					return Err(cut());
+				}
 				let id = data[o + 1];
 				let typ = data[o + 2];
 
@@ -520,7 +524,7 @@ impl License {
 				if let Some(expected) = match typ {
 					// String, check that it is null-terminated
 					0 => {
-						if data[o + len_usize] != 0 {
+						if data.get(o + len_usize) != Some(&0) {
 							return Err(Error::NonterminatedString);
 						}
 						None
@@ -540,14 +544,17 @@ impl License {
 							return Err(Error::WrongPropertyType { id, expected: 1, actual: typ });
 						}
 						Ok(LicenseProperty::Unknown1(
-							(&data[o + 3..o + 3 + 4]).read_be().map_err(Error::Deserialize)?,
+							data.get(o + 3..o + 3 + 4)
+								.ok_or_else(cut)?
+								.read_be()
+								.map_err(Error::Deserialize)?,
 						))
 					}
 					2 => {
 						if typ != 0 {
 							return Err(Error::WrongPropertyType { id, expected: 0, actual: typ });
 						}
-						let s = str::from_utf8(&data[o + 3..o + len_usize])
+						let s = str::from_utf8(data.get(o + 3..o + len_usize).ok_or_else(cut)?)
 							.map_err(Error::DeserializeString)?;
 						Ok(LicenseProperty::Issuer(s))
 					}
@@ -556,11 +563,15 @@ impl License {
 							return Err(Error::WrongPropertyType { id, expected: 1, actual: typ });
 						}
 						Ok(LicenseProperty::MaxClients(
-							(&data[o + 3..o + 3 + 4]).read_be().map_err(Error::Deserialize)?,
+							data.get(o + 3..o + 3 + 4)
+								.ok_or_else(cut)?
+								.read_be()
+								.map_err(Error::Deserialize)?,
 						))
 					}
 					_ => {
-						Ok(LicenseProperty::Unknown { id, typ, data: &data[o + 3..o + len_usize] })
+						let data = data.get(o + 3..o + len_usize).unwrap_or_default();
+						Ok(LicenseProperty::Unknown { id, typ, data })
 					}
 				}
 			}))
@@ -852,6 +863,25 @@ mod tests {
 		Licenses::parse_ignore_expired(BASE64_STANDARD.decode("AQA1hUFJiiSs0wFXkYuPUJVcDa6XCrZTcsvkB0\
 			Ffzz4CmwIITRXgCqeTYAcAAAAgQW5vbnltb3VzAACiIBip9hQaK6P3QhwOJs/BkPn0i\
 			oyIDPaNgzJ6M8x0kiAJf4hxCYAxMQ==").unwrap()).unwrap();
+	}
+
+	#[test]
+	fn a_cut_off_license_is_an_error() {
+		let whole = BASE64_STANDARD.decode("AQAuio9ZxThXKE+hmzQyzBRedysp9\
+			79JBTv2xP3s2oCkiAgQI70AE+YkAAcBBgMBAAAABQBoazM313063zaipPTH06zrXc91ch3huB\
+			YrUET9sEbz1CATKgK8EyqrfA==").unwrap();
+		assert!(matches!(Licenses::parse(vec![]), Err(Error::TooShort(..))));
+		for len in 0..whole.len() {
+			let _ = Licenses::parse_ignore_expired(whole[..len].to_vec());
+		}
+		// Every length, id and type of a property can be read or refused
+		for i in 0..7 * 5 * 5 {
+			let (len, id, typ) = (i / 25, i / 5 % 5, i % 5);
+			let mut data = whole[1..1 + BLOCK_MIN_LEN].to_vec();
+			data.extend_from_slice(&[7, 1, len, id, typ, 0, 0, 0, 0, 0]);
+			let license = License::parse(&data).unwrap();
+			let _ = license.is_valid(&data[..license.len]);
+		}
 	}
 
 	#[test]

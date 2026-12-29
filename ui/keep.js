@@ -113,6 +113,6 @@ let muteSaid = 0;
 function talkKey() { if (!muted || !state || Date.now() - muteSaid < 8000) return; muteSaid = Date.now(); ring('mute', tr('میکروفونت بسته‌ست')); toast(tr('میکروفونت بسته‌ست؛ اول بازش کن')); }
 function onNoKeys({ name }) {
   if (!Object.values(prefs.keys).some(Boolean) && !prefs.pads.some(p => p.key)) return;
-  const t = name ? tr('{0} با دسترسی مدیر ویندوز بازه؛ کلیدهات توش کار نمی‌کنن. Vox I/O رو هم با Run as administrator باز کن', iso(name)) : tr('این برنامه با دسترسی مدیر ویندوز بازه؛ کلیدهات توش کار نمی‌کنن. Vox I/O رو هم با Run as administrator باز کن');
+  const t = name ? tr('{0} با دسترسی مدیر ویندوز بازه؛ کلیدهات توش کار نمی‌کنن. اگه می‌شه بدون Run as administrator بازش کن، یا میکروفون رو بذار روی «وقتی حرف می‌زنم»', iso(name)) : tr('این برنامه با دسترسی مدیر ویندوز بازه؛ کلیدهات توش کار نمی‌کنن. اگه می‌شه بدون Run as administrator بازش کن، یا میکروفون رو بذار روی «وقتی حرف می‌زنم»');
   toast(t); if (state) note('channel', t, 'mic'); if (prefs.notify.win) winNote(tr('کلیدهات این‌جا کار نمی‌کنن'), t);
 }

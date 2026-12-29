@@ -112,8 +112,9 @@ You get `dist\VoxIO-Setup.exe`.
 | `ui` | The interface: plain HTML, CSS and JavaScript, no framework, no build step |
 | `docs` | The page behind an invite link |
 | `vendor/tsclientlib` | A patched copy of [tsclientlib](https://github.com/ReSpeak/tsclientlib) |
-| `vendor/symphonia-codec-aac` | A patched copy of the AAC decoder of [Symphonia](https://github.com/pdeljanov/Symphonia) (MPL-2.0) |
+| `vendor/symphonia-*` | Patched copies of parts of [Symphonia](https://github.com/pdeljanov/Symphonia) (MPL-2.0) |
 | `test` | Interface checks against a stand-in server |
+| `tools` | Scripts for releases. After a change of `Cargo.lock`, `python3 tools/licences.py` writes [LICENSES.txt](LICENSES.txt) anew |
 | `brand` | The logo as equations, and the pictures on this page |
 
 Want to help? Start with [CONTRIBUTING](CONTRIBUTING.md). Found a security problem? See [SECURITY](SECURITY.md).

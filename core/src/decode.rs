@@ -1,8 +1,10 @@
 //! File / stream decoding to 48 kHz interleaved stereo.
 use crate::dsp::Resampler;
 use anyhow::{anyhow, bail, Result};
+use std::cell::Cell;
 use std::io::{Read, Seek, SeekFrom};
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}, Arc, Mutex};
 use symphonia::core::{
@@ -32,6 +34,20 @@ impl MediaSource for HttpSource {
     fn byte_len(&self) -> Option<u64> { None }
 }
 
+thread_local! { /** This thread is reading a sound. */ static INSIDE: Cell<bool> = const { Cell::new(false) }; }
+/// The decoders panic at many places when a file or a radio is damaged. That is the end of this sound and not of the talk: `None`.
+fn guard<T>(f: impl FnOnce() -> T) -> Option<T> {
+    let was = INSIDE.replace(true); let r = catch_unwind(AssertUnwindSafe(f)); INSIDE.set(was); r.ok() // whoever gets `None` must not use what `f` was working on again
+}
+/// A panic anywhere else ends the app at once, as `panic = "abort"` would: a thread that is gone alone leaves half an app and locks nobody can open.
+pub fn only_there() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| { let old = std::panic::take_hook(); std::panic::set_hook(Box::new(move |i| {
+        if INSIDE.try_with(Cell::get).unwrap_or(false) { tracing::warn!("a damaged sound, line {}", i.location().map_or(0, |l| l.line())); return; }
+        old(i); if !cfg!(debug_assertions) { std::process::abort(); }
+    })); });
+}
+
 pub struct Source {
     fmt: Box<dyn FormatReader>,
     dec: Box<dyn Decoder>,
@@ -45,6 +61,8 @@ pub struct Source {
     pub loose: bool,
     /// New beginnings within the file since the last sound.
     anew: u32,
+    /// The decoder fell over it: nothing more comes.
+    dead: bool,
 }
 /// The track that can be heard, how long it is, and what decodes it.
 fn sound(fmt: &dyn FormatReader) -> Result<(u32, Option<f32>, Box<dyn Decoder>)> {
@@ -61,7 +79,7 @@ impl Source {
     pub fn open(loc: &str) -> Result<Self> { Self::probe(loc, symphonia::default::get_probe(), None, Leash::default()) }
     /// A song for the bot, given up as soon as `stop` is set. `care`: a stranger named it.
     pub fn song(loc: &str, care: bool, stop: Arc<AtomicBool>) -> Result<Self> { let l = Leash { stop, ..Default::default() }; if care { Self::stranger(loc, l) } else { Self::probe(loc, symphonia::default::get_probe(), None, l) } }
-    /// A link somebody wrote into the chat. Only MP3, since broken files of the other kinds can bring the whole app down, and only from the
+    /// A link somebody wrote into the chat. Only MP3, the kind least can go wrong with, and only from the
     /// internet: nobody gets to knock at this computer or at the others in the house that way. (Many routers answer inside to the address they have
     /// outside, too; that one cannot be known here.)
     fn stranger(loc: &str, l: Leash) -> Result<Self> { if !is_url(loc) { bail!("not a link"); } Self::probe(loc, &mp3(), Some(outside), l) }
@@ -85,9 +103,8 @@ impl Source {
             Box::new(std::fs::File::open(loc)?)
         };
         let mss = MediaSourceStream::new(src, Default::default());
-        let fmt = probe.format(&hint, mss, &Default::default(), &MetadataOptions::default())?.format;
-        let (track, duration, dec) = sound(&*fmt)?;
-        Ok(Self { track, dec, fmt, rs: None, leash, duration, live: radio, loose: !sized && !radio, anew: 0 })
+        let (fmt, (track, duration, dec)) = guard(|| -> Result<_> { let fmt = probe.format(&hint, mss, &Default::default(), &MetadataOptions::default())?.format; let s = sound(&*fmt)?; Ok((fmt, s)) }).ok_or_else(|| anyhow!("not-audio"))??;
+        Ok(Self { track, dec, fmt, rs: None, leash, duration, live: radio, loose: !sized && !radio, anew: 0, dead: false })
     }
     /// Whether `next` said no because the line broke off.
     pub fn broke(&self) -> bool { self.leash.broke.load(Relaxed) && !self.leash.stop.load(Relaxed) }
@@ -99,19 +116,24 @@ impl Source {
 
     /// Goes on from there, or says that it cannot; then it has to be opened again. Where it is now, in seconds.
     pub fn seek(&mut self, to: f32) -> Option<f32> {
-        if self.duration.is_some_and(|d| to >= d) { return None; }
+        if self.dead || self.duration.is_some_and(|d| to >= d) { return None; }
+        guard(|| self.go(to)).unwrap_or_else(|| { self.dead = true; None })
+    }
+    fn go(&mut self, to: f32) -> Option<f32> {
         self.leash.far.store(true, Relaxed); let at = self.fmt.seek(SeekMode::Accurate, SeekTo::Time { time: Time::from(f64::from(to)), track_id: Some(self.track) }); self.leash.far.store(false, Relaxed); self.leash.dry.store(0, Relaxed); let at = at.ok()?; self.dec.reset(); self.rs = None;
         let t = self.fmt.tracks().iter().find(|t| t.id == self.track)?; Some(t.codec_params.time_base.map_or(to, |b| { let t = b.calc_time(at.actual_ts); t.seconds as f32 + t.frac as f32 }))
     }
 
     /// Appends decoded audio; `false` at the end.
-    pub fn next(&mut self, out: &mut Vec<f32>) -> bool {
+    pub fn next(&mut self, out: &mut Vec<f32>) -> bool { !self.dead && guard(|| self.more(out)).unwrap_or_else(|| { self.dead = true; false }) }
+    fn more(&mut self, out: &mut Vec<f32>) -> bool {
         loop {
             if self.leash.stop.load(Relaxed) { return false; }
             let p = match self.fmt.next_packet() { Ok(p) => p, Err(SErr::ResetRequired) if self.again() => continue, Err(_) => return false };
             if p.track_id() != self.track { continue; }
             let a = match self.dec.decode(&p) { Ok(a) => a, Err(SErr::DecodeError(_)) => continue, Err(SErr::ResetRequired) => if self.again() { continue } else { return false }, Err(_) => return false };
             let spec = *a.spec();
+            if spec.rate < 1000 { return false; } // no sound has that, and a second of it would become minutes
             let ch = spec.channels.count().max(1);
             let mut sb = SampleBuffer::<f32>::new(a.capacity() as u64, spec);
             sb.copy_interleaved_ref(a);
@@ -128,7 +150,7 @@ impl Source {
 
 /// Whole clip for the soundboard, at most `max_s` seconds.
 pub fn load_clip(path: &str, max_s: usize) -> Result<Vec<f32>> { whole(Source::open(path)?, max_s) }
-/// The same for a file of a stranger: nothing but MP3 is even looked at. Broken files of the other kinds can bring the whole app down.
+/// The same for a file of a stranger: nothing but MP3 is even looked at, the kind least can go wrong with.
 pub fn load_mp3(path: &str, max_s: usize) -> Result<Vec<f32>> {
     whole(Source::probe(path, &mp3(), None, Leash::default())?, max_s)
 }
@@ -201,15 +223,43 @@ mod tests {
         f[9] = 0x01; f[10] = 0x80; // some bands, or there would be no sections at all (bits 19 to 24)
         let p = std::env::temp_dir().join("voxio_gap.aac"); std::fs::write(&p, f.repeat(20)).unwrap(); let mut s = Source::open(p.to_str().unwrap()).unwrap(); let mut out = vec![]; while s.next(&mut out) {}
     }
+    /// Heads of real kinds with one thing in them that is not true. Each made the decoder panic, or ask for more memory than there is.
+    #[test]
+    fn a_damaged_file_does_not_end_the_app() {
+        only_there(); let p = std::env::temp_dir().join(format!("voxio_bad_{}", std::process::id())); let bad = |b: &[u8], n: &str| { std::fs::write(&p, b).unwrap(); assert!(load_clip(p.to_str().unwrap(), 5).is_err(), "{n}"); };
+        let wav = |rate: u32| { let mut w = b"RIFF\x64\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec(); w.extend(rate.to_le_bytes()); w.extend(b"\0\0\0\0\x02\0\x10\0data\x40\0\0\0"); w.extend([1; 64]); w }; bad(&wav(0), "no rate"); bad(&wav(1), "one sample a second");
+        let atom = |n: &[u8], b: Vec<u8>| { let mut a = (b.len() as u32 + 8).to_be_bytes().to_vec(); a.extend(n); a.extend(b); a };
+        for (n, size) in [("stco", 4), ("co64", 8), ("stts", 8), ("stsc", 12), ("stsz", 4)] {
+            let mut t = vec![0; if n == "stsz" { 8 } else { 4 }]; t.extend([0xff; 4]); t.extend(vec![0; size]); let mut b = atom(b"ftyp", b"M4A \0\0\0\0".to_vec()); b.extend(atom(b"moov", atom(b"trak", atom(b"mdia", atom(b"minf", atom(b"stbl", atom(n.as_bytes(), t))))))); bad(&b, n);
+        }
+        // The first codebook of a Vorbis stream: 512 dimensions, 2^23 entries, all with codes of 23 bits, and a table of every value. (Without the limit a release build asks for 16 GB here.)
+        let one = include_bytes!("../model/tone.ogg"); let i = one.windows(3).position(|w| w == b"BCV").unwrap() + 3; let mut b = one.to_vec(); let mut at = 0;
+        for (n, v) in [(16, 512u32), (24, 1 << 23), (1, 1), (5, 22), (24, 1 << 23), (4, 2), (32, 0), (32, 0), (5, 0)] { for k in 0..n { let (x, bit) = (&mut b[i + at / 8], at % 8); *x = *x & !(1 << bit) | ((v >> k & 1) as u8) << bit; at += 1; } } seal(&mut b, 0); bad(&b, "codebook");
+        let _ = std::fs::remove_file(p);
+    }
+    /// What panics is over, says so at once when it is asked again, and leaves the thread as it was.
+    #[test]
+    fn a_decoder_that_falls_over_is_not_asked_again() {
+        struct Falls(u32); impl FormatReader for Falls {
+            fn try_new(_: MediaSourceStream, _: &symphonia::core::formats::FormatOptions) -> symphonia::core::errors::Result<Self> { unreachable!() } fn cues(&self) -> &[symphonia::core::formats::Cue] { &[] } fn metadata(&mut self) -> symphonia::core::meta::Metadata<'_> { unreachable!() }
+            fn seek(&mut self, _: SeekMode, _: SeekTo) -> symphonia::core::errors::Result<symphonia::core::formats::SeekedTo> { panic!() } fn tracks(&self) -> &[symphonia::core::formats::Track] { &[] } fn next_packet(&mut self) -> symphonia::core::errors::Result<symphonia::core::formats::Packet> { self.0 += 1; assert!(self.0 < 2); panic!() } fn into_inner(self: Box<Self>) -> MediaSourceStream { unreachable!() }
+        }
+        only_there(); let p = std::env::temp_dir().join(format!("voxio_falls_{}.wav", std::process::id())); write_wav(&p, &[0.1; 9600], 2).unwrap(); let open = || { let mut s = Source::open(p.to_str().unwrap()).unwrap(); s.fmt = Box::new(Falls(0)); s };
+        let mut s = open(); let mut out = vec![]; assert!(!s.next(&mut out) && !s.next(&mut out) && s.seek(0.0).is_none() && !INSIDE.get()); let mut s = open(); assert!(s.seek(0.0).is_none() && !s.next(&mut out)); let _ = std::fs::remove_file(p);
+    }
+    /// Another number for the stream (`other`), and the sum over every page put right.
+    fn seal(b: &mut [u8], other: u8) {
+        let mut i = 0; while i < b.len() {
+            let head = 27 + b[i + 26] as usize; let end = i + head + b[i + 27..i + head].iter().map(|v| *v as usize).sum::<usize>(); b[i + 14] ^= other; b[i + 22..i + 26].fill(0);
+            let c = b[i..end].iter().fold(0u32, |c, v| (0..8).fold(c ^ ((*v as u32) << 24), |c, _| if c >> 31 == 1 { (c << 1) ^ 0x04c1_1db7 } else { c << 1 })); b[i + 22..i + 26].copy_from_slice(&c.to_le_bytes()); i = end;
+        }
+    }
     /// Two Ogg files in one, as a radio sends them.
     #[test]
     fn a_new_piece_in_the_same_file_goes_on() {
         let one = include_bytes!("../model/tone.ogg"); let p = std::env::temp_dir().join("voxio_two.ogg"); let mut two = one.to_vec();
         // The second needs a number of its own, or it would be the same piece twice; every page has a sum over all of it.
-        let (mut b, mut i) = (one.to_vec(), 0); while i < b.len() {
-            let head = 27 + b[i + 26] as usize; let end = i + head + b[i + 27..i + head].iter().map(|v| *v as usize).sum::<usize>(); b[i + 14] ^= 1; b[i + 22..i + 26].fill(0);
-            let c = b[i..end].iter().fold(0u32, |c, v| (0..8).fold(c ^ ((*v as u32) << 24), |c, _| if c >> 31 == 1 { (c << 1) ^ 0x04c1_1db7 } else { c << 1 })); b[i + 22..i + 26].copy_from_slice(&c.to_le_bytes()); i = end;
-        }
+        let mut b = one.to_vec(); seal(&mut b, 1);
         let all = |x: &[u8]| { std::fs::write(&p, x).unwrap(); load_clip(p.to_str().unwrap(), 60).unwrap().len() }; let n = all(one); two.extend(b); let m = all(&two); assert!(n > 40000 && m > n * 19 / 10, "{n} {m}");
     }
     #[test]

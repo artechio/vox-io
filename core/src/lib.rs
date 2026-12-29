@@ -91,7 +91,7 @@ fn first(x: &[f32]) -> Vec<f32> {
 }
 impl Engine {
     pub fn new(cfg: AudioCfg, voice: voicecmd::Voice, kept: keep::Keep, emit: Emit) -> Arc<Self> {
-        let sh = Shared::new(cfg);
+        decode::only_there(); let sh = Shared::new(cfg);
         let _ = sh.emit.set(emit.clone());
         *sh.voice.lock().unwrap() = voice;
         { let c = sh.cfg.lock().unwrap().clone(); hear(&sh, &c); }

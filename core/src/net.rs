@@ -132,10 +132,14 @@ pub fn ordered(chs: &HashMap<ChannelId, data::Channel>) -> Vec<(ChannelId, u32)>
 }
 
 const ICON_MAX: u64 = 1 << 20;
-/// A picture the page may show, or nothing. The type is read from the bytes, never taken from the server.
+/// Pixels a side: an icon is drawn small, and the server may change it often.
+const ICON_SIDE: u32 = 1024;
+const ICON_REST: Duration = Duration::from_secs(5);
+/// A picture the page may show, or nothing. The type is read from the bytes, never taken from the server, and so is the size.
 pub fn picture(b: &[u8]) -> Option<String> {
     use base64::Engine;
     let t = if b.starts_with(b"\x89PNG\r\n\x1a\n") { "png" } else if b.starts_with(b"\xff\xd8\xff") { "jpeg" } else if b.starts_with(b"GIF8") { "gif" } else { return None };
+    if !crate::face::fits(b) { return None; }
     Some(format!("data:image/{t};base64,{}", base64::engine::general_purpose::STANDARD.encode(b)))
 }
 
@@ -254,16 +258,19 @@ impl Line {
 
 /// The icon of the server: fetched with every connection and whenever it changes. One that was taken away, or whose file is gone, goes here too.
 #[derive(Default)]
-struct Sign { id: u16, icon: Option<u32>, msg: Option<tsclientlib::MessageHandle> }
+struct Sign { id: u16, icon: Option<u32>, msg: Option<tsclientlib::MessageHandle>, at: Option<std::time::Instant> }
 impl Sign {
     fn look(&mut self, con: &mut tsclientlib::Connection, emit: &Emit, address: &str) {
         let Ok(now) = con.get_state().map(|s| s.server.icon.0) else { return }; if self.icon == Some(now) { return; }
+        if now >= 1000 && !self.due() { return; }
         self.icon = Some(now); self.msg = None; self.id = self.id % 1000 + 1;
         // Below 1000 are pictures that come with the official client, not files on the server.
         if now < 1000 { emit("icon", json!({ "address": address, "data": null })); return; }
         let r = c2s::OutInitDownloadMessage::new(&mut std::iter::once(c2s::OutInitDownloadPart { client_filetransfer_id: self.id, name: format!("/icon_{now}").into(), channel_id: ChannelId(0), channel_password: "".into(), seek_position: 0, protocol: 1 })).send_with_result(con);
         match r { Ok(m) => self.msg = Some(m), Err(e) => tracing::warn!("server icon: {e}") }
     }
+    /// One file in a while; the next look brings what changed meanwhile.
+    fn due(&mut self) -> bool { let due = self.at.is_none_or(|t| t.elapsed() >= ICON_REST); if due { self.at = Some(std::time::Instant::now()); } due }
     /// Only a file that is not there takes the icon away; a transfer that failed says nothing about it.
     fn failed(&self, code: tsclientlib::TsError, emit: &Emit, address: &str) {
         use tsclientlib::TsError as E; if matches!(code, E::Ok | E::FileTransferComplete) { return; }
@@ -364,7 +371,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                     tokio::spawn(async move {
                         let mut b = vec![];
                         let r = tokio::time::timeout(Duration::from_secs(15), f.stream.take(f.size.min(ICON_MAX)).read_to_end(&mut b)).await;
-                        if let (Ok(Ok(_)), true, Some(p)) = (r, b.len() as u64 == f.size, picture(&b)) { emit("icon", json!({ "address": address, "data": p })); }
+                        if let (Ok(Ok(_)), true, Some(p)) = (r, b.len() as u64 == f.size && crate::face::within(&b, ICON_SIDE), picture(&b)) { emit("icon", json!({ "address": address, "data": p })); }
                     });
                 }
                 Some(Ok(StreamItem::MessageResult(h, r))) if asked == Some(h) => { asked = None; match r {
@@ -421,7 +428,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
             },
             Some(d) = frx.recv() => faces.done(d, &mut con, &emit),
             Some(d) = srx.recv() => shots.done(d, &mut con, &req.address, &emit),
-            _ = pics.tick() => if up { if asked.is_none() && refused > 0 { wait = wait.saturating_sub(1); if wait == 0 { if let Ok(h) = say_mutes(&mut con, &sh, &away) { asked = Some(h); told = mutes(); } } } desk.look(&con, &emit); shots.tick(&mut con, &emit); let mine = sh.face.lock().unwrap().clone(); faces.tick(&mut con, &mine, &emit) },
+            _ = pics.tick() => if up { if asked.is_none() && refused > 0 { wait = wait.saturating_sub(1); if wait == 0 { if let Ok(h) = say_mutes(&mut con, &sh, &away) { asked = Some(h); told = mutes(); } } } desk.look(&con, &emit); sign.look(&mut con, &emit, &req.address); shots.tick(&mut con, &emit); let mine = sh.face.lock().unwrap().clone(); faces.tick(&mut con, &mine, &emit) },
             _ = log.tick() => voice.report(&sh),
             _ = tick.tick() => {
                 voice.peak = voice.peak.max(f32::from_bits(sh.mic_db.load(Relaxed)));
@@ -574,8 +581,14 @@ fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(
 mod tests {
     #[test]
     fn only_real_pictures_reach_the_page() {
-        assert!(super::picture(b"\x89PNG\r\n\x1a\nabc").unwrap().starts_with("data:image/png;base64,iVBORw0KGgph"));
-        for b in [&b"<svg onload=x>"[..], b"<html>", b""] { assert!(super::picture(b).is_none()); }
+        let png = |side: u32| [&b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"[..], &side.to_be_bytes(), &side.to_be_bytes()].concat();
+        assert!(super::picture(&png(64)).unwrap().starts_with("data:image/png;base64,iVBORw0KGgo"));
+        for b in [&b"<svg onload=x>"[..], b"<html>", b"", b"\x89PNG\r\n\x1a\nabc", &png(23000)] { assert!(super::picture(b).is_none()); }
+    }
+    #[test]
+    fn the_icon_is_fetched_once_in_a_while() {
+        let mut s = super::Sign::default(); assert!(s.due() && !s.due());
+        s.at = std::time::Instant::now().checked_sub(super::ICON_REST); assert!(s.due());
     }
     /// Coming into view is not connecting, and leaving it is not leaving the server.
     #[test]

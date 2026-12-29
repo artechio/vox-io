@@ -33,7 +33,7 @@ pub struct Shots { told: Vec<Told>, line: VecDeque<Job>, now: Option<Now>, next:
 pub fn read(url: &str) -> Result<Vec<u8>, String> {
     use base64::Engine;
     let b = base64::engine::general_purpose::STANDARD.decode(url.split_once(";base64,").ok_or("not a picture")?.1).map_err(|e| e.to_string())?;
-    if b.len() as u64 > MAX || !face::fits(&b) || picture(&b).is_none() { return Err("not a picture".into()); }
+    if b.len() as u64 > MAX || picture(&b).is_none() { return Err("not a picture".into()); }
     Ok(b)
 }
 fn kind(b: &[u8]) -> &'static str { if b.starts_with(b"\x89PNG") { "png" } else if b.starts_with(b"GIF8") { "gif" } else { "jpg" } }
@@ -90,7 +90,7 @@ impl Shots {
         let t = tokio::spawn(async move {
             let mut b = vec![]; if f.size > MAX { let _ = tx.send(Done::Get(id, Err("big"))); return; }
             let ok = tokio::time::timeout(WAIT - Duration::from_secs(3), f.stream.take(f.size).read_to_end(&mut b)).await.is_ok_and(|r| r.is_ok()) && b.len() as u64 == f.size;
-            let _ = tx.send(Done::Get(id, if !ok { Err("io") } else { picture(&b).filter(|_| face::fits(&b)).ok_or("kind") }));
+            let _ = tx.send(Done::Get(id, if !ok { Err("io") } else { picture(&b).ok_or("kind") }));
         }); n.task = Some(Task(t.abort_handle())); None
     }
     pub fn failed(&mut self, id: FiletransferHandle, e: &Error, con: &mut Connection, address: &str, emit: &Emit) -> bool {

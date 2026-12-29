@@ -37,7 +37,7 @@ pub enum MusicCmd {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Song { pub loc: String, pub by: String, pub name: String, /** Named by somebody else, so it is opened with care. */ pub care: bool,
-    /// A program from an earlier day: it is heard again only when the owner says so, never because its turn came or somebody wrote `!play`.
+    /// A program from an earlier day, or one that was paused or left: it is heard again only when the owner says so, never because its turn came or somebody wrote `!play`.
     #[serde(skip)] pub ask: bool }
 /// Who writes in the chat.
 #[derive(Clone, Default)]
@@ -205,18 +205,20 @@ impl Player {
     pub fn kept(&self) -> Kept { Kept { queue: self.queue.clone(), cur: self.cur, pos: self.pos, playing: self.playing || self.held, repeat: self.repeat } }
     /// From here, past what only the owner may start.
     pub fn start(&mut self, mut i: usize) { while self.queue.get(i).is_some_and(|s| s.ask) { i += 1; } self.begin(i, None, false) }
-    /// The same from the owner's own window: the song it leads to may be a program of an earlier day.
+    /// Every program but the one that is heard right now needs the owner to be heard again.
+    fn shut(&mut self) { let on = self.cur.filter(|_| self.playing); for (i, s) in self.queue.iter_mut().enumerate() { if Some(i) != on && apps::parse(&s.loc).is_some() { s.ask = true; } } }
+    /// The same from the owner, in the window or in the chat: the song it leads to may be such a program.
     pub fn order(&mut self, c: MusicCmd) {
-        let i = match &c { MusicCmd::Toggle if self.cur.is_none() => Some(0), MusicCmd::Next => Some(self.cur.map_or(0, |c| c + 1)), MusicCmd::Prev => self.cur.map(|c| c.saturating_sub(1)), MusicCmd::Jump { index } => Some(*index), _ => None };
+        let i = match &c { MusicCmd::Toggle => Some(self.cur.unwrap_or(0)), MusicCmd::Next => { let n = self.cur.map_or(0, |c| c + 1); Some(if n >= self.queue.len() && self.repeat { 0 } else { n }) } MusicCmd::Prev => { let c = self.cur.unwrap_or(0); Some(if self.pos > 3.0 { c } else { c.saturating_sub(1) }) } MusicCmd::Jump { index } => Some(*index), _ => None };
         if let Some(s) = i.and_then(|i| self.queue.get_mut(i)) { s.ask = false; } self.apply(c);
     }
     fn begin(&mut self, i: usize, from: Option<f32>, hard: bool) {
         self.stop.store(true, Relaxed);
         self.rx = None; self.early = None; self.held = false; self.opening = false; self.waiting = false; self.still = 0; self.pos = 0.0; self.dur = None; self.dirty = true; self.votes.clear();
-        if i >= self.queue.len() { self.cur = None; self.playing = false; return; }
+        if i >= self.queue.len() { self.cur = None; self.playing = false; self.shut(); return; }
         self.stop = Default::default();
         self.rx = Some(decode(self.queue[i].loc.clone(), self.queue[i].care, from, hard, self.stop.clone()));
-        self.waiting = apps::parse(&self.queue[i].loc).is_some(); self.opening = !self.waiting; self.cur = Some(i); self.playing = true;
+        self.waiting = apps::parse(&self.queue[i].loc).is_some(); self.opening = !self.waiting; self.cur = Some(i); self.playing = true; self.shut();
     }
     /// Only where the length is known: not in a program or a radio. Paused stays paused, and who voted for the next song still did.
     fn seek(&mut self, to: f32) {
@@ -309,15 +311,22 @@ impl Player {
         let Some(p) = file else { return format!("{} {}", self.t("Not found:", "پیدا نشد:"), tidy(words)) };
         match self.room(who) { Ok(()) => self.put(p.to_string_lossy().into_owned(), false, who), Err(e) => e }
     }
+    /// A button pressed from the chat. A program that stands still stays silent for everybody but the owner, who may be watching something private there by now.
+    fn told(&mut self, who: &Who, c: MusicCmd) -> Say {
+        if who.owner { self.order(c); return Say::Nothing; }
+        if matches!(c, MusicCmd::Toggle) && self.cur.is_some_and(|c| self.queue[c].ask) { return Say::Text(self.t("Only the one who brought me can switch the sound of a program on.", "صدای برنامه رو فقط کسی که من رو آورده می‌تونه روشن کنه.")); }
+        self.apply(c); Say::Nothing
+    }
     /// What people in the channel may do. `ears`: those who listen. Files are only ever named, never given as a path; links are
     /// opened with care (`Source::stranger`), and those of others only when the owner allows it, since the address of this computer shows.
     pub fn chat(&mut self, text: &str, who: &Who, ears: &[String]) -> Say {
         let text = text.trim(); let (word, rest) = text.split_once(char::is_whitespace).unwrap_or((text, "")); let rest = crate::music::bare(rest.trim());
         let number = |s: &str| s.chars().map(|c| match c { '۰'..='۹' => char::from(b'0' + (c as u32 - '۰' as u32) as u8), c => c }).collect::<String>().trim_end_matches(['%', '٪']).parse::<usize>().ok();
+        if !who.owner { self.shut(); }
         let next = self.upcoming(); let own = who.owner || self.cur.is_some_and(|c| self.queue[c].by == who.uid);
         match word.to_lowercase().as_str() {
             "!play" | "!p" | "!add" | "!پخش" => {
-                if rest.is_empty() { if !self.playing { self.apply(MusicCmd::Toggle); } return Say::Nothing; }
+                if rest.is_empty() { return if self.playing { Say::Nothing } else { self.told(who, MusicCmd::Toggle) }; }
                 if let Err(e) = self.room(who) { return Say::Text(e); }
                 if is_url(&rest) {
                     if locked(&rest) { return Say::Text(self.t("That site keeps its music to itself. Send a direct link to an mp3, or the name of a song.", "این سایت آهنگش رو به بات نمی‌ده. لینک مستقیم mp3 بفرست، یا اسم آهنگ رو.")); }
@@ -331,10 +340,10 @@ impl Player {
             }
             "!skip" | "!next" | "!s" | "!بعدی" => {
                 if self.cur.is_none() { return Say::Nothing; } self.votes.retain(|v| ears.contains(v)); self.votes.insert(who.uid.clone()); let need = if ears.len() <= 2 { 1 } else { ears.len().div_ceil(2) };
-                if own || self.votes.len() >= need { self.apply(MusicCmd::Next); return Say::Nothing; }
+                if own || self.votes.len() >= need { return self.told(who, MusicCmd::Next); }
                 Say::Text(if self.rules.fa { format!("⏭ {} از {}؛ بقیه هم ‎!skip بنویسن", self.votes.len(), need) } else { format!("⏭ {} of {}: others write !skip, too", self.votes.len(), need) })
             }
-            "!prev" | "!back" | "!قبلی" => { self.apply(MusicCmd::Prev); Say::Nothing }
+            "!prev" | "!back" | "!قبلی" => self.told(who, MusicCmd::Prev),
             "!seek" | "!ff" | "!برو" => {
                 let (sign, t) = match rest.chars().next() { Some('+') => (1.0, &rest[1..]), Some('-') => (-1.0, &rest[1..]), _ => (0.0, &rest[..]) };
                 let secs = t.trim().split(':').try_fold(0usize, |a, p| a.checked_mul(60)?.checked_add(number(p)?)).filter(|_| t.matches(':').count() < 3);
@@ -345,7 +354,7 @@ impl Player {
                     } None => Say::Text(self.t("Where to? For example !seek 1:30 or !seek +10", "کجا؟ مثلاً ‎!seek 1:30 یا ‎!seek +10")) }
             }
             "!pause" | "!stop" | "!بسه" => { self.playing = false; self.held = false; self.dirty = true; Say::Nothing }
-            "!resume" | "!ادامه" => { if !self.playing { self.apply(MusicCmd::Toggle); } Say::Nothing }
+            "!resume" | "!ادامه" => if self.playing { Say::Nothing } else { self.told(who, MusicCmd::Toggle) },
             "!vol" | "!volume" | "!صدا" => match number(&rest) { Some(v) => { self.apply(MusicCmd::Volume { volume: v.min(100) as f32 / 100.0 }); Say::Nothing } None => Say::Text(format!("{:.0}%", self.volume * 100.0)) },
             "!loop" | "!repeat" | "!تکرار" => { self.repeat = !self.repeat; self.dirty = true; Say::Text(if self.repeat { self.t("🔁 The queue repeats.", "🔁 صف تکرار می‌شه.") } else { self.t("The queue plays once.", "صف یه بار پخش می‌شه.") }) }
             "!shuffle" | "!قاطی" => { self.apply(MusicCmd::Shuffle); Say::Text("🔀".into()) }
@@ -594,10 +603,24 @@ mod tests {
         p.recall(Kept { queue: vec![app("Spotify"), app("Chrome")], cur: Some(0), playing: true, ..Default::default() }); p.wake();
         for _ in 0..30 { assert!(p.frame().is_none()); std::thread::sleep(Duration::from_millis(2)); } assert!(p.cur == Some(0) && p.playing && p.error.is_none());
         // Its turn alone, or a word in the chat, does not bring back a program of an earlier day.
-        assert!(p.waiting && p.view("on", None)["waiting"] == true); p.apply(MusicCmd::Next); assert!(p.cur.is_none()); p.chat("!play", &who("a"), &[]); assert_ne!(p.cur, Some(1)); p.start(0); p.playing = true; p.queue[1].ask = true;
+        assert!(p.waiting && p.view("on", None)["waiting"] == true); p.apply(MusicCmd::Next); assert!(p.cur.is_none()); p.chat("!play", &who("a"), &[]); assert_ne!(p.cur, Some(1)); p.order(MusicCmd::Jump { index: 0 }); assert!(p.cur == Some(0) && p.queue[1].ask);
         let mut q = Player::new(1.0); q.recall(Kept { queue: vec![app("Chrome")], cur: Some(0), playing: false, ..Default::default() }); q.wake(); assert!(q.cur.is_none()); q.chat("!resume", &who("a"), &[]); assert!(q.cur.is_none()); q.order(MusicCmd::Toggle); assert_eq!(q.cur, Some(0));
         p.order(MusicCmd::Next); assert_eq!(pull(&mut p, 1), 0); assert!(p.cur.is_none() && p.error.take().unwrap().starts_with("Chrome"));
         p.apply(MusicCmd::Listen { pid: 5, name: "Spotify".into() }); assert!(p.queue.len() == 2 && p.cur == Some(0) && p.queue[0].loc == "app:5:Spotify"); p.apply(MusicCmd::Listen { pid: 6, name: "VLC".into() }); assert_eq!((p.queue.len(), p.cur), (3, Some(2)));
+    }
+    /// The owner paused a program, went on, or the queue is over: nobody else gets it to sound again, but the owner does, in the window and in the chat.
+    #[test]
+    fn a_program_that_was_left_stays_silent() {
+        let song = || MusicCmd::Add { items: vec![wav("hs_app.wav", 0.2)] }; let new = |more: bool| { let mut p = Player::new(1.0); p.apply(MusicCmd::Listen { pid: 5, name: "Chrome".into() }); if more { p.apply(song()); } assert!(p.playing && p.cur == Some(0)); p };
+        let (a, me) = (who("a"), who("me")); let silent = |p: &Player, t: &str| assert!(!(p.playing && p.cur == Some(0)), "{t}");
+        for t in ["!resume", "!play", "!prev", "!skip"] { for held in [false, true] {
+            for pos in [0.0, 9.0] { for more in [false, true] { let mut p = new(more); p.pos = pos; if held { p.hold(); } else { p.order(MusicCmd::Toggle); } p.chat(t, &a, &ears(2)); p.chat(t, &a, &ears(2)); silent(&p, t); } }
+        } let mut p = new(true); p.order(MusicCmd::Next); assert_eq!(p.cur, Some(1)); p.chat(t, &a, &ears(2)); silent(&p, t); let mut p = new(false); p.order(MusicCmd::Next); assert!(p.cur.is_none()); p.chat(t, &a, &ears(2)); silent(&p, t); }
+        // The queue goes round, whoever wanted that and whenever.
+        for early in [false, true] { let mut p = new(true); if early { p.chat("!loop", &a, &ears(2)); } p.order(MusicCmd::Next); if !early { p.chat("!loop", &a, &ears(2)); } assert_eq!(pull(&mut p, 25), 25); assert!(p.repeat && p.cur == Some(1)); p.order(MusicCmd::Next); assert!(p.cur == Some(0) && p.playing); }
+        let mut p = new(false); assert_eq!((p.chat("!play", &a, &ears(2)), p.playing), (Say::Nothing, true)); p.order(MusicCmd::Toggle); assert!(said(p.chat("!resume", &a, &ears(2))).starts_with("Only the one")); p.order(MusicCmd::Toggle); assert!(p.playing && !p.queue[0].ask);
+        for t in ["!resume", "!play"] { p.chat("!pause", &a, &ears(2)); p.chat("!np", &a, &ears(2)); assert!(!p.playing); p.chat(t, &me, &ears(2)); assert!(p.playing && p.cur == Some(0)); }
+        let mut p = new(true); p.order(MusicCmd::Next); p.chat("!prev", &me, &ears(2)); assert!(p.playing && p.cur == Some(0)); p.hold(); p.chat("!np", &a, &ears(2)); p.arrived(); assert!(p.playing);
     }
     #[test]
     fn many_missing_files_are_not_told_one_by_one() {
