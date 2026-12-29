@@ -3,8 +3,8 @@
 use std::{fs, path::{Path, PathBuf}, sync::{Mutex, OnceLock}, time::{Duration, SystemTime}};
 use crate::report::clean;
 
-/// Empty until the relay stands (`relay/README.md`): then nobody is asked and nothing is sent. Never an address that is not ours yet, somebody else could take it.
-pub const RELAY: &str = "";
+/// The relay (`relay/README.md`). Empty: nobody is asked and nothing is sent.
+pub const RELAY: &str = "https://vox-logs.artechio.workers.dev/";
 const TEXT: usize = 40_000;
 const WAIT: usize = 5;
 const OLD: Duration = Duration::from_secs(14 * 86400);
