@@ -214,6 +214,15 @@ async def layouts(q, a, u):
     # again: all of it is there, so nothing is offered twice
     await g.evaluate("()=>planPage()"); await g.locator('.plan', has_text='Clan').click(); await until_(lambda: g.evaluate("()=>$('#dlg > .acts .go').textContent==='Nothing chosen'"), 'nothing twice'); await g.evaluate("([m,s])=>planUndo(current,m,s)", [[c['cid'] for c in made], [int(x['sgid']) for x in gs]])
     assert [c['cid'] for c in q('channellist')] == before and [x['sgid'] for x in q('servergrouplist')] == old; await a.shut()
+async def fromlink(q, a, u):
+    """A template of Discord by its real link, read by the engine as in the app (needs `cargo build -p voxio-core --example plan_eval` and a way to discord.com)."""
+    import subprocess
+    root = pathlib.Path(__file__).resolve().parent.parent; read = lambda l: subprocess.run([root / 'target/debug/examples/plan_eval', '--json', l], capture_output=True, text=True, timeout=40).stdout.strip(); link = 'https://discord.new/FbwUwRp4j8Es'; g = a.g
+    assert read('https://discord.new/nosuchtemplate1').endswith(': gone'); p = json.loads(read(link)); before = [c['cid'] for c in q('channellist')]
+    await g.evaluate("p=>{window.demoSets=[];window.demoPlans=[];window.demoPlan=()=>p;planPage()}", p); await g.fill('.plink input', link); await g.click('.plink button'); await until_(lambda: g.locator('.rows .aim').count(), 'the template'); print('   ', p['en'], '|', await g.inner_text('#dlg > .acts .go'))
+    await g.locator('.desk .row', has_text='text channels').locator('.sw').click(); print('   ', await g.inner_text('#dlg > .acts .go')); await g.click('#dlg > .acts .go'); await until_(lambda: g.locator('.done').count(), 'done', 60); assert 'ready' in await g.inner_text('.done'), await g.inner_text('.done')
+    made = [c for c in q('channellist') if c['cid'] not in before]; assert [c['channel_name'].split(']')[-1] for c in made] == [r['en'] for r in p['rooms']], [c['channel_name'] for c in made]
+    await g.evaluate("m=>planUndo(current,m,[])", [c['cid'] for c in made]); assert [c['cid'] for c in q('channellist')] == before; await a.shut()
 async def allowed(q, a, u):
     """What an admin allows in a channel: written with the button, read by the other one, and longest as it gets."""
     g, h = a.g, u.g; d = chan(q, 'Dota')['cid']; info = lambda: q(f'channelinfo cid={d}')[0].get('channel_name_phonetic', '')
@@ -400,7 +409,7 @@ async def stopped(q, a, u):
     finally: q('serverstart sid=1'); q('use sid=1')
     for x in (a, u): await until_(lambda: x.g.evaluate("()=>!lost&&!!state"), 'back', 60)
 
-ALL = (channels, drag, groups, roles, watch, chief, pictures, layouts, allowed, files, letters, rules, faces, talking, aims, voice, bot, friends, told, stopped, lost)
+ALL = (channels, drag, groups, roles, watch, chief, pictures, layouts, fromlink, allowed, files, letters, rules, faces, talking, aims, voice, bot, friends, told, stopped, lost)
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files']); q = Query(); q('bandelall'); q('serveredit virtualserver_antiflood_points_needed_ip_block=100000'); a, u = await One().start(b, 'Boss'), await One().start(b, 'Guest'); await a.join(); await u.join()
