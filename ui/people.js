@@ -27,7 +27,7 @@ const personRows = (uid, real, close) => !uid ? [] : [
   kept(uid) ? el('button.text', { onclick: () => { close(); dropPerson(uid); } }, tr('حذف از مخاطبین')) : ''];
 function peopleMenu(uid, at) {
   const c = state?.clients.find(c => c.uid === uid); if (c) return person(c.id, at);
-  const p = $('#pop'), m = prefs.people[uid]; if (!m) return; p.replaceChildren(el('h2', { dir: 'auto' }, m.name || m.was), m.name ? el('p', { dir: 'auto' }, m.was) : '', ...personRows(uid, m.was, () => p.hidePopover())); place(p, at);
+  const p = $('#pop'), m = prefs.people[uid]; if (!m) return; p.replaceChildren(el('h2', { dir: 'auto' }, m.name || m.was), m.name ? el('p', { dir: 'auto' }, m.was) : '', state ? el('button.text', { onclick: () => { p.hidePopover(); writeTo(uid, m.name || m.was); } }, tr('پیام آفلاین')) : '', ...personRows(uid, m.was, () => p.hidePopover())); place(p, at);
 }
 let peopleSig;
 function drawPeople() {
@@ -35,7 +35,7 @@ function drawPeople() {
   const list = Object.entries(prefs.people).map(([uid, p]) => ({ uid, c: (l => l.find(c => c.real === p.was) || l[0])(state.clients.filter(c => c.uid === uid && c.id !== state.me)), name: p.name || p.was, real: p.name && p.name !== p.was ? p.was : '' })).sort((a, b) => !!b.c - !!a.c || a.name.localeCompare(b.name));
   const sig = JSON.stringify([lang, list.map(x => [x.uid, x.name, x.real, x.c?.id, x.c?.channel, x.c && roomName(x.c.channel), x.c && faceMark(x.c)])]); if (sig === peopleSig) return; peopleSig = sig;
   const top = box.querySelector('.folk')?.scrollTop || 0, focus = document.activeElement?.closest?.('.pal')?.dataset.uid, second = document.activeElement?.classList.contains('more');
-  box.replaceChildren(el('.phead', {}, el('h2', {}, tr('مخاطبین')), el('button.text', { type: 'button', onclick: shareHere }, tr('لینک دعوت')), el('button.text', { type: 'button', onclick: showStats }, tr('آمار'))), list.length ? el('.folk', {}, list.map(x => {
+  box.replaceChildren(el('.phead', {}, el('h2', {}, tr('مخاطبین')), el('button.text', { type: 'button', onclick: shareHere }, tr('لینک دعوت')), el('button.text', { type: 'button', onclick: showStats }, tr('آمار'))), el('button.text', { id: 'mailBtn', type: 'button', onclick: letters }, svg(I.mail), el('span', {}, mailText())), list.length ? el('.folk', {}, list.map(x => {
     const menu = e => { e.preventDefault(); e.stopPropagation(); const { clientX: a, clientY: b } = e; peopleMenu(x.uid, a || b ? { getBoundingClientRect: () => ({ right: a + 130, top: b - 28 }) } : e.currentTarget); };
     const row = el('.pal' + (x.c ? '.in' : ''), { oncontextmenu: menu }, el('button', { type: 'button', title: x.c ? tr('پیام خصوصی') : '', onclick: e => { if (x.c) { panel('chat', true); openPerson(x.uid, x.c.id); } else menu(e); } },
       av({ name: x.name, uid: x.uid, face: x.c?.face, bot: x.c?.bot }), el('span', {}, el('b', { dir: 'auto' }, x.name), el('small', { dir: 'auto' }, [x.real, x.c ? roomName(x.c.channel) : tr('توی این سرور نیست')].filter(Boolean).join(tr('، '))))),

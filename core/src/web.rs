@@ -21,6 +21,20 @@ fn through(proxy: Option<&str>, url: &str, agent: &str, accept: &str, whole: Opt
     match ask(ureq::AgentBuilder::new().try_proxy_from_env(true)) { Err(e @ ureq::Error::Transport(_)) => Err(said.unwrap_or(e)), r => r }
 }
 
+/// The banner of a server. Whoever runs the server chose the address, so it must not lead into the house of the user: the plain way goes only to
+/// public addresses, asked for again with every step. A proxy looks up the names itself; through it only https is asked for, and nobody in the
+/// house has a certificate for a name outside of it.
+pub fn banner(url: &str) -> Result<String, String> {
+    const MAX: u64 = 3 << 20; use std::io::Read;
+    if url.len() > 1000 || !crate::decode::is_url(url) { return Err("not a link".into()); }
+    let by = system().and_then(|s| pick(&s)).and_then(|p| ureq::Proxy::new(p).ok()).filter(|_| named(url)).and_then(|p| ureq::AgentBuilder::new().proxy(p).https_only(true).redirects(3).timeout_connect(Duration::from_secs(8)).timeout(Duration::from_secs(20)).build().get(url).set("User-Agent", "VoxIO").set("Accept", "image/*").call().ok());
+    let r = match by { Some(r) => r, None => ureq::AgentBuilder::new().resolver(crate::decode::outside).redirects(3).timeout_connect(Duration::from_secs(8)).timeout(Duration::from_secs(20)).build().get(url).set("User-Agent", "VoxIO").set("Accept", "image/*").call().map_err(|e| match e { ureq::Error::Status(n, _) => n.to_string(), e => e.kind().to_string() })? };
+    let mut b = vec![]; r.into_reader().take(MAX + 1).read_to_end(&mut b).map_err(|e| e.to_string())?; if b.len() as u64 > MAX { return Err("too large".into()); }
+    crate::net::picture(&b).ok_or_else(|| "not a picture".into())
+}
+/// https, and a name, not a bare address.
+fn named(url: &str) -> bool { url.strip_prefix("https://").and_then(|r| r.split(['/', '?', '#']).next()).map(|h| h.rsplit('@').next().unwrap_or(h)).map(|h| h.rsplit_once(':').map_or(h, |(h, _)| h)).is_some_and(|h| h.contains('.') && !h.ends_with('.') && h.rsplit('.').next().is_some_and(|t| t.starts_with(|c: char| c.is_ascii_alphabetic())) && !h.starts_with('[')) }
+
 /// What Windows keeps: `127.0.0.1:10809`, or one for each kind, `http=a:1;https=b:2;socks=c:3`.
 fn pick(s: &str) -> Option<String> {
     let l: Vec<&str> = s.split([';', ' ']).map(str::trim).filter(|p| !p.is_empty()).collect();
@@ -47,6 +61,11 @@ mod tests {
     #[test]
     fn the_proxy_of_windows_is_understood() {
         for (s, p) in [("127.0.0.1:10809", Some("http://127.0.0.1:10809")), ("http=a:1;https=b:2;socks=c:3", Some("http://b:2")), ("http=a:1;socks=c:3", Some("http://a:1")), ("http://a:1/", Some("http://a:1")), ("HTTPS=https://b:2", Some("http://b:2")), ("socks=c:3", None), ("", None)] { assert_eq!(pick(s).as_deref(), p, "{s}"); }
+    }
+    #[test]
+    fn a_banner_does_not_lead_into_the_house() {
+        for (u, y) in [("https://a.b/x", true), ("https://a.b:444", true), ("http://a.b/x", false), ("https://192.168.1.1/", false), ("https://router/", false), ("https://[::1]/", false), ("https://a.b@10.0.0.1/", false)] { assert_eq!(named(u), y, "{u}"); }
+        let l = TcpListener::bind("127.0.0.1:0").unwrap(); l.set_nonblocking(true).unwrap(); assert!(banner(&format!("http://{}/a.png", l.local_addr().unwrap())).is_err()); assert!(l.accept().is_err(), "it knocked"); assert!(banner("file:///etc/passwd").is_err());
     }
     #[test]
     fn first_the_proxy_then_the_plain_way() {

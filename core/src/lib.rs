@@ -9,9 +9,11 @@ pub mod desk;
 pub mod dsp;
 pub mod echo;
 pub mod even;
+pub mod files;
 pub mod find;
 pub mod face;
 pub mod game;
+pub mod icons;
 pub mod ids;
 pub mod morph;
 pub mod keep;
@@ -203,6 +205,8 @@ impl Engine {
         m.fx.push(Fx { id: audio::AGAIN.into(), data: Arc::new(d), local: 0, mic: n, vol: 1.0 }); true
     }
     pub fn whisper_to(&self, ids: Vec<u16>) { *self.sh.to.lock().unwrap() = ids.into_iter().take(50).collect(); }
+    /// Every transfer of a file has its own number, also over several connections.
+    pub fn file_no(&self) -> u32 { static NO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1); NO.fetch_add(1, Relaxed) }
     pub fn try_no(&self) -> u32 { self.tries.fetch_add(1, Relaxed) + 1 }
     pub fn mic_quiet(&self) { mic::quiet(&self.sh, 3) }
     /// `first`: how it sounds now is kept, to be compared later.

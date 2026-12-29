@@ -239,7 +239,7 @@ fn audio_apps() -> Vec<Value> {
 #[tauri::command]
 fn disconnect(a: State<App>) { a.eng.disconnect() }
 #[tauri::command]
-fn net(a: State<App>, mut cmd: NetCmd) { if let NetCmd::Join { password, .. } | NetCmd::Move { password, .. } | NetCmd::Picture { password, .. } | NetCmd::Look { password, .. } | NetCmd::Admin { ask: voxio_core::desk::Ask::FileDrop { password, .. }, .. } = &mut cmd { *password = sys::unprotect(password); } a.eng.cmd(cmd) }
+fn net(a: State<App>, mut cmd: NetCmd) { if let NetCmd::Join { password, .. } | NetCmd::Move { password, .. } | NetCmd::Picture { password, .. } | NetCmd::Look { password, .. } = &mut cmd { *password = sys::unprotect(password); } if let NetCmd::Admin { ask, .. } = &mut cmd { if let Some(p) = ask.secret() { *p = sys::unprotect(p); } } a.eng.cmd(cmd) }
 #[tauri::command]
 fn mutes(a: State<App>, muted: bool, deaf: bool) { a.eng.set_mutes(muted, deaf) }
 #[tauri::command]
@@ -283,6 +283,21 @@ fn pick(app: tauri::AppHandle, window: Window) -> Vec<String> {
 /// Where the bot looks for songs others ask for by name.
 #[tauri::command(async)]
 fn pick_folder(app: tauri::AppHandle, window: Window) -> Option<String> { app.dialog().file().set_parent(&window).blocking_pick_folder().and_then(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned()) }
+/// Files of the user into a folder of a channel (`dir` ends with a slash). What they are is chosen in the window of Windows, never by the page.
+#[tauri::command(async)]
+fn file_send(app: tauri::AppHandle, window: Window, a: State<App>, channel: u64, dir: String, password: String) {
+    let l = app.dialog().file().set_parent(&window).blocking_pick_files().unwrap_or_default(); let pass = sys::unprotect(&password);
+    for p in l.into_iter().filter_map(|f| f.into_path().ok()) { let Some(n) = p.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue }; a.eng.cmd(NetCmd::File(voxio_core::files::Job { no: a.eng.file_no(), up: true, channel, path: format!("{dir}{n}"), local: p, pass: pass.clone() })); }
+}
+/// One from there to the disk.
+#[tauri::command(async)]
+fn file_save(app: tauri::AppHandle, window: Window, a: State<App>, channel: u64, path: String, password: String) {
+    let Some(local) = app.dialog().file().set_parent(&window).set_file_name(voxio_core::files::tidy(&path)).blocking_save_file().and_then(|f| f.into_path().ok()) else { return };
+    a.eng.cmd(NetCmd::File(voxio_core::files::Job { no: a.eng.file_no(), up: false, channel, path, local, pass: sys::unprotect(&password) }));
+}
+/// The picture of the server, as a data URL. Asked for only when the user wants to see such pictures.
+#[tauri::command(async)]
+fn banner(url: String) -> Result<String, String> { voxio_core::web::banner(&url).inspect_err(|e| tracing::warn!("server banner: {e}")) }
 /// A picture of the chat, saved where the user wants it. Only what `shots::read` takes for a picture.
 #[tauri::command(async)]
 fn save_picture(app: tauri::AppHandle, window: Window, data: String, name: String) -> Result<bool, String> {
@@ -565,6 +580,7 @@ fn main() {
             let over = Arc::new(overlay::Overlay::default());
             watch_game(eng.clone(), show_game.clone(), emit, over.clone(), app.handle().clone());
             let ids = load_ids(&dir);
+            let _ = voxio_core::icons::DIR.set(dir.join("icons"));
             let app_ = App { eng, lines, dir, keys, show_game, ids: Mutex::new(ids), over, hide: AtomicBool::new(false), mini: Default::default(), invite: Mutex::new(std::env::var(NEXT).ok().or_else(|| invited(std::env::args())).unwrap_or_default()), turn: Default::default() };
             std::env::remove_var(NEXT);
             { let i = app_.ids.lock().unwrap(); if let Err(e) = save_ids(&app_.dir, &i) { tracing::warn!("identities not saved: {e}"); } lock_old(&app_.dir); }
@@ -583,7 +599,7 @@ fn main() {
             if h.state::<App>().hide.load(Relaxed) && tray::there(h) { let _ = w.hide(); } else { leave(h); }
         })
         .invoke_handler(guard(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_state, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, set_audio, protect, connect, disconnect, net, mutes, monitor, reveal, take_invite, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
-            chats_load, chats_save, chats_forget, bot_start, bot_stop, bot_forget, bot, pick, pick_folder, save_picture, set_keys, again, whisper_to, who_is_on, open_link, win,
+            chats_load, chats_save, chats_forget, bot_start, bot_stop, bot_forget, bot, pick, pick_folder, save_picture, file_send, file_save, banner, set_keys, again, whisper_to, who_is_on, open_link, win,
             voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, support, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray]))
         .run(tauri::generate_context!())
         .expect("could not start");

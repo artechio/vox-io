@@ -21,7 +21,7 @@ body:
     attributes:
       label: Version of Vox I/O
       description: It stands at the bottom of the settings.
-      placeholder: 0.20.4
+      placeholder: 0.21.0
   - type: textarea
     id: goal
     attributes:

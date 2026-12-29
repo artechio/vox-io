@@ -1,6 +1,12 @@
 # What is new
 
-## 0.20.4
+## 0.21.0
+- Move channels with the mouse
+- Groups, roles and every permission
+- Icons for channels and groups
+- Server banner
+- Offline messages for people who aren’t here
+- Channel files: send and download
 - People stand under the name of their channel
 - The Artech theme is tidier and easier to read
 - See a profile picture in its real size

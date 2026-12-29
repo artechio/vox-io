@@ -155,7 +155,7 @@ pub fn load_mp3(path: &str, max_s: usize) -> Result<Vec<f32>> {
     whole(Source::probe(path, &mp3(), None, Leash::default())?, max_s)
 }
 fn mp3() -> symphonia::core::probe::Probe { let mut p = symphonia::core::probe::Probe::default(); p.register_all::<symphonia::default::formats::MpaReader>(); p }
-fn outside(place: &str) -> std::io::Result<Vec<SocketAddr>> {
+pub(crate) fn outside(place: &str) -> std::io::Result<Vec<SocketAddr>> {
     let l: Vec<_> = place.to_socket_addrs()?.filter(|a| public(a.ip()) && !at_home(a)).collect();
     if l.is_empty() { Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "not on the internet")) } else { Ok(l) }
 }

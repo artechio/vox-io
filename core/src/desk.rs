@@ -4,12 +4,17 @@ use crate::Emit;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use time::Duration;
-use tsclientlib::{messages::{c2s, s2c::InMessage}, ChannelId, ClientDbId, Codec, Connection, Error, MessageHandle, OutCommandExt, TokenType};
+use tsclientlib::{messages::{c2s, s2c::InMessage}, ChannelGroupId, ChannelId, ClientDbId, Codec, Connection, Error, GroupType, MessageHandle, OutCommandExt, ServerGroupId, TokenType};
 
 /// Only what is given is changed.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Form { name: Option<String>, topic: Option<String>, text: Option<String>, password: Option<String>, /** temp, semi or perm. */ kind: Option<String>, /** Below zero: no limit. */ max: Option<i32>, power: Option<i32>, music: Option<bool>, quality: Option<u8>, first: Option<bool> }
+
+/// Whose permissions: those of a server group, a channel group, a channel, or one person on the whole server (by the number in the database).
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Of { Server, Sgroup, Cgroup, Channel, Client }
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase")]
@@ -24,21 +29,45 @@ pub enum Ask {
     Ban { #[serde(default)] uid: String, #[serde(default)] ip: String, #[serde(default)] name: String, secs: u32, #[serde(default)] text: String },
     Complaints, Settle { target: u64, from: u64 },
     Keys, KeyNew { group: u64, #[serde(default)] channel: u64, #[serde(default)] text: String }, KeyDrop { key: String },
-    Server, ServerSet { name: Option<String>, welcome: Option<String>, slots: Option<u16>, password: Option<String> },
+    Server, ServerSet { name: Option<String>, welcome: Option<String>, slots: Option<u16>, password: Option<String>, /** The picture, where a click on it leads, and after how many seconds it is fetched anew. */ banner: Option<String>, link: Option<String>, every: Option<u32> },
+    /// The permissions there are, with what the server says about them.
+    Names, Perms { of: Of, id: u64 },
+    /// By name, never by number: a list that is counted wrongly must not give somebody another right than the one on the screen.
+    PermSet { of: Of, id: u64, perm: String, value: i32, #[serde(default)] skip: bool, #[serde(default)] neg: bool }, PermDrop { of: Of, id: u64, perm: String },
+    /// A new group, empty or like another one.
+    GroupNew { of: Of, name: String, #[serde(default)] like: Option<u64> }, GroupName { of: Of, id: u64, name: String }, GroupDrop { of: Of, id: u64 },
+    /// Who is in a server group, and who has which role in a channel.
+    Members { group: u64 }, MemberAdd { group: u64, db: u64 }, MemberDrop { group: u64, db: u64 },
+    Roles { channel: u64 }, Role { channel: u64, db: u64, group: u64 },
+    /// Somebody who may not be here, by the number in the database or by unique id.
+    Known { db: u64 }, Number { uid: String },
+    /// An icon that is on the server already; 0 takes it away.
+    Icon { of: Of, id: u64, icon: u32 },
+    /// Messages for people who are not here.
+    Inbox, Letter { id: u32 }, LetterNew { uid: String, subject: String, text: String }, LetterDrop { id: u32 }, LetterSeen { id: u32, on: bool },
+    Files { channel: u64, path: String, #[serde(default)] password: String }, FileName { channel: u64, path: String, to: String, #[serde(default)] password: String }, FileDir { channel: u64, path: String, #[serde(default)] password: String },
     /// A file in the storage of a channel.
     FileDrop { channel: u64, path: String, #[serde(default)] password: String },
 }
 struct Open { no: u32, msg: MessageHandle, what: What }
 #[derive(Clone, Copy, PartialEq)]
-enum What { Plain, About(u64), Bans, Complaints, Keys, KeyNew, Server }
+enum What { Plain, About(u64), Bans, Complaints, Keys, KeyNew, Server, Names, Perms, Members, Roles, Known, Inbox, Letter, Files }
+impl What { /** An empty list is said as an error. */ fn list(self) -> bool { matches!(self, What::Bans | What::Complaints | What::Keys | What::Perms | What::Members | What::Roles | What::Inbox | What::Files) } }
+impl Ask {
+    /// The password of a channel, which the page knows only locked.
+    pub fn secret(&mut self) -> Option<&mut String> { match self { Ask::FileDrop { password, .. } | Ask::Files { password, .. } | Ask::FileName { password, .. } | Ask::FileDir { password, .. } => Some(password), _ => None } }
+}
 
 #[derive(Default)]
-pub struct Desk { late: Vec<(u32, u64, std::time::Instant)>, open: Vec<Open>, rows: Vec<(What, Value)> }
+pub struct Desk { late: Vec<(u32, u64, std::time::Instant)>, open: Vec<Open>, rows: Vec<(What, Value)>, /** The last number in the list of permissions. */ count: u32 }
 
 fn some(s: &str) -> Option<std::borrow::Cow<'_, str>> { (!s.trim().is_empty()).then(|| s.trim().into()) }
 fn secret(p: &Option<String>) -> (Option<bool>, Option<std::borrow::Cow<'static, str>>) { match p.as_deref() { None => (None, None), Some("") => (Some(false), Some("".into())), Some(p) => (Some(true), Some(tsproto_types::crypto::encode_password(p.as_bytes()).into())) } }
 type Flags = (Option<bool>, Option<bool>);
 fn stays(k: &Option<String>) -> Flags { match k.as_deref() { Some("perm") => (Some(true), Some(false)), Some("semi") => (Some(false), Some(true)), Some(_) => (Some(false), Some(false)), None => (None, None) } }
+fn uid(s: &str) -> Option<tsproto_types::UidBuf> { use base64::Engine; base64::engine::general_purpose::STANDARD.decode(s.trim().as_bytes()).ok().filter(|b| !b.is_empty()).map(tsproto_types::UidBuf) }
+/// What the server is told when a group, a channel or a person cannot have this at all.
+fn never() -> Error { Error::Io(std::io::Error::new(std::io::ErrorKind::InvalidInput, "makes no sense")) }
 fn codec(m: Option<bool>) -> Option<Codec> { m.map(|m| if m { Codec::OpusMusic } else { Codec::OpusVoice }) }
 
 fn send(con: &mut Connection, a: Ask) -> Result<(MessageHandle, What), Error> {
@@ -70,9 +99,73 @@ fn send(con: &mut Connection, a: Ask) -> Result<(MessageHandle, What), Error> {
         Ask::KeyNew { group, channel, text } => (out!(OutTokenAddRequestMessage, c2s::OutTokenAddRequestPart { token_type: if channel == 0 { TokenType::ServerGroup } else { TokenType::ChannelGroup }, token_id1: group, token_id2: ChannelId(channel), token_description: some(&text), token_custom_set: None }), What::KeyNew),
         Ask::KeyDrop { key } => (out!(OutTokenDeleteMessage, c2s::OutTokenDeletePart { token: key.as_str().into() }), What::Plain),
         Ask::Server => (c2s::OutServerVariablesRequestMessage::new().send_with_result(con)?, What::Server),
-        Ask::ServerSet { name, welcome, slots, password } => (out!(OutServerEditMessage, c2s::OutServerEditPart { name: name.map(Into::into), welcome_message: welcome.map(Into::into), max_clients: slots, password: secret(&password).1, ..nothing() }), What::Plain),
-        Ask::FileDrop { channel, path, password } => (out!(OutDeleteFileMessage, c2s::OutDeleteFilePart { channel_id: ChannelId(channel), channel_password: secret(&Some(password)).1.unwrap_or_default(), name: path.as_str().into() }), What::Plain),
+        Ask::ServerSet { name, welcome, slots, password, banner, link, every } => (out!(OutServerEditMessage, c2s::OutServerEditPart { hostbanner_gfx_url: banner.map(Into::into), hostbanner_url: link.map(Into::into), hostbanner_gfx_interval: every.map(|s| Duration::seconds(s.into())), name: name.map(Into::into), welcome_message: welcome.map(Into::into), max_clients: slots, password: secret(&password).1, ..nothing() }), What::Plain),
+        Ask::FileDrop { channel, path, password } => (out!(OutDeleteFileMessage, c2s::OutDeleteFilePart { channel_id: ChannelId(channel), channel_password: pass(password), name: path.as_str().into() }), What::Plain),
+        Ask::Names => (c2s::OutPermListRequestMessage::new().send_with_result(con)?, What::Names),
+        Ask::Perms { of, id } => (match of {
+            Of::Sgroup => out!(OutServerGroupPermListRequestMessage, c2s::OutServerGroupPermListRequestPart { server_group_id: ServerGroupId(id) }),
+            Of::Cgroup => out!(OutChannelGroupPermListRequestMessage, c2s::OutChannelGroupPermListRequestPart { channel_group: ChannelGroupId(id) }),
+            Of::Channel => out!(OutChannelPermListRequestMessage, c2s::OutChannelPermListRequestPart { channel_id: ChannelId(id) }),
+            Of::Client => out!(OutClientPermListRequestMessage, c2s::OutClientPermListRequestPart { client_db_id: ClientDbId(id) }),
+            Of::Server => return Err(never()),
+        }, What::Perms),
+        Ask::PermSet { of, id, perm, value, skip, neg } => (perm_set(con, of, id, &perm, value, skip, neg)?, What::Plain),
+        Ask::PermDrop { of, id, perm } => (perm_drop(con, of, id, &perm)?, What::Plain),
+        Ask::GroupNew { of: Of::Sgroup, name, like: Some(g) } => (out!(OutServerGroupCopyMessage, c2s::OutServerGroupCopyPart { source_server_group_id: ServerGroupId(g), target_server_group_id: ServerGroupId(0), name: name.into(), group_type: GroupType::Regular }), What::Plain),
+        Ask::GroupNew { of: Of::Sgroup, name, like: None } => (out!(OutServerGroupAddMessage, c2s::OutServerGroupAddPart { name: name.into(), group_type: Some(GroupType::Regular) }), What::Plain),
+        Ask::GroupNew { of: Of::Cgroup, name, like: Some(g) } => (out!(OutChannelGroupCopyMessage, c2s::OutChannelGroupCopyPart { source_channel_group_id: ChannelGroupId(g), target_channel_group_id: ChannelGroupId(0), name: name.into(), group_type: GroupType::Regular }), What::Plain),
+        Ask::GroupNew { of: Of::Cgroup, name, like: None } => (out!(OutChannelGroupAddMessage, c2s::OutChannelGroupAddPart { name: name.into(), group_type: Some(GroupType::Regular) }), What::Plain),
+        Ask::GroupName { of: Of::Sgroup, id, name } => (out!(OutServerGroupRenameMessage, c2s::OutServerGroupRenamePart { server_group_id: ServerGroupId(id), name: name.into() }), What::Plain),
+        Ask::GroupName { of: Of::Cgroup, id, name } => (out!(OutChannelGroupRenameMessage, c2s::OutChannelGroupRenamePart { channel_group: ChannelGroupId(id), name: name.into() }), What::Plain),
+        Ask::GroupDrop { of: Of::Sgroup, id } => (out!(OutServerGroupDelMessage, c2s::OutServerGroupDelPart { server_group_id: ServerGroupId(id), force: true }), What::Plain),
+        Ask::GroupDrop { of: Of::Cgroup, id } => (out!(OutChannelGroupDelMessage, c2s::OutChannelGroupDelPart { channel_group: ChannelGroupId(id), force: true }), What::Plain),
+        Ask::GroupNew { .. } | Ask::GroupName { .. } | Ask::GroupDrop { .. } => return Err(never()),
+        Ask::Members { group } => (out!(OutServerGroupClientListRequestMessage, c2s::OutServerGroupClientListRequestPart { server_group_id: ServerGroupId(group) }), What::Members),
+        Ask::MemberAdd { group, db } => (out!(OutServerGroupAddClientMessage, c2s::OutServerGroupAddClientPart { server_group_id: ServerGroupId(group), client_db_id: ClientDbId(db) }), What::Plain),
+        Ask::MemberDrop { group, db } => (out!(OutServerGroupDelClientMessage, c2s::OutServerGroupDelClientPart { server_group_id: ServerGroupId(group), client_db_id: ClientDbId(db) }), What::Plain),
+        Ask::Roles { channel } => (out!(OutChannelGroupClientListRequestMessage, c2s::OutChannelGroupClientListRequestPart { channel_id: Some(ChannelId(channel)), client_db_id: None, channel_group: None }), What::Roles),
+        Ask::Role { channel, db, group } => (out!(OutSetClientChannelGroupMessage, c2s::OutSetClientChannelGroupPart { channel_group: ChannelGroupId(group), channel_id: ChannelId(channel), client_db_id: ClientDbId(db) }), What::Plain),
+        Ask::Known { db } => (out!(OutClientNameFromDbIdRequestMessage, c2s::OutClientNameFromDbIdRequestPart { client_db_id: ClientDbId(db) }), What::Known),
+        Ask::Number { uid: u } => { let u = uid(&u).ok_or_else(never)?; (out!(OutClientDbIdFromUidRequestMessage, c2s::OutClientDbIdFromUidRequestPart { client_uid: std::borrow::Cow::Borrowed(u.as_ref()) }), What::Known) }
+        Ask::Icon { of: Of::Server, icon, .. } => (out!(OutServerEditMessage, c2s::OutServerEditPart { icon: Some(tsclientlib::IconId(icon)), ..nothing() }), What::Plain),
+        Ask::Icon { of, id, icon: 0 } => (perm_drop(con, of, id, ICON)?, What::Plain),
+        Ask::Icon { of, id, icon } => (perm_set(con, of, id, ICON, icon as i32, false, false)?, What::Plain),
+        Ask::Inbox => (c2s::OutOfflineMessageListRequestMessage::new().send_with_result(con)?, What::Inbox),
+        Ask::Letter { id } => (out!(OutOfflineMessageGetMessage, c2s::OutOfflineMessageGetPart { message_id: id }), What::Letter),
+        Ask::LetterNew { uid: u, subject, text } => { let u = uid(&u).ok_or_else(never)?; (out!(OutOfflineMessageAddMessage, c2s::OutOfflineMessageAddPart { client_uid: std::borrow::Cow::Borrowed(u.as_ref()), subject: subject.into(), message: text.into() }), What::Plain) }
+        Ask::LetterDrop { id } => (out!(OutOfflineMessageDelMessage, c2s::OutOfflineMessageDelPart { message_id: id }), What::Plain),
+        Ask::LetterSeen { id, on } => (out!(OutOfflineMessageUpdateFlagMessage, c2s::OutOfflineMessageUpdateFlagPart { message_id: id, is_read: on }), What::Plain),
+        Ask::Files { channel, path, password } => (out!(OutFileListRequestMessage, c2s::OutFileListRequestPart { channel_id: ChannelId(channel), channel_password: pass(password), path: path.into() }), What::Files),
+        Ask::FileName { channel, path, to, password } => (out!(OutRenameFileMessage, c2s::OutRenameFilePart { channel_id: ChannelId(channel), channel_password: pass(password), target_channel_id: None, target_channel_password: None, old_name: path.into(), new_name: to.into() }), What::Plain),
+        Ask::FileDir { channel, path, password } => (out!(OutCreateDirectoryMessage, c2s::OutCreateDirectoryPart { channel_id: ChannelId(channel), channel_password: pass(password), directory_name: path.into() }), What::Plain),
     })
+}
+const ICON: &str = "i_icon_id";
+fn pass(p: String) -> std::borrow::Cow<'static, str> { secret(&Some(p)).1.unwrap_or_default() }
+/// Only server groups know "skip" and "negate" both; a person has "skip", and a channel or its groups neither.
+fn perm_set(con: &mut Connection, of: Of, id: u64, perm: &str, value: i32, skip: bool, neg: bool) -> Result<MessageHandle, Error> {
+    let name = || Some(perm.into());
+    match of {
+        Of::Sgroup => c2s::OutServerGroupAddPermMessage::new(&mut std::iter::once(c2s::OutServerGroupAddPermPart { server_group_id: ServerGroupId(id), permission_id: None, permission_name_id: name(), permission_value: value, permission_negated: neg, permission_skip: skip })).send_with_result(con),
+        Of::Cgroup => c2s::OutChannelGroupAddPermMessage::new(&mut std::iter::once(c2s::OutChannelGroupAddPermPart { channel_group: ChannelGroupId(id), permission_id: None, permission_name_id: name(), permission_value: value })).send_with_result(con),
+        Of::Channel => c2s::OutChannelAddPermMessage::new(&mut std::iter::once(c2s::OutChannelAddPermPart { channel_id: ChannelId(id), permission_id: None, permission_name_id: name(), permission_value: value })).send_with_result(con),
+        Of::Client => c2s::OutClientAddPermMessage::new(&mut std::iter::once(c2s::OutClientAddPermPart { client_db_id: ClientDbId(id), permission_id: None, permission_name_id: name(), permission_value: value, permission_skip: skip })).send_with_result(con),
+        Of::Server => Err(never()),
+    }
+}
+fn perm_drop(con: &mut Connection, of: Of, id: u64, perm: &str) -> Result<MessageHandle, Error> {
+    let name = || Some(perm.into());
+    match of {
+        Of::Sgroup => c2s::OutServerGroupDelPermMessage::new(&mut std::iter::once(c2s::OutServerGroupDelPermPart { server_group_id: ServerGroupId(id), permission_id: None, permission_name_id: name() })).send_with_result(con),
+        Of::Cgroup => c2s::OutChannelGroupDelPermMessage::new(&mut std::iter::once(c2s::OutChannelGroupDelPermPart { channel_group: ChannelGroupId(id), permission_id: None, permission_name_id: name() })).send_with_result(con),
+        Of::Channel => c2s::OutChannelDelPermMessage::new(&mut std::iter::once(c2s::OutChannelDelPermPart { channel_id: ChannelId(id), permission_id: None, permission_name_id: name() })).send_with_result(con),
+        Of::Client => c2s::OutClientDelPermMessage::new(&mut std::iter::once(c2s::OutClientDelPermPart { client_db_id: ClientDbId(id), permission_id: None, permission_name_id: name() })).send_with_result(con),
+        Of::Server => Err(never()),
+    }
+}
+/// The permissions the library knows, for a server that does not tell us its own: number, name, meaning.
+fn names() -> Vec<Value> {
+    include_str!("../../vendor/tsclientlib/utils/tsproto-structs/declarations/Permissions.csv").lines().skip(1).enumerate().skip(1).filter_map(|(i, l)| l.split_once(',').map(|(n, d)| json!({ "id": i, "name": n, "text": d.trim_matches('"') }))).collect()
 }
 /// `a.b` as a pattern that means only itself.
 fn exact(s: &str) -> String { s.chars().flat_map(|c| (!c.is_alphanumeric() && c.is_ascii() && !" -_:@#%&,;'\"=<>!~`/".contains(c)).then_some('\\').into_iter().chain([c])).collect() }
@@ -87,7 +180,7 @@ impl Desk {
         let Ok(s) = con.get_state() else { return };
         self.late.retain(|(no, ch, at)| { let t = s.channels.get(&ChannelId(*ch)).and_then(|c| c.optional_data.as_ref()).map(|o| &o.description); let wait = t.is_none() && at.elapsed().as_secs() < 2; if !wait { say(emit, *no, None, json!(t)); } wait });
     }
-    pub fn lost(&mut self, emit: &Emit) { for l in self.late.drain(..) { say(emit, l.0, Some("lost".into()), json!(null)); } for o in self.open.drain(..) { say(emit, o.no, Some("lost".into()), json!(null)); } self.rows.clear(); }
+    pub fn lost(&mut self, emit: &Emit) { for l in self.late.drain(..) { say(emit, l.0, Some("lost".into()), json!(null)); } for o in self.open.drain(..) { say(emit, o.no, Some("lost".into()), json!(null)); } self.rows.clear(); self.count = 0; }
     /// Rows come before the answer they belong to. Without an open question nobody wants them.
     pub fn hear(&mut self, m: &InMessage) {
         let mut put = |w: What, v: Value| if self.open.iter().any(|o| o.what == w) && self.rows.len() < 5000 { self.rows.push((w, v)); };
@@ -96,6 +189,19 @@ impl Desk {
             InMessage::ComplainList(l) => for c in l.iter() { put(What::Complaints, json!({ "target": c.target_client_db_id.0, "name": c.target_name, "from": c.from_client_db_id.0, "by": c.from_name, "text": c.message, "at": c.timestamp.unix_timestamp() })) },
             InMessage::TokenList(l) => for t in l.iter() { put(What::Keys, json!({ "key": t.token, "channel": if t.token_type == TokenType::ChannelGroup { t.token_id2.0.to_string() } else { String::new() }, "group": t.token_id1, "at": t.token_create_time.unix_timestamp(), "text": t.token_description })) },
             InMessage::TokenAdd(l) => for t in l.iter() { put(What::KeyNew, json!(t.token)) },
+            // For a client the numbers are not said: the names stand in their order, from 1, behind the ends of the groups they belong to.
+            InMessage::PermList(l) => for p in l.iter() { let Some(name) = p.permission_name.as_ref().filter(|n| !n.is_empty()) else { continue }; let id = p.permission_id.map_or(self.count + 1, |i| i.0); self.count = id; put(What::Names, json!({ "id": id, "name": name, "text": p.permission_description })) },
+            InMessage::ServerGroupPermList(l) => for p in l.iter() { put(What::Perms, perm(p.permission_id, &p.permission_name_id, p.permission_value, p.permission_skip, p.permission_negated)) },
+            InMessage::ChannelGroupPermList(l) => for p in l.iter() { put(What::Perms, perm(p.permission_id, &p.permission_name_id, p.permission_value, p.permission_skip, p.permission_negated)) },
+            InMessage::ClientPermList(l) => for p in l.iter() { put(What::Perms, perm(p.permission_id, &p.permission_name_id, p.permission_value, p.permission_skip, p.permission_negated)) },
+            InMessage::ChannelPermList(l) => for p in l.iter() { put(What::Perms, perm(Some(p.permission_id), &None, p.permission_value, p.permission_skip, p.permission_negated)) },
+            InMessage::ServerGroupClientList(l) => for c in l.iter().filter(|c| c.client_db_id.0 > 0) { put(What::Members, json!({ "db": c.client_db_id.0, "name": c.name, "uid": c.uid.as_ref().map(|u| u.to_string()) })) },
+            InMessage::ChannelGroupClientList(l) => for c in l.iter().filter(|c| c.client_db_id.0 > 0) { put(What::Roles, json!({ "db": c.client_db_id.0, "group": c.channel_group.0 })) },
+            InMessage::ClientNameFromDbId(l) => for c in l.iter() { put(What::Known, json!({ "db": c.client_db_id.0, "name": c.name, "uid": c.client_uid.to_string() })) },
+            InMessage::ClientDbIdFromUid(l) => for c in l.iter() { put(What::Known, json!({ "db": c.client_db_id.0, "uid": c.client_uid.to_string() })) },
+            InMessage::OfflineMessageList(l) => for m in l.iter() { put(What::Inbox, json!({ "id": m.message_id, "uid": m.client_uid.to_string(), "subject": m.subject, "at": m.timestamp.unix_timestamp(), "seen": m.is_read })) },
+            InMessage::OfflineMessage(l) => for m in l.iter() { put(What::Letter, json!({ "id": m.message_id, "uid": m.client_uid.to_string(), "subject": m.subject, "text": m.message, "at": m.timestamp.unix_timestamp() })) },
+            InMessage::FileList(l) => for f in l.iter().filter(|f| !f.name.is_empty()) { put(What::Files, json!({ "name": f.name, "size": f.size, "at": f.date_time.unix_timestamp(), "dir": !f.is_file })) },
             _ => {}
         }
     }
@@ -104,15 +210,21 @@ impl Desk {
         let Some(i) = self.open.iter().position(|o| o.msg == msg) else { return false }; let o = self.open.remove(i);
         let mut rows = vec![]; self.rows.retain_mut(|r| if r.0 == o.what { rows.push(r.1.take()); false } else { true });
         // An empty list is said as an error.
-        let code = code.filter(|c| !(c.ends_with("EmptyResult") && matches!(o.what, What::Bans | What::Complaints | What::Keys)));
+        let code = code.filter(|c| !(c.ends_with("EmptyResult") && o.what.list()));
         let s = con.get_state().ok();
+        if o.what == What::Names { self.count = 0; let all = if code.is_none() && !rows.is_empty() { rows } else { names() }; say(emit, o.no, None, json!(all)); return true; }
         let data = match o.what {
             What::About(ch) if code.is_none() => { self.late.push((o.no, ch, std::time::Instant::now())); self.look(con, emit); return true; }
-            What::Server => s.map_or(json!(null), |s| { let v = &s.server; json!({ "name": v.name, "welcome": v.welcome_message, "slots": v.max_clients, "locked": v.optional_data.as_ref().is_some_and(|o| o.has_password), "up": v.optional_data.as_ref().map(|o| o.uptime.whole_seconds()), "version": v.version.split_whitespace().next(), "os": v.platform }) }),
+            What::Server => s.map_or(json!(null), |s| { let v = &s.server; json!({ "name": v.name, "welcome": v.welcome_message, "slots": v.max_clients, "banner": v.hostbanner_gfx_url, "link": v.hostbanner_url, "every": v.hostbanner_gfx_interval.whole_seconds(), "locked": v.optional_data.as_ref().is_some_and(|o| o.has_password), "up": v.optional_data.as_ref().map(|o| o.uptime.whole_seconds()), "version": v.version.split_whitespace().next(), "os": v.platform }) }),
             _ => json!(rows),
         };
         say(emit, o.no, code, data); true
     }
+}
+/// Above this bit stands how much power is needed to change the permission itself ("grant").
+const GRANT: u32 = 0x8000;
+fn perm(id: Option<tsclientlib::Permission>, name: &Option<String>, value: i32, skip: bool, neg: bool) -> Value {
+    let id = id.map_or(0, |i| i.0); json!({ "id": id & !GRANT, "name": name, "grant": id & GRANT != 0, "value": value, "skip": skip, "neg": neg })
 }
 fn say(emit: &Emit, no: u32, code: Option<String>, data: Value) { emit("admin", json!({ "no": no, "ok": code.is_none(), "code": code, "data": data })); }
 
@@ -134,5 +246,35 @@ mod tests {
         let m = InMessage::new(&p.header(), b"notifybanlist banid=1 ip=10\\\\.0\\\\.0\\\\.1 name uid lastnickname created=5 duration=60 invokercldbid=2 invokername=a invokeruid=YQ== reason=r enforcements=0|banid=2 ip name=bad uid lastnickname=Bad created=6 duration=0 invokercldbid=2 invokername=a invokeruid=YQ== reason enforcements=3").unwrap();
         let InMessage::BanList(l) = m else { panic!() }; let l: Vec<_> = l.iter().map(|b| (b.ban_id, b.ip.clone(), b.name.clone(), b.last_nickname.clone())).collect();
         assert_eq!(l, [(1, "10\\.0\\.0\\.1".into(), "".into(), "".into()), (2, "".into(), "bad".into(), "Bad".into())]);
+    }    /// The rows the page gets for what a server wrote, as if the question had been open.
+    fn rows(what: What, lines: &[&[u8]]) -> Vec<Value> {
+        let mut d = Desk { open: vec![Open { no: 1, msg: MessageHandle(1), what }], ..Default::default() }; let p = OutPacket::new_with_dir(Direction::S2C, Flags::NEWPROTOCOL, PacketType::Command);
+        for l in lines { d.hear(&InMessage::new(&p.header(), l).unwrap()); } d.rows.into_iter().map(|r| r.1).collect()
+    }
+    #[test]
+    fn permissions_are_told_apart() {
+        // as a client gets them: no numbers, and in two pieces
+        let n = rows(What::Names, &[b"notifypermissionlist group_id_end=0|group_id_end=2|permname=b_one permdesc=First|permname=i_two permdesc", b"notifypermissionlist permname=b_three permdesc=Third"]);
+        assert_eq!(n.iter().map(|v| (v["id"].as_u64().unwrap(), v["name"].as_str().unwrap())).collect::<Vec<_>>(), [(1, "b_one"), (2, "i_two"), (3, "b_three")]);
+        // and with them
+        assert_eq!(rows(What::Names, &[b"notifypermissionlist permid=7 permname=b_x permdesc=y"])[0]["id"], 7);
+        let p = rows(What::Perms, &[b"notifyservergrouppermlist sgid=6 permid=3 permvalue=75 permnegated=0 permskip=1|permid=32771 permvalue=100 permnegated=0 permskip=0"]);
+        assert_eq!((&p[0]["id"], &p[0]["value"], &p[0]["skip"], &p[0]["grant"]), (&json!(3), &json!(75), &json!(true), &json!(false))); assert_eq!((&p[1]["id"], &p[1]["value"], &p[1]["grant"]), (&json!(3), &json!(100), &json!(true)));
+        let c = rows(What::Perms, &[b"notifychannelpermlist cid=4 permid=5 permvalue=-1 permnegated=0 permskip=0"]); assert_eq!((&c[0]["id"], &c[0]["value"]), (&json!(5), &json!(-1)));
+        let all = names(); assert!(all.len() > 200 && all[0]["id"] == 1 && all.iter().any(|v| v["name"] == ICON));
+    }
+    #[test]
+    fn files_and_letters_are_read() {
+        let f = rows(What::Files, &[b"notifyfilelist cid=2 path=\\/ name=a\\sb.txt size=5000000000 datetime=5 type=1|name=maps size=0 datetime=6 type=0"]);
+        assert_eq!((&f[0]["name"], &f[0]["size"], &f[0]["dir"]), (&json!("a b.txt"), &json!(5_000_000_000u64), &json!(false))); assert_eq!((&f[1]["name"], &f[1]["dir"]), (&json!("maps"), &json!(true)));
+        let l = rows(What::Inbox, &[b"notifymessagelist msgid=4 cluid=YQ== subject=hi timestamp=9 flag_read=0"]); assert_eq!((&l[0]["id"], &l[0]["uid"], &l[0]["seen"]), (&json!(4), &json!("YQ=="), &json!(false)));
+        let t = rows(What::Letter, &[b"notifymessage msgid=4 cluid=YQ== subject=hi message=there timestamp=9"]); assert_eq!(t[0]["text"], "there");
+        // nobody asked: nothing is kept
+        let mut d = Desk::default(); d.hear(&InMessage::new(&OutPacket::new_with_dir(Direction::S2C, Flags::NEWPROTOCOL, PacketType::Command).header(), b"notifymessagelist msgid=4 cluid=YQ== subject=hi timestamp=9 flag_read=0").unwrap()); assert!(d.rows.is_empty());
+    }
+    #[test]
+    fn what_makes_no_sense_is_not_asked() {
+        for v in [json!({ "do": "perms", "of": "sgroup", "id": 6 }), json!({ "do": "permSet", "of": "client", "id": 3, "perm": "b_x", "value": 1 }), json!({ "do": "groupNew", "of": "cgroup", "name": "x", "like": 5 }), json!({ "do": "icon", "of": "server", "id": 0, "icon": 4000000000u32 }), json!({ "do": "files", "channel": 1, "path": "/" }), json!({ "do": "letterSeen", "id": 1, "on": true }), json!({ "do": "serverSet", "banner": "https://x/y.png" })] { serde_json::from_value::<Ask>(v.clone()).unwrap_or_else(|e| panic!("{v}: {e}")); }
+        assert!(serde_json::from_value::<Ask>(json!({ "do": "perms", "of": "world", "id": 6 })).is_err()); assert!(uid("").is_none() && uid("%%").is_none() && uid("YQ==").is_some());
     }
 }

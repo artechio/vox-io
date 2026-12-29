@@ -4,7 +4,7 @@ Unicode true
 Name "Vox I/O"
 OutFile "..\dist\VoxIO-Setup.exe"
 ; Who made this and what it is, in the properties of the file. Virus scanners distrust an installer that says nothing.
-!define VER "0.20.4"
+!define VER "0.21.0"
 VIProductVersion "${VER}.0"
 VIFileVersion "${VER}.0"
 VIAddVersionKey "ProductName" "Vox I/O"

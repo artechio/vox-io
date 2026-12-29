@@ -1,5 +1,5 @@
 //! One server connection: state snapshots, chat, moving around, voice in and out.
-use crate::{audio::Shared, blame::Blame, desk::{self, Desk}, face::Faces, game, shots::{self, Job, Shots}, Emit};
+use crate::{audio::Shared, blame::Blame, desk::{self, Desk}, face::Faces, files::{self, Files}, game, icons::{real, Icons}, shots::{self, Job, Shots}, Emit};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -55,6 +55,13 @@ pub enum NetCmd {
     Picture { no: u32, data: String, #[serde(default)] password: String },
     /// A picture somebody else sent there.
     Look { key: String, channel: u64, path: String, #[serde(default)] password: String },
+    /// Icons to choose from; those of channels and groups come by themselves.
+    Icons { ids: Vec<u32> },
+    /// A new icon for the server; `data` is a data URL.
+    IconPut { no: u32, data: String },
+    FileStop { no: u32 },
+    /// The page never names a place on the disk: the window of Windows does.
+    #[serde(skip)] File(files::Job),
     /// An admin key ("privilege key").
     Key { token: String },
     #[serde(skip)] Mutes,
@@ -147,28 +154,40 @@ fn tag(sh: &Shared) -> String { let raw = sh.cfg.lock().unwrap().noise == "off";
 /// Vox I/O says so when it connects; other clients leave the field empty.
 fn is_vox(c: &data::Client) -> bool { game::is_vox(&c.metadata) }
 
-fn snapshot(con: &Connection) -> Option<Value> {
+/// Which groups there are now. The library only ever adds some, so what the last list did not have is gone. A list may come in pieces.
+#[derive(Default)]
+struct Groups { s: Vec<u64>, c: Vec<u64>, at: [Option<std::time::Instant>; 2] }
+impl Groups {
+    fn hear(&mut self, e: &Event) {
+        match e { Event::PropertyAdded { id: PropertyId::ServerGroup(g), .. } => self.put(0, g.0), Event::PropertyAdded { id: PropertyId::ChannelGroup(g), .. } => self.put(1, g.0), _ => {} }
+    }
+    fn put(&mut self, k: usize, id: u64) {
+        let l = if k == 0 { &mut self.s } else { &mut self.c }; if self.at[k].is_none_or(|t| t.elapsed() > Duration::from_secs(1)) { l.clear(); }
+        self.at[k] = Some(std::time::Instant::now()); if !l.contains(&id) { l.push(id); }
+    }
+}
+fn snapshot(con: &Connection, now: &Groups) -> Option<Value> {
     let s = con.get_state().ok()?;
     let channels: Vec<Value> = ordered(&s.channels).into_iter().filter_map(|(id, depth)| {
         let c = s.channels.get(&id)?;
         Some(json!({ "id": id.0.to_string(), "name": c.name, "depth": depth, "topic": c.topic, "locked": c.has_password.unwrap_or(false),
             "talkPower": c.needed_talk_power.unwrap_or(0), "parent": c.parent.0.to_string(), "order": c.order.0.to_string(),
             "kind": match c.channel_type { ChannelType::Permanent => "perm", ChannelType::SemiPermanent => "semi", ChannelType::Temporary => "temp" }, "first": c.is_default.unwrap_or(false),
-            "max": match c.max_clients { Some(MaxClients::Limited(n)) => n as i32, _ => -1 }, "music": c.codec == Codec::OpusMusic, "quality": c.codec_quality }))
+            "max": match c.max_clients { Some(MaxClients::Limited(n)) => n as i32, _ => -1 }, "music": c.codec == Codec::OpusMusic, "quality": c.codec_quality, "icon": c.icon.map(|i| i.0).filter(|i| real(*i)) }))
     }).collect();
     let mut clients: Vec<Value> = s.clients.values().filter(|c| matches!(c.client_type, ClientType::Normal)).map(|c| {
         let groups: Vec<&str> = c.server_groups.iter().filter_map(|g| s.server_groups.get(g)).filter(|g| g.name != "Guest" && g.name != "Normal").map(|g| g.name.as_str()).collect();
         let g = game::read(&c.metadata);
-        json!({ "id": c.id.0, "name": c.name, "channel": c.channel.0.to_string(), "uid": c.uid.as_ref().map(|u| u.to_string()),
+        json!({ "id": c.id.0, "db": c.database_id.0, "name": c.name, "channel": c.channel.0.to_string(), "uid": c.uid.as_ref().map(|u| u.to_string()),
             "mic": !c.input_muted && c.input_hardware_enabled, "ears": !c.output_muted && c.output_hardware_enabled,
             "away": c.away_message, "rec": c.is_recording, "groups": groups, "gids": c.server_groups.iter().map(|g| g.0).collect::<Vec<_>>(), "cg": c.channel_group.0, "desc": c.description, "country": c.country_code, "power": c.talk_power, "granted": c.talk_power_granted, "begs": c.talk_power_request.as_ref().map(|r| r.message.clone()), "vox": is_vox(c), "raw": game::is_raw(&c.metadata), "face": (!c.avatar_hash.is_empty()).then_some(&c.avatar_hash), "bot": c.metadata == "vox-io-bot", "game": g.as_ref().map(|g| &g.name), "app": g.as_ref().and_then(|g| g.app) })
     }).collect();
     clients.sort_by_key(|c| c["name"].as_str().unwrap_or("").to_lowercase());
-    let mut sg: Vec<_> = s.server_groups.values().filter(|g| g.group_type == GroupType::Regular).collect();
+    let mut sg: Vec<_> = s.server_groups.values().filter(|g| g.group_type == GroupType::Regular && now.s.contains(&g.id.0)).collect();
     sg.sort_by_key(|g| (g.sort_id, g.id.0));
-    let mut cg: Vec<_> = s.channel_groups.values().filter(|g| g.group_type == GroupType::Regular).collect();
+    let mut cg: Vec<_> = s.channel_groups.values().filter(|g| g.group_type == GroupType::Regular && now.c.contains(&g.id.0)).collect();
     cg.sort_by_key(|g| (g.sort_id, g.id.0));
-    Some(json!({ "sgroups": sg.iter().map(|g| json!({ "id": g.id.0, "name": g.name })).collect::<Vec<_>>(), "cgroups": cg.iter().map(|g| json!({ "id": g.id.0, "name": g.name })).collect::<Vec<_>>(), "server": s.server.name, "me": s.own_client.0, "channels": channels, "clients": clients }))
+    Some(json!({ "sgroups": sg.iter().map(|g| json!({ "id": g.id.0, "name": g.name, "icon": real(g.icon.0).then_some(g.icon.0) })).collect::<Vec<_>>(), "cgroups": cg.iter().map(|g| json!({ "id": g.id.0, "name": g.name, "icon": real(g.icon.0).then_some(g.icon.0) })).collect::<Vec<_>>(), "mail": s.clients.get(&s.own_client).map_or(0, |c| c.unread_messages), "first": { "s": s.server.default_server_group.0, "c": s.server.default_channel_group.0 }, "banner": (!s.server.hostbanner_gfx_url.is_empty()).then(|| json!({ "gfx": s.server.hostbanner_gfx_url, "link": s.server.hostbanner_url, "every": s.server.hostbanner_gfx_interval.whole_seconds() })), "server": s.server.name, "me": s.own_client.0, "channels": channels, "clients": clients }))
 }
 
 /// Counts voice in both directions, so the log can tell where it gets lost. No names, no addresses.
@@ -312,6 +331,9 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
     let mut heard = Echoes::default();
     let (stx, mut srx) = mpsc::unbounded_channel();
     let (mut shots, mut desk) = (Shots::new(stx), Desk::default());
+    let (itx, mut irx) = mpsc::unbounded_channel(); let mut icons = Icons::new(itx);
+    let (dtx, mut drx) = mpsc::unbounded_channel(); let mut disk = Files::new(dtx);
+    let mut groups = Groups::default();
     let mut line = Line::default();
     // What the user wrote and the server has not answered yet.
     let mut said = Vec::<(tsclientlib::MessageHandle, u32)>::new();
@@ -356,7 +378,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                     }
                     sign.look(&mut con, &emit, &req.address);
                     desk.look(&con, &emit); let own = con.get_state().map(|s| s.own_client).ok();
-                    for e in evs { match &e {
+                    for e in evs { groups.hear(&e); match &e {
                         Event::PropertyChanged { id: PropertyId::ClientInputMuted(c) | PropertyId::ClientAwayMessage(c), .. } => line.blame.rest(*c),
                         Event::PropertyChanged { id: PropertyId::ClientChannel(c), .. } => if Some(*c) == own { line.blame.clear() } else { line.blame.forget(*c) },
                         _ => {}
@@ -364,9 +386,9 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 }
                 Some(Ok(StreamItem::NetworkStatsUpdated)) => { let (all, lost) = con.get_network_stats().map_or((0, 0), |s| s.voice_in()); line.blame.second(all, lost); }
                 // Faces, pictures of the chat and the server's icon are the only files ever asked for.
-                Some(Ok(StreamItem::FileUpload(h, f))) => if let Some(f) = shots.upload(h, f) { faces.upload(h, f) },
-                Some(Ok(StreamItem::FiletransferFailed(h, e))) => if !shots.failed(h, &e, &mut con, &req.address, &emit) { if h.0 == sign.id { match &e { tsclientlib::Error::CommandError(e) => sign.failed(e.error, &emit, &req.address), e => tracing::warn!("server icon: {e}") } } faces.failed(h, &e, &emit) }
-                Some(Ok(StreamItem::FileDownload(h, f))) => if let Some(f) = shots.download(h, f).and_then(|f| faces.download(h, f, &emit)).filter(|_| h.0 == sign.id) {
+                Some(Ok(StreamItem::FileUpload(h, f))) => if let Some(f) = icons.upload(h, f).and_then(|f| disk.upload(h, f)).and_then(|f| shots.upload(h, f)) { faces.upload(h, f) },
+                Some(Ok(StreamItem::FiletransferFailed(h, e))) => if !icons.failed(h, &e, &mut con, &emit) && !disk.failed(h, &e, &mut con, &emit) && !shots.failed(h, &e, &mut con, &req.address, &emit) { if h.0 == sign.id { match &e { tsclientlib::Error::CommandError(e) => sign.failed(e.error, &emit, &req.address), e => tracing::warn!("server icon: {e}") } } faces.failed(h, &e, &emit) }
+                Some(Ok(StreamItem::FileDownload(h, f))) => if let Some(f) = icons.download(h, f).and_then(|f| disk.download(h, f)).and_then(|f| shots.download(h, f)).and_then(|f| faces.download(h, f, &emit)).filter(|_| h.0 == sign.id) {
                     let (emit, address) = (emit.clone(), req.address.clone());
                     tokio::spawn(async move {
                         let mut b = vec![];
@@ -379,12 +401,12 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                     Err(e) => { refused += 1; wait = 1 << (refused - 1).min(5); tracing::warn!("microphone state refused: {:?}", e.error); if refused == MUTE_TRIES { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })); } }
                 } }
                 Some(Ok(StreamItem::MessageResult(h, r))) if said.iter().any(|s| s.0 == h) => { let i = said.iter().position(|s| s.0 == h).unwrap(); let no = said.remove(i).1; if let Err(e) = r { unsaid(&emit, no, &format!("{:?}", e.error), &e.to_string()); } }
-                Some(Ok(StreamItem::MessageResult(h, r))) => if desk.answer(&con, h, r.as_ref().err().map(|e| format!("{:?}", e.error)), &emit) || line.answer(h, r.is_err()) || shots.told(h, r.as_ref().err().map(|e| format!("{:?}", e.error)).as_deref(), &mut con, &emit) {} else if let Err(e) = r { if shots.answer(h, &format!("{:?}", e.error), &mut con, &emit) {} else if sign.msg == Some(h) { sign.failed(e.error, &emit, &req.address) } else if !faces.answer(h, &format!("{:?}", e.error), &emit) { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })) } },
+                Some(Ok(StreamItem::MessageResult(h, r))) => if desk.answer(&con, h, r.as_ref().err().map(|e| format!("{:?}", e.error)), &emit) || line.answer(h, r.is_err()) || shots.told(h, r.as_ref().err().map(|e| format!("{:?}", e.error)).as_deref(), &mut con, &emit) {} else if let Err(e) = r { let code = format!("{:?}", e.error); if shots.answer(h, &code, &mut con, &emit) || icons.answer(h, &code, &mut con, &emit) || disk.answer(h, &code, &mut con, &emit) {} else if sign.msg == Some(h) { sign.failed(e.error, &emit, &req.address) } else if !faces.answer(h, &format!("{:?}", e.error), &emit) { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })) } },
                 Some(Ok(StreamItem::IdentityLevelIncreasing(l))) => emit("status", json!({ "state": "identity", "level": l })),
                 Some(Ok(StreamItem::IdentityLevelIncreased)) => emit("status", json!({ "state": "connecting" })),
                 Some(Ok(StreamItem::DisconnectedTemporarily(_))) => {
                     for (_, no) in said.drain(..) { unsaid(&emit, no, "offline", ""); }
-                    up = false; faces.lost(); shots.lost(&emit); desk.lost(&emit); line.lost(&emit); sign.icon = None;
+                    up = false; faces.lost(); shots.lost(&emit); icons.lost(&emit); disk.lost(&emit); desk.lost(&emit); line.lost(&emit); sign.icon = None;
                     *sh.sink.lock().unwrap() = None;
                     // Everybody may come back under another number.
                     sh.mix.lock().unwrap().leave(); soft.clear(); sh.to.lock().unwrap().clear();
@@ -410,13 +432,17 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 }
             },
             c = rx.recv() => match c {
-                None | Some(NetCmd::Quit) => { if sh.gen.load(Relaxed) == gen { *sh.sink.lock().unwrap() = None; emit("status", json!({ "state": "off" })); } voice.report(&sh); say_goodbye(&mut con).await; return; }
+                None | Some(NetCmd::Quit) => { if sh.gen.load(Relaxed) == gen { *sh.sink.lock().unwrap() = None; emit("status", json!({ "state": "off" })); } voice.report(&sh); disk.lost(&emit); say_goodbye(&mut con).await; return; }
                 // Not connected yet: sent as soon as we are.
                 Some(NetCmd::Mutes | NetCmd::Game) if !up => {}
                 Some(c @ (NetCmd::Mutes | NetCmd::Away { .. })) => match { if let NetCmd::Away { on, text } = c { away = on.then_some(text); } say_mutes(&mut con, &sh, &away) } { Ok(h) => { asked = Some(h); refused = 0; let now = mutes(); if told.1 != now.1 { line.blame.clear(); } told = now; } Err(e) => { let (code, detail) = err_code(&e); emit("error", json!({ "code": code, "detail": detail })); } },
                 Some(NetCmd::Say { target, id, text, no: Some(no) }) => match say(&mut con, &target, id, &text) { Ok(h) => said.push((h, no)), Err(e) => { let (code, detail) = err_code(&e); if con.get_state().is_err() { unsaid(&emit, no, "offline", "") } else { unsaid(&emit, no, &code, &detail) } } },
                 Some(NetCmd::Face) => faces.check(),
                 Some(NetCmd::Admin { no, ask }) => desk.ask(&mut con, no, ask, &emit),
+                Some(NetCmd::Icons { ids }) => { icons.want(ids.into_iter().take(200), &emit); icons.tick(&mut con, &emit); }
+                Some(NetCmd::IconPut { no, data }) => { icons.put(no, &data, &emit); icons.tick(&mut con, &emit); }
+                Some(NetCmd::File(j)) => disk.push(j, &mut con, &emit),
+                Some(NetCmd::FileStop { no }) => disk.stop(no, &mut con, &emit),
                 Some(NetCmd::Look { key, channel, path, password }) => shots.push(Job::Get { key, channel, path, pass: password }, &mut con, &emit),
                 Some(NetCmd::Picture { no, data, password }) => match (shots::read(&data), con.get_state().ok().and_then(|s| s.clients.get(&s.own_client)).map(|c| c.channel.0)) {
                     (Ok(bytes), Some(channel)) => shots.push(Job::Put { no, channel, bytes, pass: password }, &mut con, &emit),
@@ -428,7 +454,9 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
             },
             Some(d) = frx.recv() => faces.done(d, &mut con, &emit),
             Some(d) = srx.recv() => shots.done(d, &mut con, &req.address, &emit),
-            _ = pics.tick() => if up { if asked.is_none() && refused > 0 { wait = wait.saturating_sub(1); if wait == 0 { if let Ok(h) = say_mutes(&mut con, &sh, &away) { asked = Some(h); told = mutes(); } } } desk.look(&con, &emit); sign.look(&mut con, &emit, &req.address); shots.tick(&mut con, &emit); let mine = sh.face.lock().unwrap().clone(); faces.tick(&mut con, &mine, &emit) },
+            Some(d) = irx.recv() => icons.done(d, &mut con, &emit),
+            Some(d) = drx.recv() => disk.done(d, &mut con, &emit),
+            _ = pics.tick() => if up { icons.tick(&mut con, &emit); disk.tick(&mut con, &emit); if asked.is_none() && refused > 0 { wait = wait.saturating_sub(1); if wait == 0 { if let Ok(h) = say_mutes(&mut con, &sh, &away) { asked = Some(h); told = mutes(); } } } desk.look(&con, &emit); sign.look(&mut con, &emit, &req.address); shots.tick(&mut con, &emit); let mine = sh.face.lock().unwrap().clone(); faces.tick(&mut con, &mine, &emit) },
             _ = log.tick() => voice.report(&sh),
             _ = tick.tick() => {
                 voice.peak = voice.peak.max(f32::from_bits(sh.mic_db.load(Relaxed)));
@@ -440,7 +468,8 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         let mut mix = sh.mix.lock().unwrap(); let c = &mut mix.clean; (c.vox, c.plain, c.raw) = (vox, plain, raw); c.ours = s.clients.values().filter(|c| c.metadata == "vox-io-bot").map(|c| c.id).collect(); c.sure();
                         let here = s.clients.get(&s.own_client).map(|c| c.channel); let sit = s.clients.values().filter(|c| Some(c.channel) == here && c.id != s.own_client && c.metadata != "vox-io-bot" && (is_vox(c) || !mix.clean.bots.contains(&c.id)) && matches!(c.client_type, ClientType::Normal)).map(|c| c.id).collect(); mix.seats.sit(sit);
                     }
-                    if let Some(s) = snapshot(&con) {
+                    if let Ok(s) = con.get_state() { let l: Vec<u32> = s.channels.values().filter_map(|c| c.icon).chain(s.server_groups.values().map(|g| g.icon)).chain(s.channel_groups.values().map(|g| g.icon)).map(|i| i.0).collect(); icons.want(l, &emit); }
+                    if let Some(s) = snapshot(&con, &groups) {
                     let own = s["me"].as_u64();
                     if let Some(c) = s["clients"].as_array().and_then(|a| a.iter().find(|c| c["id"].as_u64() == own)) {
                         *me.lock().unwrap() = c["channel"].as_str().and_then(|c| c.parse().ok()).map(|c| (c, s["server"].as_str().unwrap_or("").to_string()));
@@ -531,6 +560,7 @@ fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(
         NetCmd::Join { channel, password } => move_to(con, ChannelId(channel), &password)?,
         NetCmd::Say { target, id, text, .. } => { say(con, &target, id, &text)?; }
         NetCmd::Poke { id, text } => { s.send_message(MessageTarget::Poke(ClientId(id)), &text).send_with_result(con)?; }
+        NetCmd::Icons { .. } | NetCmd::IconPut { .. } | NetCmd::File(..) | NetCmd::FileStop { .. } => {} // see `run`
         NetCmd::Mutes | NetCmd::Away { .. } => {} // see `say_mutes`
         NetCmd::Rename { name } => { let u = s.client_update().set_name(&name); u.send_with_result(con)?; }
         NetCmd::Volume { id, volume } => { sh.mix.lock().unwrap().volumes.insert(ClientId(id), volume.clamp(0.0, 3.0)); }
@@ -579,6 +609,12 @@ fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    #[test]
+    fn a_group_that_was_deleted_goes() {
+        let mut g = Groups::default(); g.put(0, 6); g.put(0, 7); g.put(1, 7); assert_eq!((&g.s[..], &g.c[..]), (&[6, 7][..], &[7][..]));
+        g.at[0] = std::time::Instant::now().checked_sub(Duration::from_secs(2)); g.put(0, 6); assert_eq!((&g.s[..], &g.c[..]), (&[6][..], &[7][..]));
+    }
     #[test]
     fn only_real_pictures_reach_the_page() {
         let png = |side: u32| [&b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"[..], &side.to_be_bytes(), &side.to_be_bytes()].concat();

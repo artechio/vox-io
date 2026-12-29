@@ -1,0 +1,71 @@
+'use strict';
+/* What a server looks like: icons of channels and groups (`core/src/icons.rs`), its banner, and moving channels with the mouse. */
+const icons = new Map(); // number → data URL, or null when it cannot be had
+let iconT = 0; const iconWait = new Map(); let iconNo = 0;
+/** An icon beside a name. Without one, or before it is there, nothing. */
+const ico = (id, title = '') => id && icons.get(id) ? el('img.ico', { src: icons.get(id), alt: title, title, draggable: false }) : '';
+/** Asks for those that were not asked for yet. */
+function askIcons() { const l = [...state.channels, ...(state.sgroups || []), ...(state.cgroups || [])].map(x => x.icon).filter(i => i && !icons.has(i)), ids = [...new Set(l)]; if (!ids.length) return; for (const i of ids) icons.set(i, undefined); net({ op: 'icons', ids }); }
+function onIcons({ id, data }) {
+  icons.set(id, data); for (const i of document.querySelectorAll(`[data-ico="${id}"]`)) { if (data) i.replaceChildren(el('img', { src: data, alt: '' })); else i.remove(); }
+  clearTimeout(iconT); iconT = setTimeout(() => { if (state) drawRooms(); }, 120); // several come at once
+}
+function onIconPut({ no, ok, id, code }) { const w = iconWait.get(no); if (!w) return; iconWait.delete(no); clearTimeout(w.t); if (!ok) toast(code === 'kind' ? tr('این فایل عکس نیست') : code === 'port' ? tr('سرور پورت فایل‌هاش بسته‌ست') : code === 'late' || code === 'timeout' ? tr('سرور جواب نداد') : code === 'lost' ? tr('اتصال قطع شد') : errText({ code })); w.r(ok ? id : null); }
+const iconPut = data => new Promise(r => { const no = ++iconNo; iconWait.set(no, { r, t: setTimeout(() => onIconPut({ no, code: 'late' }), 40000) }); net({ op: 'iconPut', no, data }); });
+/** The icons of groups somebody wears. */
+const badges = c => [(state.cgroups || []).find(g => g.id === c.cg), ...(state.sgroups || []).filter(g => c.gids?.includes(g.id))].filter(g => g && icons.get(g.icon)).slice(0, 3).map(g => ico(g.icon, g.name));
+
+/** Small enough for every server (8 KB is the usual limit) and sharp on a fine screen. */
+async function iconOf(file) {
+  const url = await new Promise((r, no) => { const f = new FileReader(); f.onload = () => r(f.result); f.onerror = no; f.readAsDataURL(file); }), i = new Image(); i.src = url; await i.decode();
+  const c = el('canvas', { width: 32, height: 32 }), k = Math.min(32 / i.width, 32 / i.height), w = Math.max(1, i.width * k), h = Math.max(1, i.height * k), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(i, (32 - w) / 2, (32 - h) / 2, w, h); return c.toDataURL('image/png');
+}
+/** `of`: channel, sgroup, cgroup or server. */
+async function pickIcon(of, id, had, title, back) {
+  const done = async icon => { if (icon == null || !state) return; if (await desk({ do: 'icon', of, id: Number(id), icon })) { toast(icon ? tr('آیکن عوض شد') : tr('آیکن برداشته شد')); if (page.on()) { if (back) back(); else $('#dlg').close(); } } };
+  const file = el('input', { type: 'file', hidden: true, accept: 'image/png,image/jpeg,image/gif,image/webp', onchange: async () => { const f = file.files[0]; file.value = ''; if (!f) return; let data; try { data = await iconOf(f); } catch { return toast(tr('این فایل عکس نیست')); } up.disabled = true; await done(await iconPut(data)); up.disabled = false; } }), up = el('button.key', { type: 'button', onclick: () => file.click() }, tr('یه عکس از کامپیوتر'));
+  const page = deskPage(tr('آیکن {0}', title), back, el('.acts.top', {}, up, file, had ? el('button.text.del', { type: 'button', onclick: () => done(0) }, tr('بردارش')) : '')), r = await desk({ do: 'files', channel: 0, path: '/icons/' }, true); if (!page.on()) return;
+  const l = [...new Set((r?.data || []).map(f => +/^icon_(\d+)$/.exec(f.name)?.[1]).filter(n => n >= 1000))].slice(0, 200); if (!l.length) return page.fill(el('p.empty', {}, tr('این سرور هنوز آیکنی نداره. یکی از کامپیوترت بیار.')));
+  page.fill(el('p.hint', {}, tr('یا یکی از آیکن‌های همین سرور:')), el('.icons', {}, l.filter(n => icons.get(n) !== null).map(n => { const b = el('button', { type: 'button', ariaPressed: String(n === had), ariaLabel: tr('آیکن {0}', fa(n)), onclick: () => done(n) }, icons.get(n) ? el('img', { src: icons.get(n), alt: '' }) : ''); b.dataset.ico = n; return b; }))); const more = l.filter(n => !icons.has(n)); for (const n of more) icons.set(n, undefined); if (more.length) net({ op: 'icons', ids: more });
+}
+
+/* ---------- the banner ---------- */
+/** Whoever runs the server chose the picture, and its place in the web sees the address of whoever loads it. So it can be switched off (`prefs.banner`), and then nothing is asked for. */
+let bannerKey = '', bannerT = 0, bannerImg = null;
+function drawBanner() {
+  const b = state && prefs.banner !== false ? state.banner : null, key = b ? b.gfx : ''; if (key !== bannerKey) { bannerKey = key; bannerImg = null; clearTimeout(bannerT); if (key) getBanner(); }
+  const box = $('#banner'), link = b && /^https?:\/\//i.test(b.link) ? b.link : ''; box.hidden = !bannerImg; if (box.hidden) return box.replaceChildren(); box.disabled = !link; box.title = link; box.ariaLabel = link ? tr('بنر سرور؛ {0} رو باز می‌کنه', link) : tr('بنر سرور'); box.onclick = () => link && call('open_link', { url: link });
+}
+async function getBanner() {
+  const key = bannerKey, every = state?.banner?.every || 0; let i = null; try { i = new Image(); i.src = await call('banner', { url: key }); await i.decode(); } catch { i = null; } if (key !== bannerKey) return;
+  // Drawn once: a moving picture stands still here, like everything that nobody touches.
+  if (i) { const k = Math.min(1, 1600 / i.width), c = el('canvas', { width: Math.max(1, Math.round(i.width * k)), height: Math.max(1, Math.round(i.height * k)), ariaHidden: 'true' }); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); bannerImg = c; $('#banner').replaceChildren(c); }
+  drawBanner(); clearTimeout(bannerT); if (every > 0) bannerT = setTimeout(function again() { if (document.hidden || small) bannerT = setTimeout(again, 30000); else getBanner(); }, Math.max(60, every) * 1000);
+}
+
+/* ---------- moving channels with the mouse ---------- */
+let held = null; // the channel that is being dragged
+/** Where it would go: above that one, below it (and everything inside it), or into it. */
+function spot(e, c, y) { const r = e.getBoundingClientRect(), k = (y - r.top) / r.height, sp = c.depth === 0 && spacer(c.name); return sp ? (k < .5 ? 'over' : 'under') : k < .28 ? 'over' : k > .72 ? 'under' : 'into'; }
+function wayTo(moved, c, where) {
+  if (inside(c, moved.id)) return null; const up = c.parent ?? '0', last = state.channels.filter(x => (x.parent ?? '0') === c.id && x.id !== moved.id).at(-1)?.id || '0';
+  const to = where === 'into' ? { parent: c.id, after: last } : where === 'under' ? { parent: up, after: c.id } : { parent: up, after: c.order === moved.id ? moved.order : c.order ?? '0' };
+  return to.parent === (moved.parent ?? '0') && to.after === (moved.order ?? '0') ? null : to;
+}
+/** The row of a channel can be dragged. */
+function roomDrag(e, c) {
+  e.draggable = true; e.ondragstart = v => { held = c.id; v.dataTransfer.setData('text/plain', roomTitle(c)); v.dataTransfer.effectAllowed = 'move'; }; e.ondragend = () => { held = null; undrag(); }; roomTake(e, c);
+}
+/** A row that takes a channel; people are taken by `dropOn`, which comes first. `only`: the one place it stands for. */
+function roomTake(e, c, only) {
+  const off = () => e.classList.remove('over', 'under', 'into');
+  const over = e.ondragover, leave = e.ondragleave, drop = e.ondrop;
+  e.ondragover = v => { if (held == null) return over?.(v); const m = state.channels.find(x => x.id === held), w = only || spot(e, c, v.clientY), to = m && wayTo(m, c, w); off(); if (to) { v.preventDefault(); e.classList.add(w); } };
+  e.ondragleave = v => { off(); leave?.(v); };
+  e.ondrop = v => { if (held == null) return drop?.(v); v.preventDefault(); off(); const m = state.channels.find(x => x.id === held), to = m && wayTo(m, c, only || spot(e, c, v.clientY)); held = null; undrag(); if (to) putRoom(m, to); };
+}
+async function putRoom(c, to, undo = true) {
+  const was = { parent: c.parent ?? '0', after: c.order ?? '0' }; if (!await desk({ do: 'place', channel: Number(c.id), parent: Number(to.parent), after: Number(to.after) }) || !undo) return;
+  toast(tr('«{0}» جابه‌جا شد', roomTitle(c)), [tr('برش گردون'), () => { const now = state?.channels.find(x => x.id === c.id); if (now) putRoom(now, was, false); }]);
+}
+function leftLooks() { icons.clear(); held = null; bannerKey = ''; bannerImg = null; clearTimeout(bannerT); drawBanner(); for (const no of [...iconWait.keys()]) onIconPut({ no, code: 'lost' }); }
