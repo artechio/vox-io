@@ -1,0 +1,107 @@
+{
+ "sets": [
+  {
+   "id": "mono",
+   "fa": "یک‌رنگ",
+   "en": "One colour",
+   "ink": true,
+   "packs": [
+    {
+     "id": "games",
+     "fa": "بازی‌ها",
+     "en": "Games",
+     "names": true
+    },
+    {
+     "id": "signs",
+     "fa": "نشانه‌ها",
+     "en": "Signs",
+     "names": true
+    },
+    {
+     "id": "apps",
+     "fa": "برنامه‌ها",
+     "en": "Apps",
+     "names": true
+    }
+   ]
+  },
+  {
+   "id": "colour",
+   "fa": "رنگی",
+   "en": "Colourful",
+   "packs": [
+    {
+     "id": "games-colour",
+     "fa": "بازی‌ها",
+     "en": "Games",
+     "names": true
+    },
+    {
+     "id": "signs-colour",
+     "fa": "نشانه‌ها",
+     "en": "Signs",
+     "names": true
+    },
+    {
+     "id": "apps-colour",
+     "fa": "برنامه‌ها",
+     "en": "Apps",
+     "names": true
+    },
+    {
+     "id": "badges",
+     "fa": "نقش و رنک",
+     "en": "Roles and ranks"
+    },
+    {
+     "id": "flags",
+     "fa": "پرچم‌ها",
+     "en": "Flags"
+    }
+   ]
+  },
+  {
+   "id": "emoji",
+   "fa": "ایموجی",
+   "en": "Emoji",
+   "packs": [
+    {
+     "id": "faces",
+     "fa": "آدم‌ها",
+     "en": "People"
+    },
+    {
+     "id": "nature",
+     "fa": "طبیعت",
+     "en": "Nature"
+    },
+    {
+     "id": "food",
+     "fa": "خوراکی",
+     "en": "Food"
+    },
+    {
+     "id": "play",
+     "fa": "سرگرمی",
+     "en": "Fun"
+    },
+    {
+     "id": "places",
+     "fa": "جاها",
+     "en": "Places"
+    },
+    {
+     "id": "things",
+     "fa": "وسیله‌ها",
+     "en": "Things"
+    },
+    {
+     "id": "symbols",
+     "fa": "نمادها",
+     "en": "Symbols"
+    }
+   ]
+  }
+ ]
+}

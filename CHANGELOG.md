@@ -1,7 +1,7 @@
 # What is new
 
 ## 0.25.0
-- Ready-made icons for channels and groups: logos of games and plenty of signs
+- Ready-made icons for channels and groups: logos of games, roles, flags and emoji, in one colour or in all of them
 - Icons for all channels with one click, by their names
 - Icons beside what the menus offer
 

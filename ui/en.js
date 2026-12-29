@@ -1417,7 +1417,7 @@ const EN = {
   "(فقط {0} نفر از {1} نفر)": "(only {0} of {1} people)",
   "بیشتر از {0} کانال نمی‌شه": "No more than {0} channels",
   "کسایی که انتخاب کردی الان اینجا نیستن.": "Nobody you chose is here right now.",
-  "آیکن آماده برای کانال‌ها و گروه‌ها: لوگوی بازی‌ها و کلی نشونه": "Ready-made icons for channels and groups: logos of games and plenty of signs",
+  "آیکن آماده برای کانال‌ها و گروه‌ها: لوگوی بازی‌ها، نقش‌ها، پرچم‌ها و ایموجی، یک‌رنگ یا رنگی": "Ready-made icons for channels and groups: logos of games, roles, flags and emoji, in one colour or in all of them",
   "آیکن همه‌ی کانال‌ها با یه کلیک، از روی اسمشون": "Icons for all channels with one click, by their names",
   "آیکن کنار گزینه‌های منوها": "Icons beside what the menus offer",
   "بازی‌ها": "Games",
