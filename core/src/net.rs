@@ -176,7 +176,7 @@ fn snapshot(con: &Connection, now: &Groups, sure: bool) -> Option<Value> {
     let s = con.get_state().ok()?; let here = s.clients.get(&s.own_client).map(|c| c.channel);
     let channels: Vec<Value> = ordered(&s.channels).into_iter().filter_map(|(id, depth)| {
         let c = s.channels.get(&id)?;
-        Some(json!({ "id": id.0.to_string(), "name": c.name, "depth": depth, "topic": c.topic, "locked": c.has_password.unwrap_or(false),
+        Some(json!({ "id": id.0.to_string(), "name": c.name, "depth": depth, "topic": c.topic, "rule": c.phonetic_name, "locked": c.has_password.unwrap_or(false),
             "talkPower": c.needed_talk_power.unwrap_or(0), "parent": c.parent.0.to_string(), "order": c.order.0.to_string(),
             "kind": match c.channel_type { ChannelType::Permanent => "perm", ChannelType::SemiPermanent => "semi", ChannelType::Temporary => "temp" }, "first": c.is_default.unwrap_or(false),
             "max": match c.max_clients { Some(MaxClients::Limited(n)) => n as i32, _ => -1 }, "dark": sure && !c.subscribed && Some(id) != here, "music": c.codec == Codec::OpusMusic, "quality": c.codec_quality, "icon": c.icon.map(|i| i.0).filter(|i| real(*i)) }))

@@ -72,7 +72,7 @@ function enterGroup() {
 /** Coming into a channel with people in it. Going back and forth does not play it again and again. */
 const came = new Map(); let coming = 0;
 function arrive(ch) {
-  clearTimeout(coming); const at = current?.address + ' ' + ch, now = Date.now(), p = entrance(); if (!p || now - (came.get(at) ?? -1e9) < 60000 || now - (came.get('') ?? -1e9) < 5000) return;
+  clearTimeout(coming); const at = current?.address + ' ' + ch, now = Date.now(), p = entrance(); if (!p || !mayHere('b', ch) || now - (came.get(at) ?? -1e9) < 60000 || now - (came.get('') ?? -1e9) < 5000) return;
   const my = coming = setTimeout(async () => {
     if (!await bring(p) || Date.now() - now > 3200 || my !== coming || entrance() !== p || at !== current?.address + ' ' + ch) return;
     const me = mine(); if (!me || me.channel !== ch || muted || !state.clients.some(c => c.channel === ch && c.id !== me.id && !isBot(c))) return;

@@ -10,7 +10,7 @@ use tsproto_packets::packets::{Direction, Flags as Sent, OutCommand, PacketType}
 /// Only what is given is changed.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
-pub struct Form { name: Option<String>, topic: Option<String>, text: Option<String>, password: Option<String>, /** temp, semi or perm. */ kind: Option<String>, /** Below zero: no limit. */ max: Option<i32>, power: Option<i32>, music: Option<bool>, quality: Option<u8>, first: Option<bool> }
+pub struct Form { name: Option<String>, topic: Option<String>, text: Option<String>, password: Option<String>, /** temp, semi or perm. */ kind: Option<String>, /** Below zero: no limit. */ max: Option<i32>, power: Option<i32>, music: Option<bool>, quality: Option<u8>, first: Option<bool>, /** Kept where the server has room for how the name is spoken: what the app allows in this channel (`ui/allow.js`). */ rule: Option<String> }
 
 /// Who may come in and what the server does by itself. Only what is given is changed; the groups are those people get without anybody doing anything.
 #[derive(Debug, Default, Deserialize)]
@@ -92,12 +92,12 @@ fn send(con: &mut Connection, a: Ask) -> Result<(MessageHandle, What), Error> {
         Ask::Make { parent, after, form: f } => {
             let ((has, pass), (perm, semi)) = (secret(&f.password), stays(&f.kind));
             (out!(OutChannelCreateMessage, c2s::OutChannelCreatePart { parent_id: Some(ChannelId(parent)), name: f.name.unwrap_or_default().into(), topic: f.topic.map(Into::into), description: f.text.map(Into::into), has_password: has.filter(|h| *h), password: pass.filter(|p| !p.is_empty()), codec: codec(f.music), codec_quality: f.quality.map(|q| q.min(10)),
-                max_clients: f.max.map(|m| m.max(-1)), max_family_clients: None, order: Some(ChannelId(after)), is_unencrypted: None, delete_delay: None, is_max_clients_unlimited: f.max.map(|m| m < 0), is_max_family_clients_unlimited: None, inherits_max_family_clients: None, phonetic_name: None, is_permanent: perm, is_semi_permanent: semi, is_default: None }), What::Plain)
+                max_clients: f.max.map(|m| m.max(-1)), max_family_clients: None, order: Some(ChannelId(after)), is_unencrypted: None, delete_delay: None, is_max_clients_unlimited: f.max.map(|m| m < 0), is_max_family_clients_unlimited: None, inherits_max_family_clients: None, phonetic_name: f.rule.map(Into::into), is_permanent: perm, is_semi_permanent: semi, is_default: None }), What::Plain)
         }
         Ask::Edit { channel, form: f } => {
             let ((has, pass), (perm, semi)) = (secret(&f.password), stays(&f.kind));
             (out!(OutChannelEditMessage, c2s::OutChannelEditPart { channel_id: ChannelId(channel), order: None, name: f.name.map(Into::into), topic: f.topic.map(Into::into), is_default: f.first.filter(|d| *d), has_password: has, password: pass, is_permanent: perm, is_semi_permanent: semi, codec: codec(f.music), codec_quality: f.quality.map(|q| q.min(10)), needed_talk_power: f.power,
-                max_clients: f.max.map(|m| m.max(-1)), max_family_clients: None, codec_latency_factor: None, is_unencrypted: None, delete_delay: None, is_max_clients_unlimited: f.max.map(|m| m < 0), is_max_family_clients_unlimited: None, inherits_max_family_clients: None, phonetic_name: None, description: f.text.map(Into::into) }), What::Plain)
+                max_clients: f.max.map(|m| m.max(-1)), max_family_clients: None, codec_latency_factor: None, is_unencrypted: None, delete_delay: None, is_max_clients_unlimited: f.max.map(|m| m < 0), is_max_family_clients_unlimited: None, inherits_max_family_clients: None, phonetic_name: f.rule.map(Into::into), description: f.text.map(Into::into) }), What::Plain)
         }
         // Among its neighbours a channel is not moved but changed: a move to where it is already is refused (`ChannelAlreadyIn`), whatever the order.
         Ask::Place { channel, parent, after } if con.get_state().is_ok_and(|s| s.channels.get(&ChannelId(channel)).is_some_and(|c| c.parent.0 == parent)) => (out!(OutChannelEditMessage, c2s::OutChannelEditPart { order: Some(ChannelId(after)), ..same(channel) }), What::Plain),

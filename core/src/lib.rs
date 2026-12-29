@@ -20,6 +20,7 @@ pub mod keep;
 pub mod music;
 pub mod net;
 pub mod packs;
+pub mod plans;
 pub mod query;
 pub mod report;
 pub mod seats;

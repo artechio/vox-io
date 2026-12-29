@@ -303,6 +303,10 @@ fn banner(url: String) -> Result<String, String> { voxio_core::web::banner(&url)
 async fn icon_sets() -> Result<Vec<voxio_core::packs::Set>, String> { from_web(voxio_core::packs::sets).await }
 #[tauri::command]
 async fn icon_pack(name: String) -> Result<voxio_core::packs::Pack, String> { from_web(move || voxio_core::packs::get(&name)).await }
+#[tauri::command]
+async fn plans() -> Result<Vec<voxio_core::plans::Plan>, String> { from_web(voxio_core::plans::all).await }
+#[tauri::command]
+async fn plan_from(link: String) -> Result<voxio_core::plans::Plan, String> { from_web(move || voxio_core::plans::from_link(&link)).await }
 /// Several of them wait at once, so not on the threads the other commands need.
 async fn from_web<T: Send + 'static, E: std::fmt::Display + Send + 'static>(f: impl FnOnce() -> Result<T, E> + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?.map_err(|e| { tracing::warn!("icons: {e}"); e.to_string() })
@@ -608,7 +612,7 @@ fn main() {
             if h.state::<App>().hide.load(Relaxed) && tray::there(h) { let _ = w.hide(); } else { leave(h); }
         })
         .invoke_handler(guard(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_state, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, set_audio, protect, connect, disconnect, net, mutes, monitor, reveal, take_invite, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
-            chats_load, chats_save, chats_forget, bot_start, bot_stop, bot_forget, bot, pick, pick_folder, save_picture, file_send, file_save, banner, icon_sets, icon_pack, set_keys, again, whisper_to, who_is_on, open_link, win,
+            chats_load, chats_save, chats_forget, bot_start, bot_stop, bot_forget, bot, pick, pick_folder, save_picture, file_send, file_save, banner, icon_sets, icon_pack, plans, plan_from, set_keys, again, whisper_to, who_is_on, open_link, win,
             voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, support, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray]))
         .run(tauri::generate_context!())
         .expect("could not start");

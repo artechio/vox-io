@@ -197,6 +197,37 @@ async def chief(q, a, u):
     finally: q('serveredit virtualserver_hostbutton_url= virtualserver_hostbutton_tooltip= virtualserver_hostbutton_gfx_url=')
     await until_(lambda: h.evaluate("()=>$('#hostBtn').hidden"), 'gone'); await a.shut()
     await u.menu('.who.me', 'Stop being'); await until_(lambda: info()['client_is_channel_commander'] == '0', 'no more'); q(f'servergroupdelperm sgid={sg} permsid=b_client_ignore_antiflood'); await h.evaluate("()=>net({op:'join',channel:1})")
+async def layouts(q, a, u):
+    """A template: headings, channels in their order, groups, icons; what is there stays; everything can be taken back."""
+    g = a.g; root = pathlib.Path(__file__).resolve().parent.parent; X = json.loads((root / 'packs/index.json').read_text())['sets']; P = {p['id']: json.loads((root / f"packs/{p['id']}.json").read_text()) for x in X for p in x['packs']}
+    for p in P.values(): p['sheet'] = 'data:image/png;base64,' + p['sheet']
+    T = json.loads((root / 'templates/index.json').read_text())['templates']
+    for r in (r for t in T for r in t['rooms']): r.setdefault('kind', 'voice'); r.setdefault('max', 0)
+    before, old = [c['cid'] for c in q('channellist')], [x['sgid'] for x in q('servergrouplist')]
+    await g.evaluate("([X,P,T])=>{window.demoSets=X;window.demoPacks=P;window.demoPlans=T;planPage()}", [X, P, T]); await until_(lambda: g.locator('.plan').count(), 'the templates'); await g.locator('.plan', has_text='Clan').click(); await until_(lambda: g.evaluate("()=>document.querySelectorAll('.rows .cut:not(.sign)').length>9"), 'the icons', 10)
+    n = await g.inner_text('#dlg > .acts .go'); t0 = time.time(); await g.click('#dlg > .acts .go'); await until_(lambda: g.locator('.done').count(), 'done', 70); print('   ', n, 'in', round(time.time() - t0), 's'); assert 'ready' in await g.inner_text('.done'), await g.inner_text('.done')
+    made = [c for c in q('channellist -flags -limits -icon') if c['cid'] not in before]; assert [c['channel_name'].split(']')[-1] for c in made] == [r['en'] for r in T[1]['rooms']], [c['channel_name'] for c in made]
+    team = next(c for c in made if c['channel_name'] == 'Main team'); assert team['channel_maxclients'] == '5' and all(c['channel_flag_permanent'] == '1' for c in made) and all((c['channel_icon_id'] != '0') != c['channel_name'].startswith('[cspacer') for c in made)
+    gs = [x for x in q('servergrouplist') if x['sgid'] not in old]; assert [x['name'] for x in gs] == [x['en'] for x in T[1]['groups']] and all(x['iconid'] != '0' for x in gs)
+    guest = q('serverinfo')[0]['virtualserver_default_server_group']; perms = lambda i: {(p['permid'], p['permvalue']) for p in q(f'servergrouppermlist sgid={i}')}; icon = q('permidgetbyname permsid=i_icon_id')[0]['permid']; assert {p for p in perms(gs[0]['sgid']) if p[0] != icon} == {p for p in perms(guest) if p[0] != icon}, 'more than a newcomer may'
+    await until_(lambda: u.g.evaluate("()=>state.channels.some(c=>c.name==='Main team'&&c.icon)"), 'the other one sees them')
+    # again: all of it is there, so nothing is offered twice
+    await g.evaluate("()=>planPage()"); await g.locator('.plan', has_text='Clan').click(); await until_(lambda: g.evaluate("()=>$('#dlg > .acts .go').textContent==='Nothing chosen'"), 'nothing twice'); await g.evaluate("([m,s])=>planUndo(current,m,s)", [[c['cid'] for c in made], [int(x['sgid']) for x in gs]])
+    assert [c['cid'] for c in q('channellist')] == before and [x['sgid'] for x in q('servergrouplist')] == old; await a.shut()
+async def allowed(q, a, u):
+    """What an admin allows in a channel: written with the button, read by the other one, and longest as it gets."""
+    g, h = a.g, u.g; d = chan(q, 'Dota')['cid']; info = lambda: q(f'channelinfo cid={d}')[0].get('channel_name_phonetic', '')
+    await a.menu(await a.row('Dota'), 'Music and soundboard'); await g.locator('.desk .seg').nth(0).locator('button', has_text='Nobody').click(); await g.locator('.desk .seg').nth(1).locator('button', has_text='Some').click(); await g.locator('.desk .rows:not([hidden]) .sw').first.click(); await g.click('#dlg > .acts .go'); await until_(lambda: 'vox:m0,b' in info(), 'written'); print('   ', info())
+    await until_(lambda: h.evaluate("d=>!may('m',d,mine())&&!may('b',d,mine())", d), 'read by the other one'); assert not await g.evaluate("d=>may('m',d,mine())", d)
+    q(f"channeledit cid={d} channel_name_phonetic=Doh\\sta"); await until_(lambda: h.evaluate("d=>may('m',d,mine())&&may('b',d,mine())", d), 'free again'); t = await g.evaluate("()=>ruleText('Doh ta',{m:[46655,46654,46653],b:[46652,46651,46650]})"); assert len(t) == 29, t
+    assert await g.evaluate("([d,t])=>desk({do:'edit',channel:Number(d),form:{rule:t}})", [d, t]) is not None; await until_(lambda: info() == t, 'the longest'); await until_(lambda: h.evaluate("d=>ruleOf(state.channels.find(c=>c.id===d)).b?.join()", d), 'read'); assert await h.evaluate("d=>ruleOf(state.channels.find(c=>c.id===d)).b.join()", d) == '46652,46651,46650'
+    await g.evaluate("d=>desk({do:'edit',channel:Number(d),form:{rule:ruleText('Doh ta',{m:[],b:null})}})", d); await until_(lambda: info() == 'Doh ta vox:m0', 'both')
+    # a bot that is there already has to go, and none comes; without the rule it does, and its menu speaks to it through the chat
+    await until_(lambda: h.evaluate("d=>!may('m',d,mine())", d), 'read once more'); was = await h.evaluate("()=>mine().channel"); await h.evaluate("d=>net({op:'join',channel:Number(d)})", d); await g.evaluate("d=>net({op:'join',channel:Number(d)})", d); await until_(lambda: h.evaluate("d=>mine().channel===d", d), 'there'); await until_(lambda: g.evaluate("d=>mine().channel===d", d), 'both there')
+    await h.evaluate("()=>startBot()"); await asyncio.sleep(1); assert not await h.evaluate("()=>state.clients.some(c=>c.bot)") and await h.evaluate("()=>told.some(t=>t.includes('does not allow music bots'))"); await g.evaluate("d=>desk({do:'edit',channel:Number(d),form:{rule:''}})", d); await until_(lambda: h.evaluate("d=>may('m',d,mine())", d), 'allowed again')
+    await h.evaluate("()=>startBot()"); await until_(lambda: g.evaluate("()=>state.clients.some(c=>c.bot)"), 'the bot is here', 15); i = await g.evaluate("()=>state.clients.find(c=>c.bot).id"); await g.evaluate("()=>{$('#log').replaceChildren()}"); await ctx(g, f'.who[data-id="{i}"]'); await g.locator('#pop .text', has_text='What is playing').click(); await until_(lambda: g.evaluate("()=>$('#log').textContent.includes('Nothing is playing')"), 'an answer')
+    await g.evaluate("d=>desk({do:'edit',channel:Number(d),form:{rule:'Doh ta vox:m0'}})", d); await until_(lambda: g.evaluate("()=>!state.clients.some(c=>c.bot)"), 'the bot is gone', 12); await until_(lambda: g.evaluate("d=>!may('m',d,mine())", d), 'seen here'); [await x.evaluate("c=>net({op:'join',channel:Number(c)})", was) for x in (g, h)]
+    assert await g.evaluate("d=>ruleText(state.channels.find(c=>c.id===d).rule,{m:null,b:null})", d) == 'Doh ta'; await g.evaluate("d=>desk({do:'edit',channel:Number(d),form:{rule:''}})", d); await until_(lambda: info() == '', 'gone'); await a.shut()
 async def pictures(q, a, u):
     """Icons of a channel, a group and the server; the banner."""
     import base64; g = a.g
@@ -368,7 +399,7 @@ async def stopped(q, a, u):
     finally: q('serverstart sid=1'); q('use sid=1')
     for x in (a, u): await until_(lambda: x.g.evaluate("()=>!lost&&!!state"), 'back', 60)
 
-ALL = (channels, drag, groups, roles, watch, chief, pictures, files, letters, rules, faces, talking, aims, voice, bot, friends, told, stopped, lost)
+ALL = (channels, drag, groups, roles, watch, chief, pictures, layouts, allowed, files, letters, rules, faces, talking, aims, voice, bot, friends, told, stopped, lost)
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files']); q = Query(); q('bandelall'); q('serveredit virtualserver_antiflood_points_needed_ip_block=100000'); a, u = await One().start(b, 'Boss'), await One().start(b, 'Guest'); await a.join(); await u.join()

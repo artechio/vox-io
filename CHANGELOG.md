@@ -1,5 +1,11 @@
 # What is new
 
+## 0.26.0
+- Server templates: ready-made channels and groups with one click
+- Bring a template from Discord with its link
+- Admins decide who may use music bots and the soundboard in a channel
+- The menu of a music bot: play, queue and volume, and nothing meant for people
+
 ## 0.25.0
 - Ready-made icons for channels and groups: logos of games, roles, flags and emoji, in one colour or in all of them
 - Icons for all channels with one click, by their names
