@@ -431,17 +431,19 @@ function note(k, text, icon, ev) { log(k, { note: true, text, icon, ev, dir: roo
 function onChat(m) {
   m.uid ??= peers.get(m.from)?.uid; m.bot = peers.get(m.from)?.bot; if (m.name && !m.mine && !m.system) known(m); // numbers are lent anew after a reconnect
   if ((m.kind === 'private' || m.kind === 'poke') && !m.mine && !peers.has(m.from)) meetUnseen(m.from, m.uid);
-  if (m.kind === 'poke') { ring('poke', tr('{0} سیخونک زد', m.name), plain(m.text || ''), m.peer); toast(tr('{0} سیخونک زد', m.name) + (m.text ? ': ' + m.text : '')); log(m.peer, m); }
+  if (m.kind === 'poke') { ring('poke', tr('{0} سیخونک زد', m.name), brief(m.text || ''), m.peer); toast(tr('{0} سیخونک زد', m.name) + (m.text ? ': ' + brief(m.text) : '')); log(m.peer, m); }
   const k = m.kind === 'private' || m.kind === 'poke' ? m.peer : m.kind; if (k === 'channel' && voteSay(m)) return;
   if (!m.mine && !m.system && !m.bot && k !== 'server') mark(m.kind === 'poke' ? 'poke' : m.kind === 'private' ? 'pm' : names(plain(m.text)) ? 'call' : 'chat', { uid: m.uid, name: m.name, k: m.peer });
   if (!m.mine && !m.system && !m.bot) tellChat(k, m);
   if (m.kind !== 'poke') log(k, m); if (m.kind === 'channel' && !m.mine && !m.system) overSay('chat', null, m.name, m.text);
-  if (!m.mine && !m.system && m.kind === 'private') ring('pm', tr('پیام از {0}', m.name), plain(m.text), k); else if (!m.mine && !m.system && m.kind === 'channel') ring('chat', tr('پیام تازه توی کانال'), `${m.name}: ${plain(m.text)}`, k);
+  if (!m.mine && !m.system && m.kind === 'private') ring('pm', tr('پیام از {0}', m.name), brief(m.text), k); else if (!m.mine && !m.system && m.kind === 'channel') ring('chat', tr('پیام تازه توی کانال'), `${m.name}: ${brief(m.text)}`, k);
   const seen = !small && tab === k && body.dataset.panel === 'chat' && !body.classList.contains('noside');
-  if (!seen && !m.mine && !m.system) { fresh.add(k); if (m.kind === 'private') toast(`${m.name}: ${plain(m.text).slice(0, 90)}`); }
+  if (!seen && !m.mine && !m.system) { fresh.add(k); if (m.kind === 'private') toast(`${m.name}: ${brief(m.text).slice(0, 90)}`); }
   tab === k ? drawChat() : drawTabs();
 }
 const plain = t => t.replace(SHOTS, (all, l, n) => shotOf(l) ? tr('عکس') : n).replace(/\[url=([^\]]*)\]([\s\S]*?)\[\/url\]/gi, (_, u, x) => x === u ? u : `${x} ${u}`).replace(/\[\/?(url|b|i|u|s|color|size|center|left|right|img|list|hr|\*)(=[^\]]*)?\]/gi, '');
+/** For a toast, the bell, Windows and the overlay: a code is no reading. */
+const brief = t => plain(t).replace(/voxt1\.[\w-]{20,}/g, tr('قالب سرور'));
 const rich = t => plain(t).split(/((?:https?:\/\/|steam:\/\/(?:run|joinlobby)\/)[^\s<>"']+|voxt1\.[\w-]{20,})/).map((p, i) => i % 2 ? p.startsWith('voxt1.') ? el('button.play', { type: 'button', onclick: async () => { const l = state && await planOpen(p); if (l) planShow(l); else toast(planBad()); } }, tr('قالب سرور رو ببین')) : p.startsWith('steam:') ? el('button.play', { type: 'button', title: p, onclick: () => call('open_link', { url: p }) }, p.includes('joinlobby') ? tr('برو توی بازی') : tr('بازی رو باز کن')) : el('a', { href: '#', dir: 'ltr', title: LINK.test(p) ? p : '', 'data-url': p, onclick: e => { e.preventDefault(); openUrl(p); } }, LINK.test(p) ? inviteText(p) : p) : p);
 const chatName = k => k === 'channel' ? tr('کانال') : k === 'server' ? tr('سرور') : peers.get(k)?.name || nameFor(chatUid.get(k), past?.list.get('u:' + chatUid.get(k))?.name || prefs.people[chatUid.get(k)]?.was) || chats.get(k)?.findLast(m => m.from === k || m.name && !m.mine)?.name || tr('رفته');
 function drawTabs() {

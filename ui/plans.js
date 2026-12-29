@@ -10,6 +10,9 @@ const planSum = (rooms, groups) => [rooms && tr(rooms === 1 ? 'یه کانال' 
 const exactly = (n, ids) => { for (const k of n ? ids : []) { const i = packs[k]?.icons.findIndex(x => x[0] === n) ?? -1; if (i >= 0) return { k, i }; } return null; };
 /** What is drawn across the list instead of being a heading. */
 const planLine = t => !/[\p{L}\p{N}\p{Emoji_Presentation}]/u.test(t);
+/** Rooms with the headings and lines something stands under; a line belongs to the heading after it. */
+const withHeads = (l, f, kind = x => x.r.kind) => l.filter((x, i) => { if (kind(x) === 'voice') return f(x); let n = i + 1; if (kind(x) === 'line') while (l[n] && kind(l[n]) !== 'voice') n++; for (; n < l.length && kind(l[n]) === 'voice'; n++) if (f(l[n])) return true; return false; });
+const PLAN_ROOMS = 200, PLAN_GROUPS = 40; // as in `plans.rs`
 /** A code from the chat or the field. */
 async function planOpen(code) { try { return await call('plan_from', { code }); } catch { return null; } }
 const planBad = () => tr('این کد باز نشد؛ شاید کامل کپی نشده.');
@@ -44,13 +47,14 @@ async function planShow(p) {
   const again = x => groups.findIndex(y => nameOf(y).toLowerCase() === nameOf(x).toLowerCase()) < groups.indexOf(x);
   /** The channel that is there already: of this name, and below the same one. */
   const idOf = x => { const p = x.up ? idOf(x.up) : '0', n = nameOf(x).toLowerCase(); return p && below(p).find(c => c.name.toLowerCase() === n)?.id || null; };
-  const there = x => groups.includes(x) ? haveG.has(nameOf(x).toLowerCase()) : !!idOf(x), seen = x => !(groups.includes(x) && (again(x) || !nameOf(x))), will = x => x.on && seen(x) && !there(x);
-  /** Rooms in their order; a heading only if something stands under it, a line also before a heading. */
-  const plan = f => rooms.filter((x, i) => { if (x.r.kind === 'voice') return f(x); let n = i + 1; if (x.r.kind === 'line') while (rooms[n] && rooms[n].r.kind !== 'voice') n++; for (; n < rooms.length && rooms[n].r.kind === 'voice'; n++) if (f(rooms[n])) return true; return false; });
+  const there = x => groups.includes(x) ? haveG.has(nameOf(x).toLowerCase()) : !!idOf(x), seen = x => !(groups.includes(x) && (again(x) || !nameOf(x))), fits = x => !x.up || !!idOf(x.up) || x.up.on && fits(x.up), will = x => x.on && seen(x) && !there(x) && fits(x);
+  const plan = f => withHeads(rooms, f), headAt = x => below('0').findIndex(c => spacer(c.name) && roomTitle(c).toLowerCase() === fit(planName(x.r), 26).toLowerCase());
+  /** What is made: a heading only for channels that come right under it, and a line only before a part that is new. */
+  const todoOf = () => { const l = plan(x => will(x) && !x.up), fresh = x => { let n = rooms.indexOf(x) + 1; while (rooms[n]?.r.kind === 'line') n++; if (rooms[n]?.r.kind === 'title') return headAt(rooms[n]) < 0; for (; rooms[n]?.r.kind === 'voice'; n++) if (!rooms[n].up && idOf(rooms[n])) return false; return true; }; return rooms.filter(x => x.r.kind === 'voice' ? will(x) : l.includes(x) && (x.r.kind === 'title' || fresh(x))); };
   const go = el('button.go', { type: 'button', disabled: true, onclick: run }, tr('یه لحظه…')), foot = page.box.nextElementSibling, shut = foot.querySelector('.go'); shut.className = 'text'; foot.prepend(go);
   const count = () => [plan(will).filter(x => x.r.kind === 'voice').length, groups.filter(will).length];
   const tell = () => { const [r, g] = count(); go.disabled = !(r + g); go.textContent = r + g ? tr('بساز: {0}', planSum(r, g)) : tr('چیزی انتخاب نشده'); };
-  const line = x => { const n = nameOf(x), old = there(x), c = iconFor(x); return el('label.row.aim', { style: `--in:${x.r.sub || 0}` }, c ? c.show() : el('i.cut.sign', { ariaHidden: 'true' }), el('span', { dir: 'auto' }, n), el('em', {}, old ? tr('از قبل هست') : x.r.max ? tr('{0} نفر', fa(x.r.max)) : ''), el('input.sw', { type: 'checkbox', checked: x.on && !old, disabled: old, onchange: e => { x.on = e.target.checked; tell(); } })); };
+  const lines = new Map(), line = x => { const n = nameOf(x), old = there(x), c = iconFor(x), b = el('input.sw', { type: 'checkbox', checked: x.on && !old && fits(x), disabled: old || !fits(x), onchange: e => { x.on = e.target.checked; for (const [y, i] of lines) if (y.up && !there(y)) { i.disabled = !fits(y); i.checked = y.on && fits(y); } tell(); } }); lines.set(x, b); return el('label.row.aim', { style: `--in:${x.r.sub || 0}` }, c ? c.show() : el('i.cut.sign', { ariaHidden: 'true' }), el('span', { dir: 'auto' }, n), el('em', {}, old ? tr('از قبل هست') : x.r.shut ? tr('بسته') : x.r.max ? tr('{0} نفر', fa(x.r.max)) : ''), b); };
   function draw() {
     const at = [...page.box.querySelectorAll('button,input')].indexOf(document.activeElement); sheets(page.box); tell();
     page.fill(planName(p.about) ? el('p.hint', { dir: 'auto' }, planName(p.about)) : '',
@@ -70,7 +74,7 @@ async function planShow(p) {
     if (busy) return; busy = true; turn++; go.disabled = true; for (const e of page.box.querySelectorAll('input,button')) e.disabled = true;
     // The icons first: they may still be on their way.
     const set = packSets?.find(s => s.id === look); let bare = false; if (set && !named(set).every(k => packs[k])) { go.textContent = tr('یه لحظه…'); bare = (await Promise.all(named(set).map(getPack))).some(x => !x); if (!page.on() || current !== at) return; }
-    const todo = plan(will), todoG = groups.filter(will), made = [], madeG = [], sum = todo.length + todoG.length, had = new Map(); let n = 0, noIcon = 0, halted = false;
+    const todo = todoOf(), todoG = groups.filter(will), made = [], madeG = [], sum = todo.length + todoG.length, had = new Map(); let n = 0, noIcon = 0, halted = false;
     const ok = () => page.on() && current === at && !lost, rest = () => new Promise(r => setTimeout(r, 350)), step = () => { go.textContent = tr('{0} از {1}…', fa(++n), fa(sum)); };
     /** What was made is known by its name as soon as the server tells everybody. */
     const born = async f => { for (let i = 0; i < 50 && ok(); i++) { const x = f(); if (x) return x; await new Promise(r => setTimeout(r, 100)); } return null; };
@@ -82,13 +86,13 @@ async function planShow(p) {
     for (const x of todo) {
       if (!ok()) { halted = true; break; } step(); const head = x.r.kind !== 'voice', base = head ? fit(planName(x.r), 26) : nameOf(x);
       if (x.r.kind === 'title') { // One that is there already is used: what belongs to it goes to its end.
-        const l = below('0'), i = l.findIndex(c => spacer(c.name) && roomTitle(c).toLowerCase() === base.toLowerCase()); if (i >= 0) { let n = i; while (l[n + 1] && !spacer(l[n + 1].name)) n++; after = l[n].id; continue; }
+        const l = below('0'), i = headAt(x); if (i >= 0) { let n = i; while (l[n + 1] && !spacer(l[n + 1].name)) n++; after = l[n].id; continue; }
       }
       if (head) after = below('0').at(-1)?.id || '0';
       // Below the channel it belongs to; if that one was left out, below the next one up.
       let p = '0'; for (let u = x.up; u; u = u.up) { const id = u.id || idOf(u); if (id && state.channels.some(c => c.id === id)) { p = id; break; } }
       const used = new Set(below(p).map(c => c.name.toLowerCase())); let name = base; if (head) { do name = `[${x.r.kind === 'line' ? '*' : 'c'}spacer${++no}]${base}`; while (used.has(name.toLowerCase())); } else for (let i = 2; used.has(name.toLowerCase()); i++) name = `${fit(base, 36)} ${i}`;
-      const form = { name, kind: 'perm', ...(head ? { max: 0 } : x.r.max ? { max: x.r.max } : {}), ...(x.r.music ? { music: true, quality: 10 } : {}) }, old = new Set(state.channels.map(c => c.id));
+      const form = { name, kind: 'perm', ...(head || x.r.shut ? { max: 0 } : x.r.max ? { max: x.r.max } : {}), ...(x.r.music ? { music: true, quality: 10 } : {}) }, old = new Set(state.channels.map(c => c.id));
       if (!await desk({ do: 'make', parent: Number(p), after: Number(p === '0' ? after : below(p).at(-1)?.id || 0), form })) { halted = true; break; } const c = await born(() => state.channels.find(c => c.name === name && !old.has(c.id))); if (!c) { halted = true; break; } made.push(x.id = c.id); if (p === '0') after = c.id; await rest(); if (!head) await dress('channel', Number(c.id), x);
     }
     if (!halted) for (const x of todoG) {
@@ -108,18 +112,20 @@ function planShare() {
   for (const c of state.channels) {
     const up = at.get(c.parent), top = (c.parent ?? '0') === '0'; if (c.kind !== 'perm' || !top && !up) continue; const s = top && spacer(c.name), t = s ? s[2].trim() : c.name;
     // Channels below a heading stand after it here.
-    if (s) { at.set(c.id, { sub: -1 }); if (t) rooms.push({ kind: planLine(t) ? 'line' : 'title', name: planLine(t) ? [...t][0] : fit(t, 40), on: true }); continue; }
-    const x = { kind: 'voice', name: fit(c.name, 40), max: Math.max(c.max, 0), music: !!c.music, sub: top ? 0 : up.sub + 1, up: up?.name ? up : null, on: true }; at.set(c.id, x); rooms.push(x);
+    if (s) { at.set(c.id, { sub: -1 }); rooms.push({ kind: planLine(t) ? 'line' : 'title', name: planLine(t) ? [...t][0] || '-' : fit(t, 40), on: true }); continue; }
+    const x = { kind: 'voice', name: fit(c.name, 40), max: Math.max(c.max, 0), shut: c.max === 0, music: !!c.music, sub: top ? 0 : up.sub + 1, up: up?.name ? up : null, on: true }; at.set(c.id, x); rooms.push(x);
   }
   const groups = (state.sgroups || []).filter(g => g.id !== state.first?.s).map(g => ({ name: fit(g.name, 30), on: true })), will = x => { for (let u = x; u; u = u.up) if (!u.on) return false; return true; };
+  // A heading of channels that stay here stays, too.
+  const sent = () => withHeads(rooms, will, x => x.kind), many = () => sent().length > PLAN_ROOMS || groups.filter(x => x.on).length > PLAN_GROUPS;
   const name = el('input', { value: fit(state.server || '', 40), maxLength: 40, required: true, dir: 'auto' }), foot = page.box.nextElementSibling, shut = foot.querySelector('.go');
   const go = el('button.go', { type: 'button', onclick: async () => {
     const n = name.value.trim(); if (!n) return name.focus(); const two = t => ({ fa: t, en: t });
-    const plan = { id: 'shared', ...two(n), rooms: rooms.filter(will).map(x => ({ ...two(x.name), kind: x.kind, max: x.max || 0, music: !!x.music, sub: x.sub || 0 })), groups: groups.filter(x => x.on).map(x => two(x.name)) };
-    go.disabled = true; let c; try { c = await call('plan_code', { plan }); } catch { } go.disabled = !what(); if (!c) return toast(tr('کد ساخته نشد')); copy(c, tr('کد قالب کپی شد؛ برای هر کی خواستی بفرست'));
+    const plan = { id: 'shared', ...two(n), rooms: sent().map(x => ({ ...two(x.name), kind: x.kind, max: x.max || 0, shut: !!x.shut, music: !!x.music, sub: x.sub || 0 })), groups: groups.filter(x => x.on).map(x => two(x.name)) };
+    go.disabled = true; let c; try { c = await call('plan_code', { plan }); } catch { } tell(); if (!c) return toast(tr('کد ساخته نشد')); copy(c, tr(c.length > 1000 ? 'کد کپی شد، ولی برای چت این‌جا بلنده؛ از یه پیام‌رسان دیگه بفرستش' : 'کد قالب کپی شد؛ برای هر کی خواستی بفرست'));
   } }, tr('کد رو کپی کن')); shut.className = 'text'; foot.prepend(go);
-  const count = el('p.hint', { role: 'status' }), what = () => planSum(rooms.filter(x => x.kind === 'voice' && will(x)).length, groups.filter(x => x.on).length), tell = () => { const w = what(); count.textContent = w || tr('چیزی انتخاب نشده'); go.disabled = !w; };
-  const line = x => { const b = el('input.sw', { type: 'checkbox', checked: x.on, onchange: e => { x.on = e.target.checked; for (const [y, i] of all) { i.disabled = !!y.up && !will(y.up); i.checked = will(y); } tell(); } }); all.add([x, b]); return el('label.row.aim', { style: `--in:${x.sub || 0}` }, el('span', { dir: 'auto' }, x.name), el('em', {}, x.max ? tr('{0} نفر', fa(x.max)) : ''), b); };
+  const count = el('p.hint', { role: 'status' }), what = () => planSum(rooms.filter(x => x.kind === 'voice' && will(x)).length, groups.filter(x => x.on).length), tell = () => { const w = what(); count.textContent = many() ? tr('زیاده؛ حداکثر {0} کانال و {1} گروه توی یه کد جا می‌شه', fa(PLAN_ROOMS), fa(PLAN_GROUPS)) : w || tr('چیزی انتخاب نشده'); go.disabled = !w || many(); };
+  const line = x => { const b = el('input.sw', { type: 'checkbox', checked: x.on, onchange: e => { x.on = e.target.checked; for (const [y, i] of all) { i.disabled = !!y.up && !will(y.up); i.checked = will(y); } tell(); } }); all.add([x, b]); return el('label.row.aim', { style: `--in:${x.sub || 0}` }, el('span', { dir: 'auto' }, x.name), el('em', {}, x.shut ? tr('بسته') : x.max ? tr('{0} نفر', fa(x.max)) : ''), b); };
   page.fill(el('p.hint', {}, tr('فقط چیدمان می‌ره: کانال‌ها، ظرفیتشون و اسم گروه‌ها. آدرس، رمز، آدم‌ها و دسترسی‌ها نمی‌رن.')), el('label.row', {}, tr('اسم'), name), count,
     el('.rows', {}, rooms.map(x => x.kind === 'voice' ? line(x) : x.kind === 'line' ? el('hr') : el('h3', { dir: 'auto' }, x.name))), groups.length ? el('.rows', {}, el('h3', {}, tr('گروه‌ها')), groups.map(line)) : ''); tell();
 }

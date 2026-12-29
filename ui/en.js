@@ -1508,4 +1508,7 @@ const EN = {
   "کد رو کپی کن": "Copy the code",
   "فقط چیدمان می‌ره: کانال‌ها، ظرفیتشون و اسم گروه‌ها. آدرس، رمز، آدم‌ها و دسترسی‌ها نمی‌رن.": "Only the layout goes along: channels, their limits and the names of the groups. No address, passwords, people or permissions.",
   "قالب سرور رو ببین": "See the server template",
+  "بسته": "Closed",
+  "کد کپی شد، ولی برای چت این‌جا بلنده؛ از یه پیام‌رسان دیگه بفرستش": "The code is copied, but it is too long for the chat here. Send it with another messenger.",
+  "زیاده؛ حداکثر {0} کانال و {1} گروه توی یه کد جا می‌شه": "Too many: a code holds at most {0} channels and {1} groups",
 };

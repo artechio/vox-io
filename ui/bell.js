@@ -10,7 +10,7 @@ function tell(what, o = {}) {
 }
 /** A message from somebody. The talk that is open in front of you needs no notice. */
 function tellChat(k, m) {
-  if (chatOpen() && tab === k) return; const text = plain(m.text || '').slice(0, 300);
+  if (chatOpen() && tab === k) return; const text = brief(m.text || '').slice(0, 300);
   tell(m.kind === 'poke' ? 'poke' : typeof k === 'number' ? 'pm' : names(text) ? 'call' : 'chat', { k, uid: m.uid, name: m.name, text, room: k === 'channel' ? roomName(mine()?.channel) : '' });
 }
 /** The talk on screen has been read. */

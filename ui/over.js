@@ -6,7 +6,7 @@ const ROW = 34, LINES = 3, STAY = 7000; let overShown = false, overBusy = false,
 /** Something happened: a line that stays for a few seconds. */
 function overSay(kind, icon, name, text) {
   if (!prefs.over.on || !prefs.over[kind]) return;
-  overLines.push({ icon: I[icon] || null, name, text: plain(text).replace(/\s+/g, ' ').slice(0, 140), until: Date.now() + STAY }); overLines = overLines.slice(-LINES); overlay();
+  overLines.push({ icon: I[icon] || null, name, text: brief(text).replace(/\s+/g, ' ').slice(0, 140), until: Date.now() + STAY }); overLines = overLines.slice(-LINES); overlay();
 }
 function overView(o) {
   const here = mine()?.channel, who = c => ({ id: c.id, name: c.name, hue: hash(c.uid || c.name) % 360, face: faceOf(c), me: c.id === state.me, mic: c.mic, ears: c.ears });
