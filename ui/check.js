@@ -61,7 +61,7 @@ function checkGroup(redraw, hush) {
     } catch { if (here()) out.replaceChildren(row('.bad', tr('نشد؛ یه بار دیگه بزن'))); }
     finally { start.disabled = false; back.hidden = !micUndo && !checkWas; }
   }
-  const g = group(tr('تنظیم خودکار'), el('p.hint', {}, tr('سه ثانیه ساکت باش، بعد هفت ثانیه عادی حرف بزن. بهترین تنظیم رو برای صدات پیدا می‌کنه. ضبطش جایی ذخیره نمی‌شه.')), out, el('.acts', {}, start, back));
+  const g = group(tr('تنظیم خودکار'), el('p.hint', {}, tr('سه ثانیه ساکت باش، بعد هفت ثانیه عادی حرف بزن. بهترین تنظیم رو برای صدات پیدا می‌کنه. ضبطش جایی ذخیره نمی‌شه.')), out, el('.acts', {}, start, back, btn(tr('صدام نمی‌ره'), openDoctor)));
   g.id = 'check'; g.run = run; g.clear = () => out.replaceChildren(); g.say = x => out.replaceChildren(x); g.hold = () => g.isConnected && g.scrollIntoView({ block: 'nearest' });
   back.hidden = !micUndo && !checkWas; if (tuned) { start.textContent = tr('دوباره تنظیمش کن'); show(tuned); } return g;
 }

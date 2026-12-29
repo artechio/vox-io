@@ -93,6 +93,11 @@ fn mic_play(a: State<App>, now: bool) -> bool { a.eng.mic_play(now) }
 fn mic_fix(a: State<App>, id: String, state: String, peak: f32) -> bool { a.eng.mic_fix(id, state, peak) }
 #[tauri::command(async)]
 fn mic_undo(a: State<App>) -> bool { a.eng.mic_undo() }
+#[tauri::command(async)]
+fn mic_trace(a: State<App>) -> Value { a.eng.mic_trace() }
+/// Where Windows lets programs use the microphone.
+#[tauri::command]
+fn mic_allow() { let _ = open::that_detached("ms-settings:privacy-microphone"); }
 #[tauri::command]
 fn mic_windows() { let _ = open::that_detached("ms-settings:sound"); }
 #[tauri::command]
@@ -232,6 +237,8 @@ fn read_log(a: State<App>, secrets: Vec<String>) -> String {
     let mut s = fs::read_to_string(a.dir.join("log.txt")).unwrap_or_default();
     // It fell and was opened again: what matters stands in the log before.
     if !a.last.fell.trim().is_empty() { s = format!("{s}\n--- the run before, which fell ---\n{}\n{}\n", a.last.log, a.last.fell); }
+    // Somebody whose connection was gone has often opened the app anew since: the end of the run before says more than this one.
+    else if !a.last.log.trim().is_empty() { let l: Vec<&str> = a.last.log.lines().collect(); s = format!("--- the end of the run before ---\n{}\n--- this run ---\n{s}", l[l.len().saturating_sub(60)..].join("\n")); }
     // Which settings the voice went through; no names of devices.
     let c = serde_json::to_value(&*a.eng.sh.cfg.lock().unwrap()).unwrap_or_default(); let c: Vec<String> = ["noise", "echo", "agc", "studio", "mode", "threshold", "mic_gain", "only_me"].iter().map(|k| format!("{k} {}", c[*k])).collect();
     report::clean(&format!("{s}\nsettings: {}\n", c.join(", ")), &secrets)
@@ -643,7 +650,7 @@ fn main() {
             let h = w.app_handle();
             if h.state::<App>().hide.load(Relaxed) && tray::there(h) { let _ = w.hide(); } else { leave(h); }
         })
-        .invoke_handler(guard(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_state, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, set_audio, protect, connect, disconnect, net, mutes, monitor, reveal, take_invite, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
+        .invoke_handler(guard(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_state, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, mic_trace, mic_allow, set_audio, protect, connect, disconnect, net, mutes, monitor, reveal, take_invite, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
             chats_load, chats_save, chats_forget, bot_start, bot_stop, bot_forget, bot, pick, pick_folder, save_picture, file_send, file_save, banner, icon_sets, icon_pack, plans, plan_from, plan_code, set_keys, again, whisper_to, who_is_on, open_link, win,
             voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, support, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, trouble, trouble_send, trouble_off, report_send, sample, sample_play, sample_drop, page_error, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray]))
         .run(tauri::generate_context!())

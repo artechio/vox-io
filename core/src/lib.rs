@@ -220,6 +220,7 @@ impl Engine {
     pub fn sample(&self) -> Option<f32> { let x = mic::sample(&self.sh, 8); let p = x.iter().fold(0f32, |m, v| m.max(v.abs())); let ok = p > 1e-4; *self.sample.lock().unwrap() = if ok { x } else { vec![] }; ok.then(|| 20.0 * p.log10()) }
     pub fn sample_play(&self) { let x = self.sample.lock().unwrap().clone(); self.replay(&x, 1.0); }
     pub fn sample_take(&self) -> Vec<f32> { std::mem::take(&mut *self.sample.lock().unwrap()) }
+    pub fn mic_trace(&self) -> Value { mic::trace(&self.sh, 5) }
     pub fn mic_quiet(&self) { mic::quiet(&self.sh, 3) }
     /// `first`: how it sounds now is kept, to be compared later.
     pub fn mic_check(&self, first: bool) -> serde_json::Value { let c = self.sh.cfg.lock().unwrap().clone(); let r = mic::check(&self.sh, 7); if first { *self.first.lock().unwrap() = (self.sh.take.lock().unwrap().clone(), c); } r }

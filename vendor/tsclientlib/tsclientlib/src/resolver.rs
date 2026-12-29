@@ -331,7 +331,16 @@ pub fn resolve_nickname(nickname: String) -> impl Stream<Item = Result<SocketAdd
 	.try_flatten()
 }
 
+/// A line that dies in the middle of an answer would keep us waiting for ever.
+const TSDNS_TIMEOUT: Duration = Duration::from_secs(5);
+
 pub async fn resolve_tsdns<A: net::ToSocketAddrs>(server: A, addr: &str) -> Result<SocketAddr> {
+	tokio::time::timeout(TSDNS_TIMEOUT, ask_tsdns(server, addr))
+		.await
+		.unwrap_or_else(|_| Err(Error::Io("tsdns", std::io::ErrorKind::TimedOut.into())))
+}
+
+async fn ask_tsdns<A: net::ToSocketAddrs>(server: A, addr: &str) -> Result<SocketAddr> {
 	let mut stream = TcpStream::connect(server).await.map_err(|e| Error::Io("tsdns", e))?;
 	stream.write_all(addr.as_bytes()).await.map_err(|e| Error::Io("tsdns", e))?;
 	let mut data = Vec::new();

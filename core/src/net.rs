@@ -22,6 +22,8 @@ pub struct ConnectReq { pub address: String, pub nickname: String, pub password:
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum NetCmd {
     Join { channel: u64, #[serde(default)] password: String },
+    /// The line is gone: try again at once, without waiting for the next turn.
+    Now,
     /// With a number the page hears when it did not get through ("said").
     Say { target: String, #[serde(default)] id: u16, text: String, #[serde(default)] no: Option<u32> },
     Poke { id: u16, text: String },
@@ -428,6 +430,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 Some(Ok(StreamItem::IdentityLevelIncreasing(l))) => emit("status", json!({ "state": "identity", "level": l })),
                 Some(Ok(StreamItem::IdentityLevelIncreased)) => emit("status", json!({ "state": "connecting" })),
                 Some(Ok(StreamItem::DisconnectedTemporarily(why))) => {
+                    tracing::warn!("the line is gone after {} s", came.elapsed().as_secs());
                     for (_, no) in said.drain(..) { unsaid(&emit, no, "offline", ""); }
                     up = false; faces.lost(); shots.lost(&emit); icons.lost(&emit); disk.lost(&emit); desk.lost(&emit); line.lost(&emit); sign.icon = None;
                     *sh.sink.lock().unwrap() = None;
@@ -450,7 +453,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
             // Talk power is for the server to judge. Refusing here on a stale copy made us silent for good.
             Some(p) = arx.recv() => if sh.muted.load(Relaxed) || away.is_some() { voice.held += 1; } else {
                 match con.send_audio(p) {
-                    Ok(()) => { if voice.sent == 0 { tracing::warn!("first voice packet sent"); } voice.sent += 1; }
+                    Ok(()) => { if voice.sent == 0 { tracing::warn!("first voice packet sent"); } voice.sent += 1; sh.trail[2].fetch_add(1, Relaxed); }
                     Err(e) => { voice.failed += 1; voice.fail(e.to_string()); }
                 }
             },
@@ -458,6 +461,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 None | Some(NetCmd::Quit) => { if sh.gen.load(Relaxed) == gen { *sh.sink.lock().unwrap() = None; emit("status", json!({ "state": "off" })); } voice.report(&sh); if up { disk.leave(&mut con); } disk.lost(&emit); say_goodbye(&mut con).await; return; }
                 // Not connected yet: sent as soon as we are.
                 Some(NetCmd::Mutes | NetCmd::Game) if !up => {}
+                Some(NetCmd::Now) => con.reconnect_now(),
                 Some(c @ NetCmd::Commander { .. }) if regain => { regain = false; crown = None; crowns = (0, 0); if let Err(e) = on_cmd(&mut con, c, &sh, &emit) { tracing::warn!("commander: {e}"); } }
                 Some(c @ (NetCmd::Mutes | NetCmd::Away { .. })) => match { if let NetCmd::Away { on, text } = c { away = on.then(|| text.chars().take(AWAY_MAX).collect()); } say_mutes(&mut con, &sh, &away) } { Ok(h) => { asked = Some(h); refused = 0; let now = mutes(); if told.1 != now.1 { line.blame.clear(); } told = now; } Err(e) => { let (code, detail) = err_code(&e); emit("error", json!({ "code": code, "detail": detail })); } },
                 Some(NetCmd::Say { target, id, text, no: Some(no) }) => match say(&mut con, &target, id, &text) { Ok(h) => said.push((h, no)), Err(e) => { let (code, detail) = err_code(&e); if con.get_state().is_err() { unsaid(&emit, no, "offline", "") } else { unsaid(&emit, no, &code, &detail) } } },
@@ -594,6 +598,7 @@ fn commander(con: &mut Connection, on: bool) -> Result<tsclientlib::MessageHandl
 fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(), Error> {
     let s = con.get_state()?;
     match c {
+        NetCmd::Now => {}
         NetCmd::Join { channel, password } => move_to(con, ChannelId(channel), &password)?,
         NetCmd::Say { target, id, text, .. } => { say(con, &target, id, &text)?; }
         NetCmd::Poke { id, text } => { s.send_message(MessageTarget::Poke(ClientId(id)), &text).send_with_result(con)?; }
@@ -714,5 +719,12 @@ mod tests {
         let (a, s) = super::identity("");
         let (b, s2) = super::identity(&s);
         assert_eq!(s, s2); assert_eq!(a.key().to_pub().get_uid(), b.key().to_pub().get_uid()); assert!(b.level() >= 8);
+    }
+    /// A line that dies in the middle of the answer must not keep a reconnect waiting for ever.
+    #[test]
+    fn a_silent_tsdns_server_is_given_up() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); let at = l.local_addr().unwrap(); let held = std::thread::spawn(move || l.accept());
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async { assert!(tokio::time::timeout(Duration::from_secs(8), tsclientlib::resolver::resolve_tsdns(at, "a.example")).await.expect("gives up").is_err()); });
+        drop(held.join());
     }
 }

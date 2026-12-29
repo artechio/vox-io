@@ -69,6 +69,17 @@ const INITSERVER_TIMEOUT: u64 = 5;
 /// 10 seconds. The server needs a while to notice that the old session is gone.
 const GHOST_TRIES: u8 = 9;
 
+/// The wait before the next try, in seconds: as long as the network is away nobody hears it, so
+/// it can be short. A server that is there and says no is left alone for longer.
+const AGAIN: u64 = 2;
+const AGAIN_REFUSED: u64 = 10;
+
+/// How long one address of the server may take to be found, in seconds: the first time, and when
+/// reconnecting. Without a network the questions for it can take minutes, or never end when the
+/// line dies in the middle of an answer, and the network may be back long before.
+const LOOK_UP: u64 = 45;
+const LOOK_UP_AGAIN: u64 = 15;
+
 /// The highest identity level that is computed when a server asks for it. Each one takes twice as
 /// long as the one before: 23 is done within seconds, 29 takes some minutes.
 const MAX_COMPUTED_LEVEL: u8 = 29;
@@ -275,6 +286,10 @@ pub struct Connection {
 	stream_items: VecDeque<Result<StreamItem>>,
 	/// How often a reconnect was refused because of our old session.
 	ghost: u8,
+	/// Where the server answered last.
+	place: Option<Place>,
+	/// Why reconnecting failed last, as it stands in the log.
+	why: String,
 }
 
 struct ConnectedConnection {
@@ -293,6 +308,9 @@ struct ConnectedConnection {
 	filetransfers: Vec<future::BoxFuture<'static, StreamItem>>,
 	connection_time: time::OffsetDateTime,
 }
+
+/// The address of a server and who answered there.
+type Place = (SocketAddr, UidBuf);
 
 enum ConnectionState {
 	/// The future that resolves to a connection and a boolean if we should reconnect on failure.
@@ -461,13 +479,31 @@ impl Connection {
 
 	/// Connect to a server.
 	///
-	/// If `is_reconnect` is `true`, wait 10 seconds before sending the first packet. This is to not
-	/// spam unnecessary packets if the internet or server is down.
+	/// When reconnecting, `again` says how long to wait before the first packet and where the
+	/// server was. There it is looked for first, since finding its address needs a network that
+	/// works in full. Whoever answers has to be the same server.
 	async fn connect(
-		options: ConnectOptions, is_reconnect: bool,
+		options: ConnectOptions, again: Option<(Duration, Option<Place>)>,
 	) -> Result<(client::Client, data::Connection)> {
-		if is_reconnect {
-			tokio::time::sleep(Duration::from_secs(10)).await;
+		let mut errors = Vec::new();
+		let look_up = if again.is_some() { LOOK_UP_AGAIN } else { LOOK_UP };
+		let mut tried = None;
+		if let Some((wait, place)) = again {
+			tokio::time::sleep(wait).await;
+			if let Some((addr, uid)) = place {
+				tried = Some(addr);
+				let mut there = options.clone();
+				there.server = Some(uid);
+				match Self::connect_to(&there, addr).await {
+					Ok(res) => return Ok(res),
+					Err(e @ Error::IdentityLevel(_)) | Err(e @ Error::ConnectTs(_)) => {
+						return Err(e);
+					}
+					// Another server there says nothing about ours, which may have moved
+					Err(Error::ServerUidMismatch(_)) => {}
+					Err(error) => errors.push(error),
+				}
+			}
 		}
 
 		let resolved = match &options.address {
@@ -477,9 +513,19 @@ impl Connection {
 		pin_utils::pin_mut!(resolved);
 		let mut resolved: Pin<_> = resolved;
 
-		let mut errors = Vec::new();
-		while let Some(addr) = resolved.next().await {
-			let addr = addr.map_err(|e| Error::ResolveAddress(Box::new(e)))?;
+		loop {
+			let addr = match tokio::time::timeout(Duration::from_secs(look_up), resolved.next()).await
+			{
+				Ok(Some(addr)) => addr.map_err(|e| Error::ResolveAddress(Box::new(e)))?,
+				Ok(None) => break,
+				Err(_) => {
+					warn!("Finding the address of the server takes too long");
+					break;
+				}
+			};
+			if tried == Some(addr) {
+				continue;
+			}
 			match Self::connect_to(&options, addr).await {
 				Ok(res) => return Ok(res),
 				Err(e @ Error::IdentityLevel(_)) | Err(e @ Error::ConnectTs(_)) => {
@@ -1125,6 +1171,20 @@ impl Connection {
 		mode != CodecEncryptionMode::ForcedOn
 	}
 
+	fn reconnect(&mut self, wait: u64) {
+		let again = Some((Duration::from_secs(wait), self.place.clone()));
+		let fut = Self::connect(self.options.clone(), again).in_current_span();
+		self.state = ConnectionState::Connecting(Box::pin(fut), true);
+	}
+
+	/// Try at once, whatever the running try is waiting for. Does nothing unless the connection
+	/// was lost.
+	pub fn reconnect_now(&mut self) {
+		if let ConnectionState::Connecting(_, true) = &self.state {
+			self.reconnect(0);
+		}
+	}
+
 	fn poll_next(&mut self, cx: &mut Context) -> Poll<Option<Result<StreamItem>>> {
 		let _span = self.span.clone().entered();
 		if let Some(item) = self.stream_items.pop_front() {
@@ -1141,9 +1201,27 @@ impl Connection {
 				}
 				Poll::Ready(Err(e)) => {
 					if *reconnect && worth_retrying(&e, &mut self.ghost) {
-						info!(error = %e, "Connect failed, reconnecting");
-						let fut = Self::connect(self.options.clone(), true).in_current_span();
-						self.state = ConnectionState::Connecting(Box::pin(fut), true);
+						// Once for every reason, or an hour without a network fills the log
+						let why = match &e {
+							Error::ConnectFailed { errors, .. } => {
+								format!("no answer {:?}", errors.last().map(|e| e.to_string()))
+							}
+							e => e.to_string(),
+						};
+						if self.why != why {
+							warn!(error = %why, "Reconnecting failed, trying again");
+							self.why = why;
+						}
+						// Full, or locked by now: better somewhere else than not at all
+						let elsewhere = no_way_in(&e) && self.options.channel.take().is_some();
+						if elsewhere {
+							self.options.channel_password = None;
+						}
+						let wait = match &e {
+							Error::ConnectTs(_) if !elsewhere => AGAIN_REFUSED,
+							_ => AGAIN,
+						};
+						self.reconnect(wait);
 						// Sleeps first, so this does not go deeper
 						return self.poll_next(cx);
 					}
@@ -1151,6 +1229,13 @@ impl Connection {
 				}
 				Poll::Ready(Ok((client, book))) => {
 					self.ghost = 0;
+					self.why.clear();
+					self.place = client.params.as_ref().map(|p| {
+						(client.address, UidBuf(p.public_key.get_uid_no_base64()))
+					});
+					if *reconnect {
+						warn!("Reconnected");
+					}
 					let con = ConnectedConnection {
 						client,
 						cur_return_code: 0,
@@ -1186,7 +1271,7 @@ impl Connection {
 				}
 				Poll::Ready(Ok(identity)) => {
 					self.options.identity = Some(identity);
-					let fut = Self::connect(self.options.clone(), false);
+					let fut = Self::connect(self.options.clone(), None);
 					self.state =
 						ConnectionState::Connecting(Box::pin(fut.in_current_span()), false);
 					Poll::Ready(Some(Ok(StreamItem::IdentityLevelIncreased)))
@@ -1208,9 +1293,7 @@ impl Connection {
 						if let client::Error::TsProto(tsproto::Error::Timeout(reason)) = e {
 							// Reconnect on timeout
 							warn!(timeout = reason, "Connection failed, reconnecting");
-							let fut = Self::connect(self.options.clone(), true);
-							self.state =
-								ConnectionState::Connecting(Box::pin(fut.in_current_span()), true);
+							self.reconnect(AGAIN);
 							return Poll::Ready(Some(Ok(StreamItem::DisconnectedTemporarily(
 								TemporaryDisconnectReason::Timeout(reason),
 							))));
@@ -1259,9 +1342,17 @@ impl Connection {
 								cmd,
 							) {
 								warn!("Server shut down, reconnecting");
-								let fut = Self::connect(self.options.clone(), true);
 								self.state = ConnectionState::Connecting(
-									Box::pin(fut.in_current_span()),
+									Box::pin(
+										Self::connect(
+											self.options.clone(),
+											Some((
+												Duration::from_secs(AGAIN_REFUSED),
+												self.place.clone(),
+											)),
+										)
+										.in_current_span(),
+									),
 									true,
 								);
 								if prev_can_send {
@@ -1324,6 +1415,19 @@ impl Connection {
 	}
 }
 
+/// The server would take us, but not into the channel we were in.
+fn no_way_in(error: &Error) -> bool {
+	matches!(
+		error,
+		Error::ConnectTs(
+			TsError::ChannelMaxclientsReached
+				| TsError::ChannelMaxfamilyReached
+				| TsError::ChannelInvalidPassword
+				| TsError::ChannelInvalidId
+		)
+	)
+}
+
 /// If a failed reconnect can work later. Anything may be wrong with the network, but what the server
 /// says is final: a ban or a wrong password must not be tried again and again.
 fn worth_retrying(error: &Error, ghost: &mut u8) -> bool {
@@ -1333,7 +1437,12 @@ fn worth_retrying(error: &Error, ghost: &mut u8) -> bool {
 		Error::ConnectTs(
 			TsError::ClientNicknameInuse
 			| TsError::ClientTooManyClonesConnected
-			| TsError::ServerMaxclientsReached,
+			| TsError::ServerMaxclientsReached
+			// The next try goes to the channel for everybody, which can be full as well
+			| TsError::ChannelMaxclientsReached
+			| TsError::ChannelMaxfamilyReached
+			| TsError::ChannelInvalidPassword
+			| TsError::ChannelInvalidId,
 		) => {
 			*ghost += 1;
 			*ghost <= GHOST_TRIES
@@ -1593,6 +1702,7 @@ mod file_tests {
 		assert!(again(failed(vec![Error::Connect(network.into())])));
 		assert!(again(failed(vec![Error::InitserverTimeout])));
 		assert!(again(Error::ConnectTs(TsError::ServerIsNotRunning)));
+		assert!(again(Error::ConnectTs(TsError::ChannelMaxclientsReached)));
 		assert!(!again(Error::ConnectTs(TsError::ConnectFailedBanned)));
 		assert!(!again(Error::ConnectTs(TsError::ServerInvalidPassword)));
 		for _ in 0..GHOST_TRIES {
@@ -2123,7 +2233,7 @@ impl ConnectOptions {
 		}));
 
 		// Try all addresses
-		let fut = Connection::connect(self.clone(), false);
+		let fut = Connection::connect(self.clone(), None);
 
 		Ok(Connection {
 			state: ConnectionState::Connecting(Box::pin(fut.in_current_span()), false),
@@ -2131,6 +2241,8 @@ impl ConnectOptions {
 			options: self,
 			stream_items,
 			ghost: 0,
+			place: None,
+			why: String::new(),
 		})
 	}
 

@@ -95,6 +95,16 @@ pub fn check(sh: &Shared, secs: u64) -> Value {
         json!({ "state": state, "id": id, "peak": peak, "name": name, "inside": inside(&name), "phone": tel, "better": better, "can": can, "effects": w.and_then(|w| w.effects) })
     }).unwrap_or_else(|| json!({ "state": heard, "peak": peak, "can": false }))
 }
+/// For "nobody hears me": the check above, and how far the voice came. In 10 ms: `talk` sounded like speech, `pressed` had the talk key down, `aired` came through the gate; `sent` counts packets.
+pub fn trace(sh: &Shared, secs: u64) -> Value {
+    // What the automatic setup recorded is needed for its "before" and "after".
+    let (no, old) = { let mut t = sh.take.lock().unwrap(); let no = t.no.wrapping_add(1); (no, std::mem::replace(&mut *t, crate::tune::Take { no, ..Default::default() })) };
+    let now = || sh.trail.each_ref().map(|t| t.load(Relaxed)); let (was, talk) = (now(), sh.talk.load(Relaxed));
+    let mut v = check(sh, secs); let is = now(); let d = |i: usize| is[i].wrapping_sub(was[i]);
+    { let mut t = sh.take.lock().unwrap(); if t.no == no { *t = crate::tune::Take { no, ..old }; } }
+    v["talk"] = json!(sh.talk.load(Relaxed).wrapping_sub(talk)); for (i, k) in ["pressed", "aired", "sent"].iter().enumerate() { v[*k] = json!(d(i)); }
+    tracing::warn!("voice check: {}, key down {} of {}, let through {}, {} packets sent", v["state"], d(0), secs * 100, d(1), d(2)); v
+}
 /// A voice that was cut off was louder than what is left of it.
 fn change(state: &str, peak: f32) -> f32 { let d = GOAL - peak; if state == "loud" { d.min(-9.0) } else { d.clamp(0.0, 20.0) } }
 

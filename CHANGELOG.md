@@ -1,6 +1,9 @@
 # What is new
 
 ## 0.27.0
+- “Nobody hears me”: shows where your voice gets stuck, and mends it
+- Reconnects by itself soon after the internet is back, even after a long outage
+- Reporting a bug needs no words: record your voice and send it
 - Admins decide for each person whether they may use music bots and the soundboard
 
 ## 0.26.0

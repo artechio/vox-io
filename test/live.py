@@ -4,7 +4,7 @@
     python3 test/live.py [names]
 
 Only for a server of its own on this machine: it makes and deletes channels, groups and bans and changes what everybody may do. `LIVE_QUERY` is the password of `serveradmin`; what the page did is looked up there, past our own code.
-`LIVE_SOUND` is the socket of a PulseAudio with the null sinks Boss_in, Boss_out, Guest_in … as microphones and ears; without it nothing can be heard, so `talking`, `voice` and `bot` are left out."""
+`LIVE_SOUND` is the socket of a PulseAudio with the null sinks Boss_in, Boss_out, Guest_in … as microphones and ears; without it nothing can be heard, so `talking`, `voice`, `doctor` and `bot` are left out."""
 import array, asyncio, atexit, json, math, os, pathlib, signal, socket, struct, subprocess, sys, tempfile, time, wave
 from playwright.async_api import async_playwright
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -40,7 +40,7 @@ class One:
         s.p = await asyncio.create_subprocess_exec(str(R / 'target/debug/examples/live'), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=s.err, limit=1 << 26, env={**os.environ, **(dict(PULSE_SERVER='unix:' + SOUND, PULSE_SINK=name + '_out', PULSE_SOURCE=name + '_in.monitor') if SOUND else {})})
         s.g = g = await page(b, lang, 'artech', json.dumps([{'address': AT, 'nickname': name, 'title': 'Test'}])); await g.context.expose_binding('live', lambda _, c, a: s.call(c, a))
         # Everything about the server goes to the engine; the rest stays with the stand-in.
-        await g.evaluate("""()=>{const own=window.__TAURI__.core.invoke,real=new Set(['connect','disconnect','net','mutes','set_audio','whisper_to','file_send','file_save','again','bot_start','bot_stop','bot','who_is_on','fx','fx_stop','set_face']);
+        await g.evaluate("""()=>{const own=window.__TAURI__.core.invoke,real=new Set(['connect','disconnect','net','mutes','set_audio','whisper_to','file_send','file_save','again','bot_start','bot_stop','bot','who_is_on','fx','fx_stop','set_face','mic_trace']);
           window.__TAURI__.core.invoke=async(c,a)=>{if(!real.has(c))return own(c,a);calls.push([c,a]);const r=await live(c,a||{});if(r?.refused!==undefined)throw r.refused;return r}}""")
         asyncio.create_task(s.read()); return s
     async def read(s):
@@ -375,6 +375,16 @@ async def voice(q, a, u):
     for p in (a, u): await p.g.evaluate("()=>{prefs.audio.mode='voice';call('set_audio',{cfg:prefs.audio})}")
     await until_(lambda: a.g.evaluate("()=>mic.inOk&&mic.outOk!==false"), 'devices open'); me = await a.g.evaluate("()=>state.me"); u.events.clear(); l, = await speak(a, (u,), 'voice')
     assert any(e[0] == 'talk' and str(me) in e[1] for e in u.events), 'no light'; assert sum(v > -30 for v in l) > 40 and min(l) < -60, l
+async def doctor(q, a, u):
+    """Nobody hears me: silence, a talk key that is not pressed, a gate that is shut, and everything as it should be, all with real sound."""
+    g = a.g; mode = lambda **k: g.evaluate("k=>{setAudio(k);call('set_audio',{cfg:prefs.audio})}", k); await mode(mode='voice', threshold=-48); await until_(lambda: g.evaluate("()=>mic.inOk&&mic.outOk!==false"), 'devices open')
+    async def look(*w, sound=True, key=False):
+        await a.shut(); key and await a.call_('key', {'down': True}); await g.evaluate("()=>openDoctor()") # the key first: the engine of this test does one thing at a time
+        if sound: await speak(a, (), 'doctor', 'Good evening everybody. Tonight we play two rounds, and then we go to sleep.')
+        await until_(lambda: g.evaluate("()=>!$('#dlg .check .res b')"), 'an answer', 15); key and await a.call_('key', {'down': False}); t = await g.inner_text('#dlg .check'); assert all(x in t for x in w), (w, t); print('  ', repr(t))
+    try:
+        await look('Your voice reaches the server'); await look('comes from the microphone', sound=False); await mode(threshold=-1); await look('does not get past the sensitivity'); await mode(mode='ptt', threshold=-48); await g.evaluate("()=>{prefs.keys.ptt=[86]}"); await look('did not reach us'); await look('reaches the server', key=True)
+    finally: await mode(mode='voice')
 async def bot(q, a, u):
     """The music bot: comes, plays, listens to the chat, goes."""
     for n, f in (('first song', 300), ('second song', 500)):
@@ -430,7 +440,7 @@ async def stopped(q, a, u):
     finally: q('serverstart sid=1'); q('use sid=1')
     for x in (a, u): await until_(lambda: x.g.evaluate("()=>!lost&&!!state"), 'back', 60)
 
-ALL = (channels, drag, groups, roles, watch, chief, pictures, layouts, shared, allowed, person_rule, files, letters, rules, faces, talking, aims, voice, bot, friends, told, stopped, lost)
+ALL = (channels, drag, groups, roles, watch, chief, pictures, layouts, shared, allowed, person_rule, files, letters, rules, faces, talking, aims, voice, doctor, bot, friends, told, stopped, lost)
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files']); q = Query(); q('bandelall'); q('serveredit virtualserver_antiflood_points_needed_ip_block=100000'); a, u = await One().start(b, 'Boss'), await One().start(b, 'Guest'); await a.join(); await u.join()
@@ -441,7 +451,7 @@ async def main():
         for f in ALL:
             if sys.argv[1:] and f.__name__ not in sys.argv[1:]: continue
             t = time.time(); ran += 1
-            if f in (talking, aims, voice, bot) and not SOUND: print(f'{f.__name__}: left out, no LIVE_SOUND'); continue
+            if f in (talking, aims, voice, doctor, bot) and not SOUND: print(f'{f.__name__}: left out, no LIVE_SOUND'); continue
             try: await f(q, a, u); r = 'ok'
             except Exception as e:
                 import traceback; os.environ.get('LIVE_TRACE') and traceback.print_exc(); l = [x for x in traceback.extract_tb(e.__traceback__) if x.filename == __file__ and x.name == f.__name__]; r = f'FAILED line {l[-1].lineno if l else "?"} {str(e)[:400]} | {[await x.g.evaluate("()=>told.slice(-4)") for x in (a, u)]}'

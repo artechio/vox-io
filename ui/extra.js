@@ -152,34 +152,39 @@ const REPO = 'https://github.com/artechio/vox-io';
 const secrets = () => [...prefs.servers.flatMap(s => [s.address, s.address.split(':')[0], s.title, s.nickname]), prefs.nickname, ...[...peers.values()].flatMap(p => [p.name, p.real]), ...Object.values(prefs.people).flatMap(p => [p.name, p.was])].filter(Boolean);
 async function report() {
   const text = await call('read_log', { secrets: secrets() }), d = $('#dlg'), version = /Vox I\/O (\d+\.\d+\.\d+)/.exec(text)?.[1] || '';
-  const what = el('textarea', { rows: 3, dir: 'auto', placeholder: tr('مثلاً: بعد از وصل شدن صدای کسی نمیاد'), required: true }), log = el('textarea.mono', { rows: 6, dir: 'ltr', value: text, spellcheck: false });
-  const voice = voiceBox(d);
+  const what = el('textarea', { rows: 3, dir: 'auto', placeholder: tr('مثلاً: بعد از وصل شدن صدای کسی نمیاد') }), log = el('textarea.mono', { rows: 6, dir: 'ltr', value: text, spellcheck: false });
+  let asked = false; const send = el('button.go', {}, tr('بفرست')), voice = voiceBox(d);
   const full = () => `${what.value.trim()}\n\nVox I/O ${version}\n${navigator.userAgent.match(/Edg\/[\d.]+/)?.[0] || ''}\n\n${log.value.trim()}`;
   d.classList.add('own'); d.replaceChildren(el('form', { onsubmit: async e => {
     // Straight to the maker of the app. Nobody needs an account for that, and nobody else reads it.
-    e.preventDefault(); const go = d.querySelector('.go'); go.disabled = true; const ok = await call('report_send', { what: what.value.trim(), text: log.value.trim(), voice: voice.has() }).catch(() => false); if (go.isConnected && d.open) d.close(); // it may take a while, and another question may stand there
+    e.preventDefault(); if (send.disabled) return;
+    // Asked for once more: nearly every report is about how somebody sounds, and the log cannot say that.
+    if (!voice.has() && !asked) { asked = true; voice.beg(); send.textContent = tr('بدون صدا بفرست'); return; }
+    send.disabled = true; const go = send; const ok = await call('report_send', { what: what.value.trim() || (voice.has() ? 'No words, only a voice sample' : 'No words, only the log'), text: log.value.trim(), voice: voice.has() }).catch(() => false); if (go.isConnected && d.open) d.close(); // it may take a while, and another question may stand there
     toast(tr(ok ? 'فرستاده شد. دمت گرم!' : 'الان نرفت؛ نگهش داشتم و خودم دوباره می‌فرستم'));
-  } }, el('h2', {}, tr('گزارش باگ')), el('label.fl', {}, tr('چی شد؟'), what), el('label.fl', {}, tr('لاگ برنامه'), log), voice,
+  } }, el('h2', {}, tr('گزارش باگ')), voice, el('label.fl', {}, tr('چی شد؟ (اگه خواستی)'), what), el('label.fl', {}, tr('لاگ برنامه'), log),
     el('p.hint', {}, tr('فقط سازنده‌ی برنامه می‌بیندش. آدرس‌ها و اسم‌ها رو برداشتیم؛ خودت هم یه نگاه بنداز.')),
-    el('.acts', {}, el('button.go', {}, tr('بفرست')), el('button.text', { type: 'button', title: tr('اون‌جا همه می‌بیننش'), onclick: () => what.reportValidity() && public_() }, tr('توی گیت‌هاب')), el('button.text', { type: 'button', onclick: () => copy(full()) }, tr('کپی')), el('button.text', { type: 'button', onclick: () => call('open_log') }, tr('فایل لاگ')), el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال')))));
+    el('.acts', {}, send, el('button.text', { type: 'button', title: tr('اون‌جا همه می‌بیننش'), onclick: () => { what.required = true; const ok = what.reportValidity(); what.required = false; if (ok) public_(); } }, tr('توی گیت‌هاب')), el('button.text', { type: 'button', onclick: () => copy(full()) }, tr('کپی')), el('button.text', { type: 'button', onclick: () => call('open_log') }, tr('فایل لاگ')), el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال')))));
   async function public_() {
     await copy(full());
     // Windows cuts very long links, so the log itself travels by clipboard.
     const w = what.value.trim(); let n = w.length, u; do { u = `${REPO}/issues/new?template=bug.yml&title=${encodeURIComponent(w.split('\n')[0].slice(0, Math.min(70, n)))}&version=${version}&what=${encodeURIComponent(w.slice(0, n))}`; n = Math.floor(n * .8); } while (u.length > 1900);
     call('open_link', { url: u }); d.close(); toast(tr('لاگ کپی شد؛ توی گیت‌هاب Ctrl+V بزن'));
   }
-  d.onclose = () => { d.classList.remove('own'); call('sample_drop').catch(() => {}); }; d.showModal(); what.focus();
+  d.onclose = () => { d.classList.remove('own'); call('sample_drop').catch(() => {}); }; d.showModal(); voice.rec.focus();
 }
 /** A sample of the own microphone, for "I sound dull". Only by a press of the button, heard before it goes, and never part of a report that goes by itself. */
 function voiceBox(d) {
   const say = el('span', { role: 'status' }), btn = (t, f) => el('button.text', { type: 'button', onclick: f }, t); let has = false;
-  const rec = btn(tr('ضبط کن'), async () => {
-    let n = 8; const me = box, go = d.querySelector('.go'), tick = () => { say.textContent = tr('عادی حرف بزن… {0}', fa(n)); }; has = false; rec.disabled = go.disabled = true; hear.hidden = drop.hidden = true; tick(); const clock = setInterval(() => { n = Math.max(1, n - 1); tick(); }, 1000);
+  const rec = el('button.key', { type: 'button', onclick: record }, tr('ضبط کن')); async function record() {
+    let n = 8; box.classList.remove('beg'); const me = box, go = d.querySelector('.go'), tick = () => { say.textContent = tr('عادی حرف بزن… {0}', fa(n)); }; has = false; rec.disabled = go.disabled = true; hear.hidden = drop.hidden = true; tick(); const clock = setInterval(() => { n = Math.max(1, n - 1); tick(); }, 1000);
     const p = await call('sample').catch(() => null); clearInterval(clock); if (!me.isConnected || !d.open) { call('sample_drop').catch(() => {}); return; }
-    has = p != null; draw(); go.disabled = rec.disabled = false; if (!has) say.textContent = tr('از میکروفون چیزی نیومد'); else if (p < -45) say.textContent = tr('خیلی آرومه، ولی همین رو هم می‌شه فرستاد');
-  }), hear = btn(tr('گوش بده'), () => call('sample_play')), drop = btn(tr('پاکش کن'), () => { has = false; call('sample_drop'); draw(); });
+    has = p != null; draw(); go.disabled = rec.disabled = false; if (has) go.textContent = tr('بفرست'); if (!has) say.textContent = tr('از میکروفون چیزی نیومد'); else if (p < -45) say.textContent = tr('خیلی آرومه، ولی همین رو هم می‌شه فرستاد');
+  }
+  const hear = btn(tr('گوش بده'), () => call('sample_play')), drop = btn(tr('پاکش کن'), () => { has = false; call('sample_drop'); draw(); });
   const draw = () => { hear.hidden = drop.hidden = !has; rec.textContent = tr(has ? 'دوباره ضبط کن' : 'ضبط کن'); say.textContent = has ? tr('با گزارش می‌ره') : ''; };
-  const box = el('.voicebox', {}, el('b', {}, tr('نمونه‌ی صدات')), el('span.acts', {}, hear, drop, rec), say, el('p.hint', {}, tr('اگه مشکل از صداته، هشت ثانیه حرف بزن. فقط سازنده‌ی برنامه می‌شنوه. اگه توی کانالی، بقیه هم می‌شنون چی می‌گی.'))); draw(); box.has = () => has; return box;
+  const box = el('.voicebox', {}, el('b', {}, tr('صدات رو برامون بفرست')), el('span.acts', {}, hear, drop, rec), say, el('p.hint', {}, tr('هشت ثانیه عادی حرف بزن تا بفهمیم صدات چشه. فقط سازنده‌ی برنامه می‌شنوه. اگه توی کانالی، بقیه هم می‌شنون چی می‌گی.'))); draw(); box.has = () => has; box.rec = rec;
+  box.beg = () => { box.classList.add('beg'); say.textContent = tr('یه نمونه از صدات هم بفرست؛ بدون اون سخت می‌شه فهمید مشکل چیه.'); rec.focus(); }; return box;
 }
 
 /** Something went wrong in the run before. The first time the user is asked, with the text itself; from then on it goes alone, or never. */

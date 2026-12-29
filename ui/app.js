@@ -172,7 +172,7 @@ function onStatus(s) {
     if (current && !current.gone && !prefs.servers.includes(current)) { prefs.servers = [...prefs.servers.filter(x => spotOf(x.address) !== spotOf(current.address)), current]; if (current.password && !current.password.startsWith('dpapi:')) current.password = ''; }
     if (current?.password && !current.password.startsWith('dpapi:')) current.password = '';
     save(); $('#net').textContent = ''; drawServers(); ring('on', tr('وصل شدی'));
-  } else if (s.state === 'reconnecting') { toSig = botQuiet = ''; ruled.clear(); aimTell?.(true); moving = wanted = dragged = null; $('#pop').hidePopover(); /* its numbers mean somebody else afterwards */ mark('cut'); unseen.clear(); const down = s.code === 'Serverstop', t = down ? tr('سرور خاموش شد؛ روشن که بشه، خودش وصل می‌شه') : tr('اتصال قطع شد؛ داره دوباره وصل می‌شه…'); ring('off', tr(down ? 'سرور خاموش شد' : 'اتصال قطع شد')); note('server', (down ? t : tr('اتصال قطع شد؛ دوباره وصل می‌شه')) + because(s), 'plug'); $('#net').textContent = t; talk = {}; paint(); keepUids(); peers.clear(); }
+  } else if (s.state === 'reconnecting') { toSig = botQuiet = ''; ruled.clear(); aimTell?.(true); moving = wanted = dragged = null; $('#pop').hidePopover(); /* its numbers mean somebody else afterwards */ mark('cut'); unseen.clear(); const down = s.code === 'Serverstop', t = down ? tr('سرور خاموش شد؛ روشن که بشه، خودش وصل می‌شه') : tr('اتصال قطع شد؛ داره دوباره وصل می‌شه…'); ring('off', tr(down ? 'سرور خاموش شد' : 'اتصال قطع شد')); note('server', (down ? t : tr('اتصال قطع شد؛ دوباره وصل می‌شه')) + because(s), 'plug'); $('#net').replaceChildren(t, ' ', el('button.text', { type: 'button', onclick: () => net({ op: 'now' }) }, tr('الان وصل شو'))); talk = {}; paint(); keepUids(); peers.clear(); }
   else if (s.state === 'identity') { const t = tr('سرور سطح امنیت {0} می‌خواد؛ چند دقیقه طول می‌کشه…', fa(s.level)); hello(t, true); $('#helloMsg').append(' ', el('button.text', { type: 'button', onclick: () => $('#leave').click() }, tr('بی‌خیال'))); $('#net').textContent = t; }
   else if (s.state === 'off') { if (state) { note('server', tr('اتصال قطع شد'), 'plug'); if (!leaving) ring('off', tr('اتصال قطع شد')); }
     body.dataset.view = 'hello'; wipe(); drawServers(); drawSupport(); setTimeout(lookAround, 3000);
@@ -397,6 +397,7 @@ function person(id, at) {
     el('button.text', { ic: 'pen', onclick: async () => { close(); const name = (await ask(tr('اسم تازه'), { value: c.name, min: 3, max: 30 }))?.trim(); if (name == null) return; if (name.length < 3) return toast(tr('اسم باید حداقل ۳ حرف باشه')); wanted = { name, server: current }; net({ op: 'rename', name }); } }, tr('تغییر اسم')),
     el('label.row', {}, tr('تغییر صدا'), el('select', { onchange: e => setMorph(e.target.value) }, el('option', { value: '' }, tr('صدای خودم')), Object.entries(MORPHS).map(([k, t]) => el('option', { value: k, selected: k === prefs.audio.morph }, tr(t))))),
     game?.app ? el('button.text', { ic: 'game', onclick: () => { close(); invite(null); } }, tr('دعوت کانال به {0}', game.name)) : '',
+    el('button.text', { ic: 'mic', onclick: () => { close(); openDoctor(); } }, tr('صدام نمی‌ره')),
     el('button.text', { ic: c.away == null ? 'moon' : 'sun', onclick: () => { close(); net({ op: 'away', on: c.away == null, text: '' }); } }, c.away == null ? tr('نیستم') : tr('برگشتم')),
     el('button.text', { ic: 'pen', onclick: () => { close(); awayText(c.away); } }, c.away == null ? tr('نیستم، با متن…') : tr('عوض کردن متن…')),
     el('button.text', { ic: 'star', title: tr('یه ستاره کنار اسمت میاد، و بقیه می‌تونن با همه‌ی فرمانده‌ها پچ‌پچ کنن.'), onclick: () => { close(); net({ op: 'commander', on: !c.boss }); } }, c.boss ? tr('دیگه فرمانده نباشم') : tr('فرمانده‌ی کانال شو')),
@@ -796,6 +797,8 @@ function setMute(v, quiet) { if (v !== muted && !quiet) ring(v ? 'mute' : 'unmut
 function setDeaf(v) { if (v === deaf) return; ring(v ? 'deaf' : 'undeaf', v ? tr('صدای بقیه قطعه') : tr('صدای بقیه وصله')); if (v) { wasMuted = muted; unlatch(); } deaf = v; muted = v ? true : wasMuted; sendMutes(); }
 $('#mic').onclick = () => setMute(!muted); $('#ears').onclick = () => setDeaf(!deaf);
 $('#cfgBtn').onclick = () => openSettings();
+// Windows has a network again.
+addEventListener('online', () => { if (lost) net({ op: 'now' }); });
 $('#leave').onclick = () => { leaving = true; call('disconnect'); };
 function panel(p, force) {
   const same = body.dataset.panel === p && !body.classList.contains('noside'); body.classList.toggle('noside', same && !force); body.dataset.panel = p; prefs.panel = same && !force ? '' : p; save();
