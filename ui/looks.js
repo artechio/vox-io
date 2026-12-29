@@ -3,11 +3,23 @@
 const icons = new Map(); // number → data URL, or null when it cannot be had
 let iconT = 0; const iconWait = new Map(); let iconNo = 0;
 /** An icon beside a name. Without one, or before it is there, nothing. */
-const ico = (id, title = '') => id && icons.get(id) ? el('img.ico', { src: icons.get(id), alt: title, title, draggable: false }) : '';
+const ico = (id, title = '') => id && icons.get(id) ? picOf(id, '.ico', title) : '';
+const picOf = (id, cls = '', title = '') => inks.has(id) ? inked(inks.get(id), cls, title) : el('img' + cls, { src: icons.get(id), alt: title, title, draggable: false });
+/** An icon of our packs has one colour: the shape, white on a tile of just this black. Here it loses the tile and takes the colour of the text around it, so it belongs to every theme; other clients see the tile. */
+const TILE = [14, 20, 18], inks = new Map(); // number → the shape alone
+const inked = (url, cls = '', title = '') => { const s = el('i.ink' + cls, title ? { title, role: 'img', ariaLabel: title } : { ariaHidden: 'true' }); s.style.maskImage = `url(${url})`; return s; };
+/** The shape of such an icon, or nothing for any other picture. */
+function inkOf(i) {
+  if (i.width !== 32 || i.height !== 32) return ''; const c = el('canvas', { width: 32, height: 32 }), x = c.getContext('2d'); x.drawImage(i, 0, 0); const m = x.getImageData(0, 0, 32, 32), p = m.data;
+  for (const [a, b] of [[16, 1], [16, 30], [1, 16], [30, 16]]) { const k = (b * 32 + a) * 4; if (p[k + 3] < 255 || TILE.some((v, n) => Math.abs(p[k + n] - v) > 1)) return ''; }
+  for (let k = 0; k < p.length; k += 4) { const t = (p[k] - TILE[0]) / (255 - TILE[0]); if (p[k + 3] > 200 && TILE.some((v, n) => Math.abs(p[k + n] - v - t * (255 - v)) > 6)) return ''; p[k + 3] = p[k + 3] > 200 ? Math.max(0, t) * 255 : 0; p[k] = p[k + 1] = p[k + 2] = 255; }
+  x.putImageData(m, 0, 0); const o = el('canvas', { width: 26, height: 26 }); o.getContext('2d').drawImage(c, -3, -3); return o.toDataURL('image/png');
+}
 /** Asks for those that were not asked for yet. */
 function askIcons() { const l = [...state.channels, ...(state.sgroups || []), ...(state.cgroups || [])].map(x => x.icon).filter(i => i && !icons.has(i)), ids = [...new Set(l)]; if (!ids.length) return; for (const i of ids) icons.set(i, undefined); net({ op: 'icons', ids }); }
-function onIcons({ id, data }) {
-  icons.set(id, data); for (const i of document.querySelectorAll(`[data-ico="${id}"]`)) { if (data) i.replaceChildren(el('img', { src: data, alt: '' })); else i.remove(); }
+async function onIcons({ id, data }) {
+  icons.set(id, data); if (data) try { const i = new Image(); i.src = data; await i.decode(); const k = inkOf(i); if (k) inks.set(id, k); } catch { /* drawn as it is, if at all */ }
+  for (const i of document.querySelectorAll(`[data-ico="${id}"]`)) { if (data) i.replaceChildren(picOf(id)); else i.remove(); }
   clearTimeout(iconT); iconT = setTimeout(() => { if (state) drawRooms(); }, 120); // several come at once
 }
 function onIconPut({ no, ok, id, code }) { const w = iconWait.get(no); if (!w) return; iconWait.delete(no); clearTimeout(w.t); if (!ok) toast(code === 'kind' ? tr('این فایل عکس نیست') : code === 'port' ? tr('سرور پورت فایل‌هاش بسته‌ست') : code === 'late' || code === 'timeout' ? tr('سرور جواب نداد') : code === 'lost' ? tr('اتصال قطع شد') : errText({ code })); w.r(ok ? id : null); }
@@ -26,10 +38,10 @@ async function pickIcon(of, id, had, title, back) {
   const file = el('input', { type: 'file', hidden: true, accept: 'image/png,image/jpeg,image/gif,image/webp', onchange: async () => { const f = file.files[0]; file.value = ''; if (!f) return; let data; try { data = await iconOf(f); } catch { return toast(tr('این فایل عکس نیست')); } up.disabled = true; await done(await iconPut(data)); up.disabled = false; } }), up = el('button.key', { type: 'button', onclick: () => file.click() }, tr('یه عکس از کامپیوتر'));
   const page = deskPage(tr('آیکن {0}', title), back, el('.acts.top', {}, up, file, of === 'channel' ? el('button.text', { type: 'button', onclick: iconAll }, tr('همه‌ی کانال‌ها…')) : '', had ? el('button.text.del', { type: 'button', onclick: () => done(0) }, tr('بردارش')) : ''));
   let busy = false; const use = async data => { if (busy) return; busy = true; page.box.classList.add('busy'); try { await done(await iconPut(data)); } finally { busy = false; page.box.classList.remove('busy'); } };
-  const own = el('.packs', {}, el('p.empty', {}, tr('یه لحظه…'))); page.fill(...packPart(page, of, title, () => [own], use));
+  const own = el('.packs', {}, el('p.empty', {}, tr('یه لحظه…'))); page.fill(...packPart(page, of, title, () => { for (const b of own.querySelectorAll('[data-ico]')) { const n = +b.dataset.ico; if (icons.get(n) === null) b.remove(); else if (icons.get(n) && !b.firstChild) b.append(picOf(n)); } return [own]; }, use));
   const r = await desk({ do: 'files', channel: 0, path: '/icons/' }, true); if (!page.on()) return;
   const l = [...new Set((r?.data || []).map(f => +/^icon_(\d+)$/.exec(f.name)?.[1]).filter(n => n >= 1000))].slice(0, 200); if (!l.length) return own.replaceChildren(el('p.empty', {}, tr('این سرور هنوز آیکنی نداره.')));
-  own.replaceChildren(el('.icons', {}, l.filter(n => icons.get(n) !== null).map(n => { const b = el('button', { type: 'button', ariaPressed: String(n === had), ariaLabel: tr('آیکن {0}', fa(n)), onclick: () => done(n) }, icons.get(n) ? el('img', { src: icons.get(n), alt: '' }) : ''); b.dataset.ico = n; return b; }))); const more = l.filter(n => !icons.has(n)); for (const n of more) icons.set(n, undefined); if (more.length) net({ op: 'icons', ids: more });
+  own.replaceChildren(el('.icons', {}, l.filter(n => icons.get(n) !== null).map(n => { const b = el('button', { type: 'button', ariaPressed: String(n === had), ariaLabel: tr('آیکن {0}', fa(n)), onclick: () => done(n) }, icons.get(n) ? picOf(n) : ''); b.dataset.ico = n; return b; }))); const more = l.filter(n => !icons.has(n)); for (const n of more) icons.set(n, undefined); if (more.length) net({ op: 'icons', ids: more });
 }
 
 /* ---------- the banner ---------- */

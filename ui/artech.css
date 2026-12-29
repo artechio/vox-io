@@ -177,7 +177,7 @@
 @keyframes blink{0%{opacity:0}25%{opacity:1}55%{opacity:0}80%,100%{opacity:1}}
 @media(max-width:950px){[data-theme=artech] #panels button{padding:0 9px}}
 @media(max-width:1160px){[data-theme=artech] #panels button i{margin:0}[data-theme=artech] #panels button svg{margin:0}}
-@media(max-width:860px){[data-theme=artech]{#cfg[open]{grid-template-columns:150px minmax(0,1fr)}#dock{gap:6px;padding:0 12px}#micText{min-width:90px;padding:0 14px}#roomHead{padding-inline:14px 8px}#panels{padding:2px}#panels button{padding:0 6px}#connect{padding:28px}.who small{display:none}.tile.big canvas{height:calc(100% - 130px)}}}
+@media(max-width:860px){[data-theme=artech]{#cfg[open]{grid-template-columns:176px minmax(0,1fr)}#dock{gap:6px;padding:0 12px}#micText{min-width:90px;padding:0 14px}#roomHead{padding-inline:14px 8px}#panels{padding:2px}#panels button{padding:0 6px}#connect{padding:28px}.who small{display:none}.tile.big canvas{height:calc(100% - 130px)}}}
 @media(max-height:640px){[data-theme=artech]{#app{grid-template-rows:minmax(0,1fr) 72px}#connect h1{font-size:28px;margin:0}#connect label input{height:44px;min-height:44px}#connect .go{min-height:44px}}}
 @media(max-width:1040px){[data-theme=artech] #support strong{font-size:21px}}
 [data-theme=artech]{.shot,#tray{border-radius:12px}#big img{border-radius:10px}.who .weak,#pop p.weak,.tile .st .bad,.tile.on .st .bad{color:#e9b36a}.shot span{border-radius:12px}}

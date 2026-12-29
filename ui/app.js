@@ -90,7 +90,7 @@ function drawSaved() {
 }
 /** A server's own icon, or a little lamp sign made from its address: always the same one, for everybody. */
 function badge(s) {
-  if (s.icon) return el('img.badge', { src: s.icon, alt: '' });
+  if (s.icon && s.ink) return inked(s.ink, '.badge'); if (s.icon) return el('img.badge', { src: s.icon, alt: '' });
   let n = hash('sign:' + s.address.trim().toLowerCase()); const N = 5, half = n % 5 < 3; let g, lit;
   const rnd = () => { n = (n + 0x6d2b79f5) >>> 0; let t = Math.imul(n ^ n >>> 15, n | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 2 ** 32; };
   // Mirrored left to right, or turned by half: either way it reads as a sign and not as noise.
@@ -103,9 +103,9 @@ function badge(s) {
 function onIcon({ address, data }) {
   // The same server may be saved twice, with another name of yours.
   const all = prefs.servers.filter(x => x.address.trim() === address.trim()); if (!all.length) return;
-  const put = v => { const old = all.filter(s => s.icon !== v); if (!old.length) return; for (const s of old) if (v) s.icon = v; else delete s.icon; save(); drawServers(); drawSaved(); };
+  const put = (v, ink) => { const old = all.filter(s => s.icon !== v || (s.ink || '') !== (ink || '')); if (!old.length) return; for (const s of old) { if (v) s.icon = v; else delete s.icon; if (ink) s.ink = ink; else delete s.ink; } save(); drawServers(); drawSaved(); };
   if (!data) return put(undefined);
-  const i = new Image(); i.onload = () => { const c = el('canvas', { width: 64, height: 64 }), k = Math.min(64 / i.width, 64 / i.height), w = i.width * k, h = i.height * k; const x = c.getContext('2d'); x.imageSmoothingEnabled = k < 1; x.drawImage(i, (64 - w) / 2, (64 - h) / 2, w, h); put(c.toDataURL()); }; i.src = data;
+  const i = new Image(); i.onload = () => { const c = el('canvas', { width: 64, height: 64 }), k = Math.min(64 / i.width, 64 / i.height), w = i.width * k, h = i.height * k; const x = c.getContext('2d'); x.imageSmoothingEnabled = k < 1; x.drawImage(i, (64 - w) / 2, (64 - h) / 2, w, h); put(c.toDataURL(), inkOf(i)); }; i.src = data;
 }
 /** Every server you have been on, one click apart. They stay until you take them out. */
 function drawServers() {

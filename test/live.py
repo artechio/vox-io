@@ -218,6 +218,7 @@ async def pictures(q, a, u):
         await until_(lambda: g.evaluate("()=>state.channels.some(c=>c.name==='zzqx')"), 'the channels'); await g.evaluate("()=>iconAll()"); await until_(lambda: g.locator('.rows .aim').count(), 'the list'); n = await g.locator('.rows .aim').count(); t0 = time.time(); await g.click('.desk .go'); await until_(lambda: g.evaluate("()=>!$('#dlg').open"), 'done', 60); print('   icons for', n, 'channels in', round(time.time() - t0, 1), 's')
         got = [chan(q, x)['channel_icon_id'] for x in names]; assert all(x != '0' for x in got[:-1]) and got[-1] == '0' and len(set(got)) == len(names) and chan(q, 'Dota')['channel_icon_id'] not in ('0', one), got
         await until_(lambda: u.g.evaluate("()=>document.querySelectorAll('.room .ico').length>=8"), 'the other one sees them', 20)
+        await until_(lambda: u.g.evaluate("()=>document.querySelectorAll('.room i.ink').length>=8"), 'in the colour of the theme, after the way over the server')
     finally:
         for i in ids: q(f'channeldelete cid={i} force=1')
         q(f"channeldelperm cid={chan(q, 'Dota')['cid']} permsid=i_icon_id")

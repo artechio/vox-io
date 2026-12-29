@@ -4,17 +4,20 @@ const PACKS = { games: 'بازی‌ها', signs: 'نشانه‌ها', apps: 'ب�
 let packTab = '';
 /** One sheet with all its icons. What did not come is asked for again the next time. */
 const getPack = k => packs[k] ? Promise.resolve(packs[k]) : packWait[k] ??= (async () => { try { const p = await call('icon_pack', { name: k }), i = new Image(); i.src = p.sheet; await i.decode(); return packs[k] = { ...p, img: i, keys: p.icons.map(([n, w]) => [bare(n), ...w.split(' ').map(x => bare(x.replaceAll('_', ' ')))].filter(x => x.length > 1 || /\d/.test(x))) }; } catch { return null; } finally { delete packWait[k]; } })();
-/** Only letters and digits, so that `CS:GO`, `cs go` and the digits of both languages are found alike. */
-const bare = t => t.normalize('NFKC').toLowerCase().replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/['’\u200c]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** Only letters and digits, so that `CS:GO`, `cs go`, `CS2`, `CS 2` and the digits of both languages are found alike. */
+const bare = t => t.normalize('NFKC').toLowerCase().replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک').replace(/ؤ/g, 'و').replace(/[أإ]/g, 'ا').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/['’\u200c]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/(\p{L})(?=\p{N})/gu, '$1 ').trim();
 /** Which icons go with a name, the closest first: whole words only, and the more of them the better. */
 function guess(name, most = 6) {
   const t = ` ${bare(name)} `, l = []; for (const k of ['games', 'apps', 'signs']) packs[k]?.keys.forEach((w, i) => { const n = Math.max(0, ...w.filter(x => t.includes(` ${x} `)).map(x => x.length)); if (n) l.push({ k, i, n }); });
   return l.sort((a, b) => b.n - a.n).slice(0, most);
 }
 function search(q) { const t = bare(q), l = []; for (const k of Object.keys(PACKS)) packs[k]?.keys.forEach((w, i) => { const at = Math.min(...w.map(x => x.startsWith(t) ? 0 : x.includes(' ' + t) ? 1 : x.includes(t) ? 2 : 9)); if (at < 9) l.push({ k, i, at }); }); return l.sort((a, b) => a.at - b.at).slice(0, 96); }
-/** One icon out of its sheet, as the server gets it. */
-function cutOut(k, i) { const p = packs[k], c = el('canvas', { width: 32, height: 32 }); c.getContext('2d').drawImage(p.img, i % p.cols * 32, Math.floor(i / p.cols) * 32, 32, 32, 0, 0, 32, 32); return c.toDataURL('image/png'); }
-const cut = (k, i) => { const p = packs[k], s = el('span.cut', { ariaHidden: 'true' }); s.style.backgroundImage = `var(--pack-${k})`; s.style.backgroundPosition = `${-(i % p.cols) * 32}px ${-Math.floor(i / p.cols) * 32}px`; return s; };
+/** One icon out of its sheet, as the server gets it: on its tile (see `inkOf`). */
+function cutOut(k, i) {
+  const p = packs[k], c = el('canvas', { width: 32, height: 32 }), x = c.getContext('2d'); x.fillStyle = `rgb(${TILE})`; x.beginPath(); x.roundRect(0, 0, 32, 32, 7); x.fill();
+  x.imageSmoothingQuality = 'high'; x.drawImage(p.img, i % p.cols * 32, Math.floor(i / p.cols) * 32, 32, 32, 2, 2, 28, 28); return c.toDataURL('image/png');
+}
+const cut = (k, i) => { const p = packs[k], s = el('i.cut', { ariaHidden: 'true' }); s.style.maskImage = `var(--pack-${k})`; s.style.maskPosition = `${-(i % p.cols) * 32}px ${-Math.floor(i / p.cols) * 32}px`; return s; };
 /** The sheets stand once at the box, not at each of its icons. */
 const sheets = box => { for (const k in packs) box.style.setProperty(`--pack-${k}`, `url(${packs[k].sheet})`); };
 const packName = (k, i) => packs[k].icons[i][0];
@@ -27,7 +30,7 @@ function packPart(page, of, title, own, use) {
   async function draw() {
     const me = ++turn, q = bare(find.value), tab = packTab || (/group/.test(of) ? 'signs' : 'games'), need = q ? Object.keys(PACKS) : tab === 'own' ? [] : [tab]; for (const b of tabs.children) b.ariaPressed = String(!q && b.dataset.k === tab);
     if (need.some(k => !packs[k])) grid.replaceChildren(el('p.empty', {}, tr('یه لحظه…'))); const got = await Promise.all(need.map(getPack)); if (me !== turn || !page.on()) return; sheets(page.box);
-    if (need.length && !got.some(Boolean)) return grid.replaceChildren(el('p.empty', {}, tr('آیکن‌ها نرسیدن؛ اینترنتت رو چک کن.')), el('button.text', { type: 'button', onclick: draw }, tr('دوباره')));
+    if (!got.every(Boolean) && !(q && search(q).length)) return grid.replaceChildren(el('p.empty', {}, tr('آیکن‌ها نرسیدن؛ اینترنتت رو چک کن.')), el('button.text', { type: 'button', onclick: draw }, tr('دوباره')));
     if (q) { const l = search(q); return grid.replaceChildren(l.length ? cells(l) : el('p.empty', {}, tr('چیزی پیدا نشد؛ با یه اسم دیگه بگرد.'))); }
     if (tab === 'own') return grid.replaceChildren(...own());
     grid.replaceChildren(cells(packs[tab].icons.map((_, i) => ({ k: tab, i }))));
@@ -40,8 +43,8 @@ function packPart(page, of, title, own, use) {
 
 /** Every channel without an icon whose name says what it is for. Nothing is done before the user agreed to the list. */
 async function iconAll() {
-  if ($('#dlg').open) $('#dlg').close(); const at = current, page = deskPage(tr('آیکن برای کانال‌ها')); await Promise.all(Object.keys(PACKS).map(getPack)); if (!page.on() || current !== at) return;
-  if (!Object.keys(packs).length) return page.fill(el('p.empty', {}, tr('آیکن‌ها نرسیدن؛ اینترنتت رو چک کن.')), el('button.text', { type: 'button', onclick: iconAll }, tr('دوباره')));
+  const at = current, page = deskPage(tr('آیکن برای کانال‌ها')); await Promise.all(Object.keys(PACKS).map(getPack)); if (!page.on() || current !== at) return;
+  if (Object.keys(PACKS).some(k => !packs[k])) return page.fill(el('p.empty', {}, tr('آیکن‌ها نرسیدن؛ اینترنتت رو چک کن.')), el('button.text', { type: 'button', onclick: iconAll }, tr('دوباره')));
   const l = state.channels.filter(c => !c.icon && !(c.depth === 0 && spacer(c.name))).map(c => ({ c, g: guess(c.name, 1)[0], on: true })).filter(x => x.g); if (!l.length) return page.fill(el('p.empty', {}, tr('کانال بی‌آیکنی نیست که از اسمش معلوم باشه مال چیه. با کلیک راست روی هر کانال خودت انتخاب کن.')));
   sheets(page.box); const go = el('button.go', { type: 'button', onclick: run }), tell = () => { const n = l.filter(x => x.on).length; go.textContent = tr('بذار روی {0} کانال', fa(n)); go.disabled = !n; }; tell();
   page.fill(el('p.hint', {}, tr('از روی اسم کانال‌ها. هرکدوم رو نمی‌خوای خاموش کن.')), el('.rows', {}, l.map(x => el('label.row.aim', {}, cut(x.g.k, x.g.i), el('span', { dir: 'auto' }, roomTitle(x.c)), el('em', { dir: 'auto' }, packName(x.g.k, x.g.i)), el('input.sw', { type: 'checkbox', checked: true, onchange: e => { x.on = e.target.checked; tell(); } })))), el('.acts', {}, go));
