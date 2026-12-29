@@ -1,9 +1,14 @@
 'use strict';
 /* Pictures of people. The server keeps them (`core/src/face.rs`); here they are made small, once, and shown in place of the letter. */
 const FACE = { mine: 256, shown: 208 }; let facing = false;
-const faces = new Map(); // uid → { hash, url }
+const faces = new Map(); // uid → { hash, url, full }: small for the cards, and as the server has it
 /** The picture of somebody, or nothing. Your own is shown at once, before a server has it. */
 const faceOf = c => { if (c.uid && c.uid === mine()?.uid && (prefs.face || faceGone(c.face))) return prefs.face; const f = faces.get(c.uid); return f && (c.face === undefined || c.face === f.hash) ? f.url : c.bot || state && isBot(c) ? 'bot.svg' : ''; };
+/** The button that opens a picture in its real size. The drawing of the bot has none. */
+function seeFace(c, close) {
+  const url = faceOf(c); if (!url || url === 'bot.svg') return '';
+  return el('button.text', { onclick: () => { const f = faces.get(c.uid); close(); bigShot(f?.url === url && f.full || url, c.name); } }, tr('دیدن عکس'));
+}
 /** Taken away here; the server may need a moment, or was not visited since. */
 const faceGone = sum => !!sum && prefs.faceGone.includes(sum);
 const faceMark = c => { const f = faceOf(c); return f && f.length + f.slice(-24); };
@@ -21,7 +26,7 @@ function faceChat() { for (const e of $('#log').querySelectorAll('.msg')) { cons
 async function onFace({ uid, hash, data }) {
   const i = await load(data).catch(() => null); if (!i) return;
   const now = [...peers.values()].find(c => c.uid === uid); if (now && now.face !== hash && faces.get(uid)?.hash === now.face) return; // late; one that is early waits for the state that names it
-  faces.set(uid, { hash, url: square(i, Math.min(FACE.shown, i.width, i.height)).toDataURL('image/webp', .86) }); faceDraw();
+  faces.set(uid, { hash, full: data, url: square(i, Math.min(FACE.shown, i.width, i.height)).toDataURL('image/webp', .86) }); faceDraw();
 }
 /** The answer of the server to our own picture. Without a click before it, only a line in the log. */
 function onFaceSent({ ok, code }) {

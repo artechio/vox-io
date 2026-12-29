@@ -3,6 +3,7 @@
 ## 0.20.4
 - People stand under the name of their channel
 - The Artech theme is tidier and easier to read
+- See a profile picture in its real size
 - What’s new no longer opens by itself: its button turns green and says how many
 
 ## 0.20.3
