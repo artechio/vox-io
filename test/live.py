@@ -240,6 +240,25 @@ async def allowed(q, a, u):
     await h.evaluate("()=>startBot()"); await until_(lambda: g.evaluate("()=>state.clients.some(c=>c.bot)"), 'the bot is here', 15); i = await g.evaluate("()=>state.clients.find(c=>c.bot).id"); await g.evaluate("()=>{$('#log').replaceChildren()}"); await ctx(g, f'.who[data-id="{i}"]'); await g.locator('#pop .text', has_text='What is playing').click(); await until_(lambda: g.evaluate("()=>$('#log').textContent.includes('Nothing is playing')"), 'an answer')
     await g.evaluate("d=>desk({do:'edit',channel:Number(d),form:{rule:'Doh ta vox:m0'}})", d); await until_(lambda: g.evaluate("()=>!state.clients.some(c=>c.bot)"), 'the bot is gone', 12); await until_(lambda: g.evaluate("d=>!may('m',d,mine())", d), 'seen here'); [await x.evaluate("c=>net({op:'join',channel:Number(c)})", was) for x in (g, h)]
     assert await g.evaluate("d=>ruleText(state.channels.find(c=>c.id===d).rule,{m:null,b:null})", d) == 'Doh ta'; await g.evaluate("d=>desk({do:'edit',channel:Number(d),form:{rule:''}})", d); await until_(lambda: info() == '', 'gone'); await a.shut()
+async def person_rule(q, a, u):
+    """What an admin allows one person: a group made when it is needed, stronger than the channel, and nothing the person can take off."""
+    g, h = a.g, u.g; d = chan(q, 'Dota')['cid']; db = person(q, u.name)['client_database_id']; find = lambda n: next((x for x in q('servergrouplist') if x['name'] == n and x['type'] == '1'), None); inn = lambda n: bool(find(n)) and any(x.get('cldbid') == db for x in q(f"servergroupclientlist sgid={find(n)['sgid']}"))
+    for x in q('servergrouplist'):
+        if x['type'] == '1' and x['name'].startswith('Vox:'): q(f"servergroupdel sgid={x['sgid']} force=1")
+    q(f'channeledit cid={d} channel_name_phonetic='); await until_(lambda: h.evaluate("()=>!state.sgroups.some(g=>g.name.startsWith('Vox:'))"), 'clean'); had = set(await h.evaluate("()=>mine().gids")); may = lambda k: h.evaluate("([k,d])=>may(k,d,mine())", [k, d]); no, yes, nom = 'Vox: no soundboard', 'Vox: soundboard', 'Vox: no music bot'
+    async def put(part, to):
+        i = await g.evaluate("n=>state.clients.find(c=>(c.real??c.name)===n).id", u.name); await ctx(g, f'.who[data-id="{i}"]'); await g.locator('#pop .text', has_text='Manage').click(); await g.locator('#pop .text', has_text='Music and soundboard').click(); await g.locator('#pop .own').nth(part).locator('button', has_text=to).click(); await until_(lambda: g.evaluate("()=>!owning"), 'done', 15); assert await g.locator('#pop .own').nth(part).locator('[aria-pressed=true]').inner_text() == to; await g.evaluate("()=>$('#pop').hidePopover()")
+    t0 = time.time(); await put(1, 'Nowhere'); print('   first time', round(time.time() - t0, 1), 's'); assert inn(no); await until_(lambda: h.evaluate("d=>!may('b',d,mine())&&may('m',d,mine())", d), 'the person knows')
+    perms = lambda i: {(x['permsid'], x['permvalue']) for x in q(f'servergrouppermlist sgid={i} -permsid')}; first = q('serverinfo')[0]['virtualserver_default_server_group']; lock = {(f'i_group_needed_member_{x}_power', '75') for x in ('add', 'remove')}; assert perms(find(no)['sgid']) == perms(first) | lock, 'other rights than a newcomer'
+    await h.evaluate("()=>{prefs.pads.length||0;told.length=0;noPads()}"); assert await h.evaluate("()=>told.some(t=>t.includes('does not let you use the soundboard'))"); assert not await h.evaluate("()=>mine().groups.some(n=>n.startsWith('Vox:'))")
+    # not taken off by the person, nor given
+    assert await h.evaluate("([g,db])=>desk({do:'memberDrop',group:g,db},true)", [int(find(no)['sgid']), int(db)]) is None and inn(no); q(f"servergroupdelclient sgid={find(no)['sgid']} cldbid={db}"); assert await h.evaluate("([g,db])=>desk({do:'memberAdd',group:g,db},true)", [int(find(no)['sgid']), int(db)]) is None and not inn(no)
+    # over the channel, in both ways, and the other word goes when one is chosen
+    q(f'channeledit cid={d} channel_name_phonetic=vox:m0,b0'); await put(1, 'Everywhere'); assert inn(yes) and not inn(no); await until_(lambda: h.evaluate("d=>ruleOf(state.channels.find(c=>c.id===d)).b?.length===0&&may('b',d,mine())&&!may('m',d,mine())", d), 'stronger than the channel')
+    q(f'channeledit cid={d} channel_name_phonetic='); await put(0, 'Nowhere'); assert inn(nom) and inn(yes); await until_(lambda: h.evaluate("d=>!may('m',d,mine())", d), 'no bots'); await h.evaluate("()=>startBot()"); await asyncio.sleep(1); assert not await h.evaluate("()=>state.clients.some(c=>c.bot)")
+    await put(0, 'By channel'); await put(1, 'By channel'); assert not any(map(inn, (no, yes, nom))); await until_(lambda: h.evaluate("()=>!mine().gids.some(i=>state.sgroups.find(g=>g.id===i)?.name.startsWith('Vox:'))"), 'as before'); assert set(await h.evaluate("()=>mine().gids")) == had, (await h.evaluate("()=>mine().gids"), had)
+    for x in q('servergrouplist'):
+        if x['type'] == '1' and x['name'].startswith('Vox:'): q(f"servergroupdel sgid={x['sgid']} force=1")
 async def pictures(q, a, u):
     """Icons of a channel, a group and the server; the banner."""
     import base64; g = a.g
@@ -411,7 +430,7 @@ async def stopped(q, a, u):
     finally: q('serverstart sid=1'); q('use sid=1')
     for x in (a, u): await until_(lambda: x.g.evaluate("()=>!lost&&!!state"), 'back', 60)
 
-ALL = (channels, drag, groups, roles, watch, chief, pictures, layouts, shared, allowed, files, letters, rules, faces, talking, aims, voice, bot, friends, told, stopped, lost)
+ALL = (channels, drag, groups, roles, watch, chief, pictures, layouts, shared, allowed, person_rule, files, letters, rules, faces, talking, aims, voice, bot, friends, told, stopped, lost)
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files']); q = Query(); q('bandelall'); q('serveredit virtualserver_antiflood_points_needed_ip_block=100000'); a, u = await One().start(b, 'Boss'), await One().start(b, 'Guest'); await a.join(); await u.join()

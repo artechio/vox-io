@@ -243,7 +243,7 @@ body[data-panel=chat] #pChat,body[data-panel=fx] #pFx,body[data-panel=music] #pM
 @keyframes in{from{opacity:0;transform:translateY(-10px)}}
 #pop{position:fixed;inset:auto;border:0;background:#191b1f;color:var(--text);border-radius:2px;padding:17px;width:262px;max-height:calc(100vh - 52px);overflow:hidden auto;box-shadow:0 24px 60px -10px #000}
 #pop h2{font-size:18px;overflow-wrap:anywhere;margin-bottom:2px}#pop p{color:var(--dim);font-size:13px}
-#pop .row{margin:10px 0;font-size:13px}#pop .own{display:grid;gap:6px;margin:10px 0;font-size:13px}#pop .own button{width:auto;text-align:center;padding:7px 4px;font-size:12px}#pop .row output{min-width:44px;text-align:left}
+#pop .row{margin:10px 0;font-size:13px}#pop .own{display:grid;gap:6px;margin:10px 0;font-size:13px}#pop .own button:disabled{opacity:.5;cursor:default}#pop .own button{width:auto;text-align:center;padding:7px 4px;font-size:12px}#pop .row output{min-width:44px;text-align:left}
 #pop .text{display:block;width:100%;text-align:start;padding:8px 10px}#pop .del{color:var(--no)}#pop .text[aria-current=true]{color:var(--text);font-weight:600}#pop .text[aria-current=true]::after{content:"•";margin-inline-start:8px}
 dialog{border:0;background:linear-gradient(170deg,#17191c,#0e1012);color:var(--text);border-radius:2px;padding:26px;margin:auto;box-shadow:0 40px 100px -10px #000}
 dialog::backdrop{background:#050607c7}

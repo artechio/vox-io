@@ -119,6 +119,7 @@ function moderate(c, at) {
     b('move', tr('ببرش به کانال…'), () => { p.replaceChildren(el('h2', { dir: 'auto' }, tr('{0} بره کجا؟', c.name)), el('.groups', {}, S.channels.filter(x => x.id !== c.channel && !(x.depth === 0 && spacer(x.name))).map(x => b(null, x.name, () => { close(); const now = stillHere(c); if (now) carry(now.id, x); })))); place(p, at); }),
     b('mic', c.granted ? tr('اجازه‌ی حرف زدنش رو بگیر') : tr('اجازه‌ی حرف زدن بده'), () => { close(); send({ op: 'grant', on: !c.granted }); }),
     b('tag', tr('گروه سرور…'), () => groups(tr('گروه سرور'), S.sgroups || [], g => (peers.get(id)?.gids || []).includes(g.id), (g, on) => send({ op: 'group', group: g.id, on }))),
+    c.db && !c.bot && b('music', tr('موزیک و ساندبورد…'), () => allowOne(c, at)),
     b('tag', tr('گروه کانال…'), () => groups(tr('گروه کانال'), S.cgroups || [], g => peers.get(id)?.cg === g.id, (g, on, box) => { for (const x of p.querySelectorAll('.sw')) x.checked = x === box; send({ op: 'channelGroup', group: g.id }); })),
     c.db && b('key', tr('دسترسی‌های خودش…'), () => { close(); rights('client', c.db, tr('دسترسی‌های {0}', c.name), null, null, c.name); }),
     c.db && b('key', tr('دسترسی‌هاش توی این کانال…'), () => { close(); const r = S.channels.find(x => x.id === (peers.get(id) || c).channel); if (r) rights('there', c.db, tr('{0} توی {1}', c.name, roomTitle(r)), null, r.id, c.name); }),

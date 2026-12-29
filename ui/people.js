@@ -7,7 +7,7 @@ function known(c, uid = c.uid) { if (c.id === state?.me && c.id != null) return 
 const kept = uid => !!uid && !!prefs.people[uid];
 /** With every state: the names, and what the contacts call themselves by now. */
 function meetPeople(s) {
-  let news = false; for (const c of s.clients) { if (c.id === s.me) continue; known(c); const p = prefs.people[c.uid]; if (p && p.was !== c.real && !s.clients.some(o => o.uid === c.uid && o !== c && (o.real ?? o.name) === p.was)) { p.was = c.real; news = true; } }
+  let news = false; for (const c of s.clients) { c.groups = c.groups?.filter(n => !OWN_ALL.includes(n)) || []; /* those say it in words (`ownSaid`) */ if (c.id === s.me) continue; known(c); const p = prefs.people[c.uid]; if (p && p.was !== c.real && !s.clients.some(o => o.uid === c.uid && o !== c && (o.real ?? o.name) === p.was)) { p.was = c.real; news = true; } }
   if (Object.values(prefs.people).some(p => p.name)) s.clients.sort((a, b) => { const x = a.name.toLowerCase(), y = b.name.toLowerCase(); return x < y ? -1 : x > y ? 1 : 0; });
   if (news) save();
 }

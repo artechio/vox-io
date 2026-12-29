@@ -115,7 +115,7 @@ function planShare() {
     if (s) { at.set(c.id, { sub: -1 }); rooms.push({ kind: planLine(t) ? 'line' : 'title', name: planLine(t) ? [...t][0] || '-' : fit(t, 40), on: true }); continue; }
     const x = { kind: 'voice', name: fit(c.name, 40), max: Math.max(c.max, 0), shut: c.max === 0, music: !!c.music, sub: top ? 0 : up.sub + 1, up: up?.name ? up : null, on: true }; at.set(c.id, x); rooms.push(x);
   }
-  const groups = (state.sgroups || []).filter(g => g.id !== state.first?.s).map(g => ({ name: fit(g.name, 30), on: true })), will = x => { for (let u = x; u; u = u.up) if (!u.on) return false; return true; };
+  const groups = (state.sgroups || []).filter(g => g.id !== state.first?.s && notOwn(g)).map(g => ({ name: fit(g.name, 30), on: true })), will = x => { for (let u = x; u; u = u.up) if (!u.on) return false; return true; };
   // A heading of channels that stay here stays, too.
   const sent = () => withHeads(rooms, will, x => x.kind), many = () => sent().length > PLAN_ROOMS || groups.filter(x => x.on).length > PLAN_GROUPS;
   const name = el('input', { value: fit(state.server || '', 40), maxLength: 40, required: true, dir: 'auto' }), foot = page.box.nextElementSibling, shut = foot.querySelector('.go');

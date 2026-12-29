@@ -9,9 +9,17 @@ function ruleOf(c) { const r = { m: null, b: null }, t = RULE.exec(c?.rule || ''
 function ruleText(was, r) {
   const l = ['m', 'b'].filter(k => r[k]).map(k => k + (r[k].map(n => n.toString(36)).join('.') || '0')), t = l.length ? 'vox:' + l.join(',') : '', name = (was || '').replace(RULE, '').trim(), both = [name, t].filter(Boolean).join(' '); return both.length > RULE_LONG ? t : both;
 }
-const may = (k, ch, who) => { const l = ruleOf(state?.channels.find(c => c.id === ch))[k]; return !l || !!who?.gids?.some(g => l.includes(g)); };
+/* What an admin allows one person, wherever they are: a group of the server with a name of ours, since only an admin gives those, everybody sees them and
+   they stay with the person. It counts before the rule of a channel; whoever is in both may not. The names are the same in every language. */
+const OWN = { m: { no: 'Vox: no music bot', yes: 'Vox: music bot' }, b: { no: 'Vox: no soundboard', yes: 'Vox: soundboard' } }, OWN_ALL = Object.values(OWN).flatMap(Object.values);
+const ownGroup = (k, w) => (state?.sgroups || []).filter(g => g.name === OWN[k][w]), notOwn = g => !OWN_ALL.includes(g.name);
+/** 'no', 'yes', or null: as the channel says. */
+const ownRule = (k, who) => ['no', 'yes'].find(w => ownGroup(k, w).some(g => who?.gids?.includes(g.id))) || null;
+const may = (k, ch, who) => { const o = ownRule(k, who); if (o) return o === 'yes'; const l = ruleOf(state?.channels.find(c => c.id === ch))[k]; return !l || !!who?.gids?.some(g => l.includes(g)); };
 const mayHere = (k, ch = mine()?.channel) => !state || may(k, ch, mine());
-const noBots = () => toast(tr('مدیر بات موزیک رو توی این کانال بسته'));
+const noBots = () => toast(tr(ownRule('m', mine()) === 'no' ? 'مدیر بات موزیک رو برای تو بسته' : 'مدیر بات موزیک رو توی این کانال بسته'));
+const noPads = () => toast(tr(ownRule('b', mine()) === 'no' ? 'مدیر ساندبورد رو برای تو بسته' : 'مدیر ساندبورد رو توی این کانال بسته'));
+const ownSaid = c => ['m', 'b'].map(k => { const o = ownRule(k, c); return o && tr(k === 'm' ? o === 'yes' ? 'همه‌جا بات موزیک میاره' : 'اجازه‌ی بات موزیک نداره' : o === 'yes' ? 'همه‌جا ساندبورد می‌زنه' : 'اجازه‌ی ساندبورد نداره'); }).filter(Boolean).join(tr('، '));
 const ruleSaid = c => { const r = ruleOf(c); return [r.m && tr(r.m.length ? 'بات موزیک فقط برای بعضی گروه‌ها' : 'بدون بات موزیک'), r.b && tr(r.b.length ? 'ساندبورد فقط برای بعضی گروه‌ها' : 'بدون ساندبورد')].filter(Boolean).join(tr('، ')); };
 
 /** Looked at with every state. Our own bot goes; what others send against the rule is not heard here. */
@@ -22,16 +30,17 @@ function keepRules(first) {
   if (first) ruled.clear(); if (!state || lost) return; const here = mine()?.channel, pads = mayHere('b'); if (!first && padsOk && !pads) call('fx_stop').then(pollFx); padsOk = pads; // a clip does not follow into a channel without them
   if (ruled.size) { const l = new Set(state.clients.map(c => c.id + ' ' + c.uid)); for (const k of ruled.keys()) if (!l.has(k)) ruled.delete(k); }
   if (music.state === 'on' && music.channel && !may('m', music.channel, mine())) { if (sentOff !== music.channel) { sentOff = music.channel; noBots(); call('bot_stop'); } } else sentOff = '';
+  const free = state.clients.some(c => !c.bot && ownRule('m', c) === 'yes');
   for (const c of state.clients) {
     if (c.id === state.me || isBot(c)) continue; const key = c.id + ' ' + c.uid, l = c.bot && c.channel === here ? ruleOf(state.channels.find(x => x.id === here)).m : null;
-    // Whose bot it is nobody can see, so where some groups may bring one it is trusted.
-    const no = c.channel !== here ? false : c.bot ? !!l && !l.length : c.vox ? !may('b', here, c) : false; if (no === (ruled.get(key) || false)) continue; if (no) ruled.set(key, true); else ruled.delete(key);
+    // Whose bot it is nobody can see, so where some groups may bring one, or somebody here may do so everywhere, it is trusted.
+    const no = c.channel !== here ? false : c.bot ? !!l && !l.length && !free : c.vox ? !may('b', here, c) : false; if (no === (ruled.get(key) || false)) continue; if (no) ruled.set(key, true); else ruled.delete(key);
     if (c.bot) net({ op: 'volume', id: c.id, volume: no ? 0 : prefs.volumes[c.uid] ?? 1 }); else net({ op: 'board', id: c.id, on: !no && prefs.boards[c.uid] !== false });
   }
 }
 
 function allowPage(c) {
-  const page = deskPage(tr('موزیک و ساندبورد، {0}', roomTitle(c))), r = ruleOf(c), groups = (state.sgroups || []).filter(g => g.id !== state.first?.s), foot = page.box.nextElementSibling, shut = foot.querySelector('.go');
+  const page = deskPage(tr('موزیک و ساندبورد، {0}', roomTitle(c))), r = ruleOf(c), groups = (state.sgroups || []).filter(g => g.id !== state.first?.s && notOwn(g)), foot = page.box.nextElementSibling, shut = foot.querySelector('.go');
   const how = {}, part = (k, t) => {
     how[k] = !r[k] ? 'all' : r[k].length ? 'some' : 'none'; const on = new Set((r[k] || []).filter(id => groups.some(g => g.id === id))), list = el('.rows'); how[k + 'on'] = on;
     const show = () => { list.hidden = how[k] !== 'some'; list.replaceChildren(...groups.map(g => el('label.row.aim', {}, g.icon && icons.get(g.icon) ? ico(g.icon, '') : '', el('span', { dir: 'auto' }, g.name), el('input.sw', { type: 'checkbox', checked: on.has(g.id), onchange: e => { if (e.target.checked && on.size >= RULE_MOST) { e.target.checked = false; return toast(tr('حداکثر {0} گروه', fa(RULE_MOST))); } on[e.target.checked ? 'add' : 'delete'](g.id); } })))); };
@@ -42,4 +51,32 @@ function allowPage(c) {
     const now = state?.channels.find(x => x.id === c.id); if (!now) return $('#dlg').close(); go.disabled = true; const ok = await desk({ do: 'edit', channel: Number(c.id), form: { rule: ruleText(now.rule, f) } }); go.disabled = false; if (ok && page.on()) { $('#dlg').close(); toast(tr('ذخیره شد')); }
   } }, tr('ذخیره')); shut.className = 'text'; foot.prepend(go);
   page.fill(part('m', 'کی می‌تونه بات موزیک بیاره؟'), part('b', 'کی می‌تونه ساندبورد بزنه؟'), el('p.hint', {}, tr('این فقط روی Vox I/O کار می‌کنه. کسی که برنامه‌ی دیگه‌ای داره جلوش گرفته نمی‌شه.')));
+}
+
+/** The same for one person, in the menu of admins. The group is made when it is needed for the first time. */
+let owning = false, ownPage = null;
+function allowOne(c, at) {
+  const p = $('#pop'), now = () => peers.get(c.id)?.uid === c.uid ? peers.get(c.id) : c;
+  const part = (k, t) => { const s = seg(ownRule(k, now()) || 'room', [['room', tr('طبق کانال')], ['yes', tr('همه‌جا')], ['no', tr('هیچ‌جا')]], async v => { const had = p.contains(document.activeElement); for (const b of p.querySelectorAll('.seg button')) b.disabled = true; await setOwn(now(), k, v === 'room' ? null : v); const mine = s.isConnected; ownPage?.(); if (had && mine) p.querySelectorAll('.own .seg')[k === 'm' ? 0 : 1]?.querySelector('[aria-pressed=true]')?.focus({ preventScroll: true }); }); s.ariaLabel = tr(t); return el('.own', {}, el('span', {}, tr(t)), s); };
+  p.replaceChildren(el('h2', { dir: 'auto' }, c.name), part('m', 'بات موزیک'), part('b', 'ساندبورد'), el('p', {}, tr(c.vox ? 'توی کل سرور، حتی اگه کانال چیز دیگه‌ای بگه.' : 'فقط روی Vox I/O کار می‌کنه، و این آدم الان با برنامه‌ی دیگه‌ایه.'))); if (owning) for (const b of p.querySelectorAll('.seg button')) b.disabled = true; place(p, at);
+  // Drawn again when a change is through, also one begun in the menu of somebody else.
+  const head = p.firstChild; ownPage = () => { if (head.isConnected && p.matches(':popover-open')) allowOne(c, at); };
+}
+async function setOwn(c, k, want) {
+  if (owning || !c.db) return; owning = true; const at = current, here = () => state && !lost && current === at, wait = async f => { for (let i = 0; i < 40 && here(); i++) { const x = f(); if (x) return x; await new Promise(r => setTimeout(r, 100)); } return null; };
+  // Whoever has left meanwhile is known by the groups last seen; the server takes the change for them all the same.
+  const inn = w => { const x = state.clients.find(x => x.db === c.db && x.uid === c.uid) || c; return ownGroup(k, w).filter(g => x.gids?.includes(g.id)); };
+  try {
+    if (want && !inn(want).length) {
+      // An empty group would take away what everybody may do, so it begins with the rights of a newcomer.
+      const fresh = !ownGroup(k, want).length; if (fresh && !await desk({ do: 'groupNew', of: 'sgroup', name: OWN[k][want], ...(state.first?.s ? { like: state.first.s } : {}) })) return;
+      const g = await wait(() => ownGroup(k, want)[0]), put = quiet => desk({ do: 'memberAdd', group: g.id, db: c.db }, quiet); if (!g) return;
+      // The group of newcomers is open, so anybody could leave a copy of it, or go into it. It is shut as firmly as this admin may and still get in.
+      const shut = async value => { for (const p of ['add', 'remove']) if (!here() || !await desk({ do: 'permSet', of: 'sgroup', id: g.id, perm: `i_group_needed_member_${p}_power`, value }, true)) return false; return true; };
+      let done = false; if (g.shut) done = !!await put(); else { for (const v of [75, 50, 25, 10]) if (await shut(v) && await put(true)) { done = true; break; } if (!done && here()) { if (fresh) await desk({ do: 'groupDrop', of: 'sgroup', id: g.id }, true); toast(errText({ code: 'perm' })); } }
+      if (!done) return;
+    }
+    for (const w of ['no', 'yes']) if (w !== want && here()) for (const g of inn(w)) if (!await desk({ do: 'memberDrop', group: g.id, db: c.db })) return;
+    await wait(() => { const x = state.clients.find(x => x.db === c.db && x.uid === c.uid); return !x || ownRule(k, x) === want; });
+  } finally { owning = false; }
 }

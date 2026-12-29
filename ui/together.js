@@ -45,7 +45,7 @@ function whisperList() {
     // Drawn anew only when it would look different, at the same place and with the same switch in focus.
     const S = state, ppl = reachable(), sig = JSON.stringify([S.sgroups, S.channels.map(c => [c.id, c.name]), ppl.map(c => [c.uid, c.name, c.channel, c.boss, c.gids]), prefs.whisper, aims()]); if (sig === was) return; was = sig;
     const top = box.scrollTop, at = [...box.querySelectorAll('input')].indexOf(document.activeElement);
-    box.replaceChildren(...part('گروه‌ها', [row(tr('فرمانده‌های کانال‌ها'), ppl.filter(c => c.boss), !!aims().boss, on => aim2('boss', 0, on)), ...(S.sgroups || []).map(g => row(g.name, ppl.filter(c => c.gids?.includes(g.id)), !!aims().groups?.[g.id], on => aim2('groups', g.id, on)))]),
+    box.replaceChildren(...part('گروه‌ها', [row(tr('فرمانده‌های کانال‌ها'), ppl.filter(c => c.boss), !!aims().boss, on => aim2('boss', 0, on)), ...(S.sgroups || []).filter(notOwn).map(g => row(g.name, ppl.filter(c => c.gids?.includes(g.id)), !!aims().groups?.[g.id], on => aim2('groups', g.id, on)))]),
       ...part('کانال‌ها', S.channels.filter(c => !(c.depth === 0 && spacer(c.name))).map(c => row(c.name, ppl.filter(x => x.channel === c.id), !!aims().rooms?.[c.id], on => aim2('rooms', c.id, on)))),
       ...part('آدم‌ها', ppl.filter(c => c.uid).map(c => row(c.name, [], !!prefs.whisper[c.uid], on => aimPerson(c, on)))));
     box.scrollTop = top; if (at >= 0) box.querySelectorAll('input')[at]?.focus({ preventScroll: true });

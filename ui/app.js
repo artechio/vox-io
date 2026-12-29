@@ -406,7 +406,7 @@ function person(id, at) {
     const self = (t, op, title = '') => el('.own', { title: title && tr(title) }, el('span', {}, tr(t)), Object.assign(seg(String(prefs[op][c.uid] ?? 'auto'), [['auto', tr('خودکار')], ['true', tr('روشن')], ['false', tr('خاموش')]], x => {
       const on = x === 'auto' ? null : x === 'true'; if (c.uid) { if (on == null) delete prefs[op][c.uid]; else prefs[op][c.uid] = on; } net({ op, id, on }); save(); }), { ariaLabel: tr(t) }));
     const v = Math.round((prefs.volumes[c.uid] ?? 1) * 100), out = el('output', {}, pct(v));
-    p.replaceChildren(el('h2', { dir: 'auto' }, c.name), c.real && c.real !== c.name ? el('p', { dir: 'auto' }, tr('اسم خودش: {0}', iso(c.real))) : '', c.game ? el('p', { dir: 'auto' }, tr('توی {0}', c.game)) : '', c.groups.length ? el('p', { dir: 'auto' }, c.groups.join(tr('، '))) : '',
+    p.replaceChildren(el('h2', { dir: 'auto' }, c.name), c.real && c.real !== c.name ? el('p', { dir: 'auto' }, tr('اسم خودش: {0}', iso(c.real))) : '', c.game ? el('p', { dir: 'auto' }, tr('توی {0}', c.game)) : '', c.groups.length ? el('p', { dir: 'auto' }, c.groups.join(tr('، '))) : '', ownSaid(c) ? el('p', {}, ownSaid(c)) : '',
       troubles.has(id) ? el('p.weak', {}, tr(TROUBLE[troubles.get(id)[0]]) + tr('؛ حدود {0} صداش نمی‌رسه', pct(troubles.get(id)[1]))) : '', c.begs != null && !c.granted && c.begs ? el('p', { dir: 'auto' }, tr('اجازه‌ی حرف زدن می‌خواد') + ': ' + c.begs) : '', c.begs != null && !c.granted ? el('button.text', { ic: 'mic', onclick: () => { close(); net({ op: 'grant', id, on: true }); } }, tr('اجازه‌ی حرف زدن بده')) : '',
       el('label.row', {}, tr('صدا'), el('input', { type: 'range', min: 0, max: 200, step: 5, value: v, oninput: e => { const x = e.target.value / 100; out.textContent = pct(e.target.value); if (c.uid) prefs.volumes[c.uid] = x; net({ op: 'volume', id, volume: x }); save(); }, onchange: () => drawTiles() }), out),
       self('حذف نویزش', 'clean'), self('حذف اکوش', 'undo', 'وقتی صدای خودت ازش برمی‌گرده'),
@@ -637,13 +637,13 @@ $('#find input').oninput = e => { clearTimeout(findT); findT = setTimeout(() => 
 $('#fxLuck').onclick = () => { const l = prefs.pads.filter(p => (!kind || kindOf(p) === kind) && !playing.includes(p.id)); if (l.length) hit(l[Math.floor(Math.random() * l.length)]); };
 const pressed = new Set();
 async function hit(p) {
-  if (!mayHere('b')) return toast(tr('مدیر ساندبورد رو توی این کانال بسته'));
+  if (!mayHere('b')) return noPads();
   if (muted) return toast(tr('میکروفونت بسته‌ست؛ صدا به کسی نمی‌رسه'));
   const play = () => call('fx', { id: p.id, path: p.path, volume: p.volume }).then(() => { pollFx(); return true; }, () => false);
   if (p.path && await play()) return; if (!p.src) return toast(tr('«{0}» پخش نشد؛ فایلش جابه‌جا شده؟', padName(p)));
   // Not here yet, or its file is gone. A joke that comes late is none: then it only says that it is there now.
   if (pressed.has(p.id)) return; pressed.add(p.id); const at = performance.now(); if (!bringing.has(p)) p.path = ''; const ok = await bring(p); pressed.delete(p.id);
-  if (!prefs.pads.includes(p)) return; if (!mayHere('b')) return toast(tr('مدیر ساندبورد رو توی این کانال بسته')); if (!ok) return toast(tr('«{0}» از سایت نیومد', padName(p)));
+  if (!prefs.pads.includes(p)) return; if (!mayHere('b')) return noPads(); if (!ok) return toast(tr('«{0}» از سایت نیومد', padName(p)));
   if (performance.now() - at > 2500 || muted || !state) return toast(tr('«{0}» حاضره؛ دوباره بزن', padName(p))); if (!await play()) toast(tr('«{0}» پخش نشد', padName(p)));
 }
 /** Fetches the clip of a pad that is only a link so far. */

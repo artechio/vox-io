@@ -1,5 +1,8 @@
 # What is new
 
+## 0.27.0
+- Admins decide for each person whether they may use music bots and the soundboard
+
 ## 0.26.0
 - Server templates: ready-made channels and groups with one click
 - Give the template of your server to others as a code
