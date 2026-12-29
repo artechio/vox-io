@@ -1,23 +1,25 @@
 'use strict';
-/* Templates for a whole server. Ours come from the web (`templates/index.json` of the project), those of Discord by their link; both are read in `core/src/plans.rs`. What is there already is never touched. */
+/* Templates for a whole server. Ours come from the web (`templates/index.json` of the project), others are given from one person to another as a code; both are read in `core/src/plans.rs`. What is there already is never touched. */
 let planList = null, planLang = '';
 const planName = x => (planLang || lang) === 'fa' ? x.fa : x.en, fit = (t, n) => [...t].slice(0, n).join('').trim();
-/** The sign many put before a name on Discord, and the name without it. */
+/** The sign many put before a name, and the name without it. */
 const signOf = t => /^\s*(?:\p{RI}{2}|(?=\D)\p{Extended_Pictographic}\p{EMod}?\uFE0F?(?:\u200D\p{Extended_Pictographic}\p{EMod}?\uFE0F?)*)/u.exec(t)?.[0].trim() || '';
 const signless = t => { const s = signOf(t); return s ? t.trim().slice(s.length).replace(/^[\s|｜・•·︱│┃┊╎:._\-–—]+/u, '').trim() || t : t; };
-function signDrawn(s) { const c = el('canvas', { width: 32, height: 32 }), x = c.getContext('2d'); x.font = '25px "Segoe UI Emoji","Noto Color Emoji",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.fillText(s, 16, 18); return c.toDataURL('image/png'); }
 const planSum = (rooms, groups) => [rooms && tr(rooms === 1 ? 'یه کانال' : '{0} کانال', fa(rooms)), groups && tr(groups === 1 ? 'یه گروه' : '{0} گروه', fa(groups))].filter(Boolean).join(tr('، '));
 /** The icon of this name in some packs that are here already. */
 const exactly = (n, ids) => { for (const k of n ? ids : []) { const i = packs[k]?.icons.findIndex(x => x[0] === n) ?? -1; if (i >= 0) return { k, i }; } return null; };
-const PLAN_NO = { link: 'این لینک قالب دیسکورد نیست.', gone: 'این قالب دیگه توی دیسکورد نیست.' };
+/** What is drawn across the list instead of being a heading. */
+const planLine = t => !/[\p{L}\p{N}\p{Emoji_Presentation}]/u.test(t);
+/** A code from the chat or the field. */
+async function planOpen(code) { try { return await call('plan_from', { code }); } catch { return null; } }
+const planBad = () => tr('این کد باز نشد؛ شاید کامل کپی نشده.');
 
 async function planPage() {
-  const link = el('input', { required: true, dir: 'auto', placeholder: tr('لینک قالب دیسکورد') + ' (discord.new/…)', ariaLabel: tr('لینک قالب دیسکورد') }), go = el('button.key', {}, tr('بیارش')), say = el('p.hint', { role: 'status' });
+  const code = el('input', { required: true, dir: 'auto', spellcheck: false, placeholder: tr('کد قالب'), ariaLabel: tr('کد قالب') }), go = el('button.key', {}, tr('بازش کن')), say = el('p.hint', { role: 'status' });
   const form = el('form.line.plink', { onsubmit: async e => {
-    e.preventDefault(); if (go.disabled) return; go.disabled = true; say.textContent = tr('یه لحظه…'); let p, no; try { p = await call('plan_from', { link: link.value }); } catch (e) { no = String(e); } go.disabled = false; if (!page.on() || !form.isConnected) return;
-    if (p) return planShow(p); say.textContent = tr(PLAN_NO[no] || 'دیسکورد جواب نداد. اگه فیلتره، با فیلترشکن امتحان کن.'); } }, link, go);
+    e.preventDefault(); if (go.disabled) return; go.disabled = true; say.textContent = ''; const p = await planOpen(code.value); go.disabled = false; if (!page.on() || !form.isConnected) return; if (p) planShow(p); else say.textContent = planBad(); } }, code, go);
   const page = deskPage(tr('قالب سرور')), list = el('.plist', {}, planList ? '' : el('p.empty', {}, tr('یه لحظه…'))); planLang = '';
-  page.fill(el('p.hint', {}, tr('کانال‌ها و گروه‌های آماده. چیزی که الان داری دست نمی‌خوره.')), form, say, list);
+  page.fill(el('p.hint', {}, tr('کانال‌ها و گروه‌های آماده. چیزی که الان داری دست نمی‌خوره.')), form, say, el('button.text.planOwn', { type: 'button', ic: 'copy', onclick: planShare }, tr('از همین سرور قالب بساز')), list);
   if (!planList) { try { planList = await call('plans'); } catch { } if (!page.on()) return; }
   list.replaceChildren(...(planList ? [el('.plans', {}, planList.map(p => el('button.plan', { type: 'button', 'data-ic': p.ic, onclick: () => planShow(p) }, el('b', {}, planName(p)), el('span', { dir: 'auto' }, planName(p.about)), el('small', {}, planSum(p.rooms.filter(r => r.kind === 'voice').length, p.groups.length)))))]
       : [el('p.empty', {}, tr('قالب‌ها نرسیدن؛ اینترنتت رو چک کن.')), el('button.text', { type: 'button', onclick: planPage }, tr('دوباره'))]));
@@ -29,41 +31,40 @@ async function planPage() {
 /** What will be made, each with a switch. Nothing happens before the button is pressed. */
 async function planShow(p) {
   const at = current, page = deskPage(planName(p), planPage), two = [...p.rooms, ...p.groups].some(x => x.fa !== x.en); if (!planLang) planLang = lang;
-  const tops = () => state.channels.filter(c => (c.parent ?? '0') === '0'), have = new Set(tops().filter(c => !spacer(c.name)).map(c => c.name.toLowerCase())), haveG = new Set((state.sgroups || []).map(g => g.name.toLowerCase()));
-  const rooms = p.rooms.map(r => ({ r, on: true })), groups = p.groups.map(r => ({ r, on: true })), all = [...rooms, ...groups], signs = all.some(x => signOf(x.r.en)); let texts = false, look = null, busy = false, turn = 0;
-  // `own`: the signs in the names of Discord; `none`: no icons at all.
-  const looks = () => [...(signs ? [{ id: 'own', fa: 'خود قالب', en: 'As there' }] : []), ...(packSets || []).filter(s => named(s).length), { id: 'none', fa: 'بی‌آیکن', en: 'None' }];
+  const below = p => state.channels.filter(c => (c.parent ?? '0') === p), haveG = new Set((state.sgroups || []).map(g => g.name.toLowerCase()));
+  const rooms = p.rooms.map(r => ({ r, on: true })), groups = p.groups.map(r => ({ r, on: true })), all = [...rooms, ...groups], signs = all.some(x => signOf(x.r.en)); const over = []; for (const x of rooms) { const n = x.r.kind === 'voice' ? x.r.sub || 0 : 0; over.length = n; x.up = over[n - 1] || null; if (x.r.kind === 'voice') over[n] = x; } let look = null, busy = false, turn = 0;
+  const looks = () => [...(packSets || []).filter(s => named(s).length), { id: 'none', fa: 'بی‌آیکن', en: 'None' }];
   /** { cut } an element to show, { data } the picture for the server. */
   function iconFor(x) {
-    if (look === 'none') return null; const s = signOf(x.r.en); if (look === 'own') return s ? { key: s, show: () => el('i.cut.sign', { ariaHidden: 'true' }, s), data: () => signDrawn(s) } : null;
     const set = packSets?.find(s => s.id === look); if (!set) return null; const ids = named(set); const f = exactly(x.r.ic, ids) || guess(signless(x.r.en), ids, 1)[0]; return f ? { key: f.k + f.i, show: () => cut(f.k, f.i), data: () => cutOut(f.k, f.i) } : null;
   }
   // As it will stand on the server, which takes 40 letters for a channel and 30 for a group.
   const nameOf = x => { const n = planName(x.r); return fit(look !== 'none' && iconFor(x) ? signless(n) : n, groups.includes(x) ? 30 : 40); };
-  /** Two groups cannot have one name, and those of Discord may differ in their sign alone. */
+  /** Two groups cannot have one name, and some differ in their sign alone. */
   const again = x => groups.findIndex(y => nameOf(y).toLowerCase() === nameOf(x).toLowerCase()) < groups.indexOf(x);
-  const there = x => (groups.includes(x) ? haveG : have).has(nameOf(x).toLowerCase()), seen = x => (x.r.kind !== 'text' || texts) && !(groups.includes(x) && (again(x) || !nameOf(x))), will = x => x.on && seen(x) && !there(x);
-  /** Rooms in their order; a heading only if something stands under it. */
-  const plan = f => rooms.filter((x, i) => { if (x.r.kind !== 'title') return f(x); for (let n = i + 1; n < rooms.length && rooms[n].r.kind !== 'title'; n++) if (f(rooms[n])) return true; return false; });
+  /** The channel that is there already: of this name, and below the same one. */
+  const idOf = x => { const p = x.up ? idOf(x.up) : '0', n = nameOf(x).toLowerCase(); return p && below(p).find(c => c.name.toLowerCase() === n)?.id || null; };
+  const there = x => groups.includes(x) ? haveG.has(nameOf(x).toLowerCase()) : !!idOf(x), seen = x => !(groups.includes(x) && (again(x) || !nameOf(x))), will = x => x.on && seen(x) && !there(x);
+  /** Rooms in their order; a heading only if something stands under it, a line also before a heading. */
+  const plan = f => rooms.filter((x, i) => { if (x.r.kind === 'voice') return f(x); let n = i + 1; if (x.r.kind === 'line') while (rooms[n] && rooms[n].r.kind !== 'voice') n++; for (; n < rooms.length && rooms[n].r.kind === 'voice'; n++) if (f(rooms[n])) return true; return false; });
   const go = el('button.go', { type: 'button', disabled: true, onclick: run }, tr('یه لحظه…')), foot = page.box.nextElementSibling, shut = foot.querySelector('.go'); shut.className = 'text'; foot.prepend(go);
-  const count = () => [plan(will).filter(x => x.r.kind !== 'title').length, groups.filter(will).length];
+  const count = () => [plan(will).filter(x => x.r.kind === 'voice').length, groups.filter(will).length];
   const tell = () => { const [r, g] = count(); go.disabled = !(r + g); go.textContent = r + g ? tr('بساز: {0}', planSum(r, g)) : tr('چیزی انتخاب نشده'); };
-  const line = x => { const n = nameOf(x), old = there(x), c = iconFor(x); return el('label.row.aim', {}, c ? c.show() : el('i.cut.sign', { ariaHidden: 'true' }), el('span', { dir: 'auto' }, n), el('em', {}, old ? tr('از قبل هست') : x.r.max ? tr('{0} نفر', fa(x.r.max)) : x.r.kind === 'text' ? tr('متنی') : ''), el('input.sw', { type: 'checkbox', checked: x.on && !old, disabled: old, onchange: e => { x.on = e.target.checked; tell(); } })); };
+  const line = x => { const n = nameOf(x), old = there(x), c = iconFor(x); return el('label.row.aim', { style: `--in:${x.r.sub || 0}` }, c ? c.show() : el('i.cut.sign', { ariaHidden: 'true' }), el('span', { dir: 'auto' }, n), el('em', {}, old ? tr('از قبل هست') : x.r.max ? tr('{0} نفر', fa(x.r.max)) : ''), el('input.sw', { type: 'checkbox', checked: x.on && !old, disabled: old, onchange: e => { x.on = e.target.checked; tell(); } })); };
   function draw() {
-    const at = [...page.box.querySelectorAll('button,input')].indexOf(document.activeElement); sheets(page.box); const n = rooms.filter(x => x.r.kind === 'text').length; tell();
+    const at = [...page.box.querySelectorAll('button,input')].indexOf(document.activeElement); sheets(page.box); tell();
     page.fill(planName(p.about) ? el('p.hint', { dir: 'auto' }, planName(p.about)) : '',
       two ? Object.assign(seg(planLang, [['fa', 'فارسی'], ['en', 'English']], v => { planLang = v; draw(); }), { ariaLabel: tr('زبان اسم‌ها') }) : '', setKeys(looks(), look, id => { if (!busy) choose(id, true); }),
-      n ? el('label.row', {}, tr('کانال‌های متنی هم بیان ({0})', fa(n)), el('input.sw', { type: 'checkbox', checked: texts, onchange: e => { texts = e.target.checked; draw(); } })) : '',
-      n && !texts ? el('p.hint', {}, tr('این‌جا هر کانال چت خودش رو داره، برای همین معمولاً لازم نیستن.')) : '',
-      el('.rows', {}, plan(seen).map(x => x.r.kind === 'title' ? el('h3', { dir: 'auto' }, planName(x.r)) : line(x))),
+      el('.rows', {}, plan(seen).map(x => x.r.kind === 'title' ? el('h3', { dir: 'auto' }, planName(x.r)) : x.r.kind === 'line' ? el('hr') : line(x))),
       groups.length ? el('.rows', {}, el('h3', {}, tr('گروه‌ها')), el('p.hint', {}, tr('دسترسی‌شون مثل تازه‌واردهاست؛ بعداً خودت بیشترش کن.')), groups.filter(seen).map(line)) : '');
     if (at >= 0) page.box.querySelectorAll('button,input')[at]?.focus({ preventScroll: true });
   }
   async function choose(id, by) {
-    const me = ++turn; look = id; if (by && id !== 'own' && id !== 'none') { prefs.iconSet = id; save(); } draw(); const s = packSets?.find(s => s.id === id); if (!s || named(s).every(k => packs[k])) return;
+    const me = ++turn; look = id; if (by && id !== 'none') { prefs.iconSet = id; save(); } draw(); const s = packSets?.find(s => s.id === id); if (!s || named(s).every(k => packs[k])) return;
     const l = await Promise.all(named(s).map(getPack)); if (!page.on() || me !== turn || busy) return; if (l.some(x => !x)) toast(tr('آیکن‌ها نرسیدن؛ اینترنتت رو چک کن.')); draw();
   }
-  await getSets(); if (!page.on() || current !== at) return; const l = looks(); choose(signs ? 'own' : l.find(s => s.id === prefs.iconSet)?.id || l[0].id);
+  await getSets(); if (!page.on() || current !== at) return; const l = looks(); // Signs in the names are signs enough.
+  choose(signs ? 'none' : l.find(s => s.id === prefs.iconSet)?.id || l[0].id);
 
   async function run() {
     if (busy) return; busy = true; turn++; go.disabled = true; for (const e of page.box.querySelectorAll('input,button')) e.disabled = true;
@@ -77,15 +78,18 @@ async function planShow(p) {
       const c = noIcon < 3 && iconFor(x); if (!c) return; if (!had.has(c.key)) had.set(c.key, await iconPut(c.data())); const icon = had.get(c.key); if (icon == null) { noIcon = 9; return; } if (!ok()) return;
       if (await desk({ do: 'icon', of, id, icon }, true)) noIcon = 0; else noIcon++; await rest();
     }
-    let after = tops().at(-1)?.id || '0', no = 0; const used = new Set(state.channels.map(c => c.name.toLowerCase()));
+    let after = below('0').at(-1)?.id || '0', no = 0;
     for (const x of todo) {
-      if (!ok()) { halted = true; break; } step(); const title = x.r.kind === 'title', base = title ? fit(planName(x.r), 26) : nameOf(x); let name = base;
-      if (title) { // One that is there already is used: what belongs to it goes to its end.
-        const l = tops(), i = l.findIndex(c => spacer(c.name) && roomTitle(c).toLowerCase() === base.toLowerCase()); if (i >= 0) { let n = i; while (l[n + 1] && !spacer(l[n + 1].name)) n++; after = l[n].id; continue; } after = l.at(-1)?.id || '0';
+      if (!ok()) { halted = true; break; } step(); const head = x.r.kind !== 'voice', base = head ? fit(planName(x.r), 26) : nameOf(x);
+      if (x.r.kind === 'title') { // One that is there already is used: what belongs to it goes to its end.
+        const l = below('0'), i = l.findIndex(c => spacer(c.name) && roomTitle(c).toLowerCase() === base.toLowerCase()); if (i >= 0) { let n = i; while (l[n + 1] && !spacer(l[n + 1].name)) n++; after = l[n].id; continue; }
       }
-      if (title) { do name = `[cspacer${++no}]${base}`; while (used.has(name.toLowerCase())); } else for (let i = 2; used.has(name.toLowerCase()); i++) name = `${fit(base, 36)} ${i}`;
-      used.add(name.toLowerCase()); const form = { name, kind: 'perm', ...(title ? { max: 0 } : x.r.max ? { max: x.r.max } : {}), ...(x.r.music ? { music: true, quality: 10 } : {}), ...(x.r.topic ? { topic: x.r.topic } : {}) }, old = new Set(state.channels.map(c => c.id));
-      if (!await desk({ do: 'make', parent: 0, after: Number(after), form })) { halted = true; break; } const c = await born(() => state.channels.find(c => c.name === name && !old.has(c.id))); if (!c) { halted = true; break; } made.push(c.id); after = c.id; await rest(); if (!title) await dress('channel', Number(c.id), x);
+      if (head) after = below('0').at(-1)?.id || '0';
+      // Below the channel it belongs to; if that one was left out, below the next one up.
+      let p = '0'; for (let u = x.up; u; u = u.up) { const id = u.id || idOf(u); if (id && state.channels.some(c => c.id === id)) { p = id; break; } }
+      const used = new Set(below(p).map(c => c.name.toLowerCase())); let name = base; if (head) { do name = `[${x.r.kind === 'line' ? '*' : 'c'}spacer${++no}]${base}`; while (used.has(name.toLowerCase())); } else for (let i = 2; used.has(name.toLowerCase()); i++) name = `${fit(base, 36)} ${i}`;
+      const form = { name, kind: 'perm', ...(head ? { max: 0 } : x.r.max ? { max: x.r.max } : {}), ...(x.r.music ? { music: true, quality: 10 } : {}) }, old = new Set(state.channels.map(c => c.id));
+      if (!await desk({ do: 'make', parent: Number(p), after: Number(p === '0' ? after : below(p).at(-1)?.id || 0), form })) { halted = true; break; } const c = await born(() => state.channels.find(c => c.name === name && !old.has(c.id))); if (!c) { halted = true; break; } made.push(x.id = c.id); if (p === '0') after = c.id; await rest(); if (!head) await dress('channel', Number(c.id), x);
     }
     if (!halted) for (const x of todoG) {
       if (!ok()) { halted = true; break; } step(); const name = nameOf(x), old = new Set(state.sgroups.map(g => g.id));
@@ -97,6 +101,27 @@ async function planShow(p) {
     const done = el('.done', { tabIndex: -1 }, el('b', {}, halted ? tr('نصفه موند') : tr('سرورت آماده‌ست')), el('p', {}, what ? tr('ساخته شد: {0}', what) : tr('چیزی ساخته نشد.')), bare ? el('p.hint', {}, tr('آیکن‌ها نرسیدن؛ اینترنتت رو چک کن.')) : noIcon ? el('p.hint', {}, tr('سرور همه‌ی آیکن‌ها رو قبول نکرد.')) : '', made.length + madeG.length ? undo : '');
     go.remove(); shut.className = 'go'; page.fill(done); done.focus();
   }
+}
+/** The layout of this server as a code: names, order and limits. The code holds everything itself, so nothing is sent anywhere. */
+function planShare() {
+  const page = deskPage(tr('قالب از این سرور'), planPage), rooms = [], at = new Map(), all = new Set();
+  for (const c of state.channels) {
+    const up = at.get(c.parent), top = (c.parent ?? '0') === '0'; if (c.kind !== 'perm' || !top && !up) continue; const s = top && spacer(c.name), t = s ? s[2].trim() : c.name;
+    // Channels below a heading stand after it here.
+    if (s) { at.set(c.id, { sub: -1 }); if (t) rooms.push({ kind: planLine(t) ? 'line' : 'title', name: planLine(t) ? [...t][0] : fit(t, 40), on: true }); continue; }
+    const x = { kind: 'voice', name: fit(c.name, 40), max: Math.max(c.max, 0), music: !!c.music, sub: top ? 0 : up.sub + 1, up: up?.name ? up : null, on: true }; at.set(c.id, x); rooms.push(x);
+  }
+  const groups = (state.sgroups || []).filter(g => g.id !== state.first?.s).map(g => ({ name: fit(g.name, 30), on: true })), will = x => { for (let u = x; u; u = u.up) if (!u.on) return false; return true; };
+  const name = el('input', { value: fit(state.server || '', 40), maxLength: 40, required: true, dir: 'auto' }), foot = page.box.nextElementSibling, shut = foot.querySelector('.go');
+  const go = el('button.go', { type: 'button', onclick: async () => {
+    const n = name.value.trim(); if (!n) return name.focus(); const two = t => ({ fa: t, en: t });
+    const plan = { id: 'shared', ...two(n), rooms: rooms.filter(will).map(x => ({ ...two(x.name), kind: x.kind, max: x.max || 0, music: !!x.music, sub: x.sub || 0 })), groups: groups.filter(x => x.on).map(x => two(x.name)) };
+    go.disabled = true; let c; try { c = await call('plan_code', { plan }); } catch { } go.disabled = !what(); if (!c) return toast(tr('کد ساخته نشد')); copy(c, tr('کد قالب کپی شد؛ برای هر کی خواستی بفرست'));
+  } }, tr('کد رو کپی کن')); shut.className = 'text'; foot.prepend(go);
+  const count = el('p.hint', { role: 'status' }), what = () => planSum(rooms.filter(x => x.kind === 'voice' && will(x)).length, groups.filter(x => x.on).length), tell = () => { const w = what(); count.textContent = w || tr('چیزی انتخاب نشده'); go.disabled = !w; };
+  const line = x => { const b = el('input.sw', { type: 'checkbox', checked: x.on, onchange: e => { x.on = e.target.checked; for (const [y, i] of all) { i.disabled = !!y.up && !will(y.up); i.checked = will(y); } tell(); } }); all.add([x, b]); return el('label.row.aim', { style: `--in:${x.sub || 0}` }, el('span', { dir: 'auto' }, x.name), el('em', {}, x.max ? tr('{0} نفر', fa(x.max)) : ''), b); };
+  page.fill(el('p.hint', {}, tr('فقط چیدمان می‌ره: کانال‌ها، ظرفیتشون و اسم گروه‌ها. آدرس، رمز، آدم‌ها و دسترسی‌ها نمی‌رن.')), el('label.row', {}, tr('اسم'), name), count,
+    el('.rows', {}, rooms.map(x => x.kind === 'voice' ? line(x) : x.kind === 'line' ? el('hr') : el('h3', { dir: 'auto' }, x.name))), groups.length ? el('.rows', {}, el('h3', {}, tr('گروه‌ها')), groups.map(line)) : ''); tell();
 }
 /** Only what was made a moment ago, and no channel that is in use: somebody sits in it, or somebody made one below. What is gone leaves the lists, so the rest can be tried again. */
 async function planUndo(at, made, madeG) {

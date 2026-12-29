@@ -2,7 +2,7 @@
 
 ## 0.26.0
 - Server templates: ready-made channels and groups with one click
-- Bring a template from Discord with its link
+- Give the template of your server to others as a code
 - Admins decide who may use music bots and the soundboard in a channel
 - The menu of a music bot: play, queue and volume, and nothing meant for people
 

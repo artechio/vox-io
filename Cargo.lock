@@ -5804,6 +5804,7 @@ dependencies = [
  "base64 0.22.1",
  "cpal",
  "crc32fast",
+ "flate2",
  "futures",
  "md-5",
  "nnnoiseless",
