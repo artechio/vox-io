@@ -59,7 +59,7 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:5px;height:20px;ba
 .sv em{position:absolute;right:-5px;bottom:-5px;min-width:18px;height:18px;padding:0 4px;background:var(--amber);color:#0b0c0e;font:700 11px/18px Estedad;text-align:center}
 .sv.add{background:none;box-shadow:inset 0 0 0 1px var(--hair)}.sv.add svg{width:18px;fill:none;stroke:currentColor;stroke-width:1.5}
 #net{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:60px}
-#newsBtn{height:28px;padding:0 12px;white-space:nowrap;color:var(--text);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dim) 45%,#0000);flex:none}#newsBtn:hover{box-shadow:inset 0 0 0 1px var(--dim)}#newsBtn.new{box-shadow:none;background:var(--blue);color:#08090a;font-weight:650}#update{height:28px;padding:0 13px;white-space:nowrap;background:var(--blue);color:#08090a;font-weight:650}#update:disabled{opacity:.6;cursor:default}
+#newsBtn{height:28px;padding:0 12px;white-space:nowrap;color:var(--text);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dim) 45%,#0000);flex:none}#newsBtn:hover{box-shadow:inset 0 0 0 1px var(--dim)}#newsBtn.new{box-shadow:none;background:#00c49a;color:#04110c;font-weight:650}.news .fresh h3::after{content:"";display:inline-block;width:8px;height:8px;margin-inline-start:9px;border-radius:50%;background:#00c49a}#newsBtn b{margin-inline-start:7px;font-weight:inherit;font-variant-numeric:tabular-nums}#update{height:28px;padding:0 13px;white-space:nowrap;background:var(--blue);color:#08090a;font-weight:650}#update:disabled{opacity:.6;cursor:default}
 #ownBtn{justify-self:center;color:var(--dim)}#pop .row>.sw{margin-inline-start:auto}
 #dlg.own{width:min(560px,94vw)}#dlg ol{margin:14px 0;padding-inline-start:24px;display:grid;gap:10px;line-height:1.7}#dlg li::marker{color:var(--faint)}#dlg li .text{margin-inline-start:4px;color:#9cc0f2;padding:2px 8px}
 #winbtns{display:flex;height:100%}#winbtns button{width:46px;border-radius:0;display:grid;place-items:center;color:var(--dim)}
@@ -184,7 +184,7 @@ body[data-panel=chat] #pChat,body[data-panel=fx] #pFx,body[data-panel=music] #pM
 .msg.cont{margin-top:3px}.msg .av{--s:28px;grid-row:span 2}.msg>div{grid-column:2}
 .msg header{display:flex;gap:8px;align-items:baseline;font-weight:600}
 .msg time{color:var(--faint);font-size:12px;font-weight:400}
-.msg p{unicode-bidi:plaintext;text-align:start;white-space:pre-wrap;color:#d3d5d8}
+.msg p{unicode-bidi:plaintext;text-align:var(--al);white-space:pre-wrap;color:#d3d5d8}
 .msg a,.note a{color:#9cc0f2;cursor:pointer}
 .note{color:var(--faint);font-size:13px;margin-top:9px;unicode-bidi:plaintext;text-align:start}
 .note:has(>svg),.note:has(>time){display:flex;align-items:flex-start;gap:8px}.note svg{flex:none;width:15px;height:15px;margin-top:3px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.note[dir=rtl] svg{scale:-1 1}.note span{min-width:0;overflow-wrap:anywhere}

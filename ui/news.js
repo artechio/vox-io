@@ -1,6 +1,7 @@
 'use strict';
 /* What is new, the newest first; the same lines stand in CHANGELOG.md. A new version needs an entry here, in `en.js` and there. */
 const NEWS = [
+  ['0.20.4', ['آدم‌ها زیر اسم کانال خودشونن', 'تم Artech مرتب‌تر و خواناتر شد', 'تازه‌ها دیگه خودش باز نمی‌شه؛ دکمه‌ش سبز می‌شه و می‌گه چندتاست']],
   ['0.20.3', ['برنامه امن‌تر شد', 'سرورهایی که سطح امنیتی بالا می‌خوان هم وصل می‌شن', 'پیامی که نرسه، متنش برمی‌گرده سر جاش']],
   ['0.20.2', ['اعلان‌ها کنار تازه‌ها: هیچ پیامی گم نمی‌شه', 'نمایش روی بازی تا بازی جلوی چشمته می‌مونه', 'اینترنت که یه لحظه قطع بشه، از سرور پرت نمی‌شی', 'هدست که برگرده، صدا هم برمی‌گرده روش']],
   ['0.20.1', ['ساندبورد: خودت می‌گی هر صدا بره توی کدوم دسته', 'بات موزیک: عقب و جلو بردن آهنگ', 'صداهای تازه برای ورود، خروج و پیام']],
@@ -18,18 +19,19 @@ const NEWS = [
   ['0.10.0', ['فهرست سرورها با یه کلیک', 'ابزار مدیرها', 'چند هویت، و آوردنش از برنامه‌ی رسمی', 'اعلان با صدا یا گفتار', 'صدای یه برنامه از بات', 'شش تم']],
 ];
 const num = v => String(v || 0).split('.').reduce((a, x) => a * 1000 + +x, 0);
-const unread = () => prefs && prefs.news !== version && NEWS.some(([v]) => v === version);
-/** The versions this user has not read about, also those skipped by updating late; otherwise the newest one. */
+/** The versions this user has not read about, also those skipped by updating late. */
+const missed = () => NEWS.filter(([v]) => num(v) > num(prefs.news) && num(v) <= num(version));
+const unread = () => !!prefs && missed().length > 0;
 let newsOf = null;
-/** What is new, and beside it everything the app can do, each with a button that shows it in its real place (`show.js`). Opens by itself once after an update; the button in the title bar is always there. */
+/** What is new, and beside it everything the app can do, each with a button that shows it in its real place (`show.js`). It never opens by itself: after an update the button in the title bar is green and says how many things are new. */
 function showNews(page = 'new') {
-  if (!newsOf || unread()) { const l = NEWS.filter(([v]) => num(v) > num(prefs.news) && num(v) <= num(version)); newsOf = l.length ? l : NEWS.slice(0, 1); }
-  prefs.news = version; save(); drawUpdate(); const d = $('#dlg'), box = el('.news', { tabIndex: 0 }), go = el('button.go', { type: 'button' });
+  if (!newsOf || unread()) { const l = missed(); newsOf = l.length ? l : NEWS.slice(0, 1); }
+  const fresh = unread() ? missed() : []; if (num(version) > num(prefs.news)) prefs.news = version; save(); drawUpdate(); const d = $('#dlg'), box = el('.news', { tabIndex: 0 }), go = el('button.go', { type: 'button' });
   const row = (t, id) => el('li' + (prefs.seen.includes(id) ? '.seen' : ''), { dir: 'auto' }, el('span', {}, tr(t)), id ? el('button.text', { type: 'button', ariaLabel: tr('نشونم بده: {0}', tr(t)), onclick: () => showMe([id]) }, prefs.seen.includes(id) ? tr('دوباره ببین') : tr('نشونم بده')) : '');
   const part = (t, rows) => el('section', {}, el('h3', {}, t), el('ul', {}, rows));
   const draw = p => {
     const all = p === 'all', ids = all ? IDS : [...new Set(newsOf.flatMap(([, l]) => l.map(showOf)).filter(Boolean))], left = ids.filter(k => !prefs.seen.includes(k));
-    box.replaceChildren(...(all ? Object.entries(SHOW).map(([t, l]) => part(tr(t), Object.entries(l).map(([k, g]) => row(g.t, k)))) : NEWS.map(([v, l]) => part(fa(v), l.map(t => row(t, showOf(t))))))); box.scrollTop = 0;
+    box.replaceChildren(...(all ? Object.entries(SHOW).map(([t, l]) => part(tr(t), Object.entries(l).map(([k, g]) => row(g.t, k)))) : NEWS.map(n => { const s = part(fa(n[0]), n[1].map(t => row(t, showOf(t)))); s.classList.toggle('fresh', fresh.includes(n)); return s; }))); box.scrollTop = 0;
     go.textContent = !left.length ? tr('دوباره همه رو نشونم بده') : left.length < ids.length ? tr('بقیه‌اش رو نشونم بده') : tr('همه رو نشونم بده'); go.onclick = () => showMe(left.length ? left : ids); go.hidden = !ids.length;
   };
   d.replaceChildren(el('h2', {}, tr('چی بلده؟')), seg(page, [['new', tr('تازه‌ها')], ['all', tr('همه‌ی امکانات')]], draw), box, el('.acts', {}, go, el('button.text', { type: 'button', onclick: () => d.close() }, tr('بستن')), el('button.text.first', { type: 'button', onclick: () => { d.close(); guide(); } }, tr('راهنمای شروع'))));

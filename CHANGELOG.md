@@ -1,5 +1,10 @@
 # What is new
 
+## 0.20.4
+- People stand under the name of their channel
+- The Artech theme is tidier and easier to read
+- What’s new no longer opens by itself: its button turns green and says how many
+
 ## 0.20.3
 - A safer app
 - Servers that ask for a high security level work too

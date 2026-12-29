@@ -28,9 +28,11 @@ async def main():
         PANEL = {'x': 740, 'y': 45, 'width': 316, 'height': 490}
         async def parts():
             g = await call(); await g.screenshot(path=O/'app.png')
-            if O == R/'brand/readme':  # the page behind an invite link shows the same window
-                from PIL import Image; Image.open(O/'app.png').convert('RGB').resize((1920, 1234), Image.LANCZOS).save(R/'docs/app.webp', quality=84, method=6)
             await g.evaluate("()=>{for(const p of prefs.pads)p.kind=LINKS[p.id]||p.kind}"); await g.click('#panels [data-panel=fx]'); await g.locator('#kinds button', has_text='Memes').click(); await g.evaluate("()=>{window.fxOn=['s:vine-boom'];pollFx()}"); await g.wait_for_timeout(700); await g.screenshot(path=O/'soundboard.png', clip=PANEL); await g.evaluate("()=>{window.fxOn=[]}")
             await g.click('#panels [data-panel=music]'); await g.evaluate("()=>fire('music',{state:'on',queue:['Night drive','Rainy arcade','Last train home'],cur:0,playing:true,repeat:false,volume:.5,pos:74,dur:215,channel:'3'})"); await g.wait_for_timeout(700); await g.screenshot(path=O/'music.png', clip=PANEL)
-        await asyncio.gather(themes(), parts()); print('errors', errs); await b.close()
+        await asyncio.gather(themes(), parts());
+        if O == R/'brand/readme':  # the site shows the same pictures
+            from PIL import Image
+            for n in ('app', 'soundboard', 'music', 'themes'): i = Image.open(O/f'{n}.png').convert('RGB'); (i.resize((1920, 1234), Image.LANCZOS) if i.width > 1920 else i).save(R/f'docs/{n}.webp', quality=84, method=6)
+        print('errors', errs); await b.close()
 asyncio.run(main())

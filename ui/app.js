@@ -903,7 +903,7 @@ addEventListener('input', e => { if (e.target.type === 'range') fill(e.target); 
 
 /* ---------- new versions ---------- */
 let newer = null, fetching = false;
-function drawUpdate() { drawBell(); const b = $('#update'); const n = $('#newsBtn'), on = unread(); n.classList.toggle('new', on); n.textContent = on ? tr('تازه‌های {0}', fa(version)) : tr('تازه‌ها'); b.hidden = !newer; if (newer) b.textContent = fetching ? tr('داره دانلود می‌شه…') : tr('به‌روزرسانی به {0}', fa(newer)); b.disabled = fetching; }
+function drawUpdate() { drawBell(); const b = $('#update'); const n = $('#newsBtn'), on = unread(); n.classList.toggle('new', on); n.replaceChildren(tr('تازه‌ها') + (on ? ' ' : ''), on ? el('b', {}, fa(missed().reduce((s, [, l]) => s + l.length, 0))) : ''); b.hidden = !newer; if (newer) b.textContent = fetching ? tr('داره دانلود می‌شه…') : tr('به‌روزرسانی به {0}', fa(newer)); b.disabled = fetching; }
 $('#newsBtn').onclick = () => showNews(); $('#app').addEventListener('transitionend', aim);
 $('#update').onclick = async () => {
   if (!newer) return;
@@ -965,7 +965,7 @@ async function appear() { void body.offsetHeight; await Promise.race([document.f
   on('net', n => { netNow = n; drawNet(); }); on('line', onLine); on('admin', onAdmin); on('shot', onShot); on('shot_sent', onShotSent); wireShots();
   new ResizeObserver(() => drawTiles(false)).observe($('#tiles')); addEventListener('resize', () => wake(400)); wake(); on('back', b => cameBack(b.from, AWAY, b.playing));
   // The first steps come before an invitation, so that it is read in the language chosen there.
-  if (!prefs.guided || !known) { await guide().catch(() => {}); takeInvite(); } else if (!await takeInvite() && unread()) showNews();
+  if (!prefs.guided || !known) { await guide().catch(() => {}); takeInvite(); } else await takeInvite();
   on('invite', takeInvite); takeInvite();
   call('set_face', { data: prefs.face, gone: prefs.faceGone }).catch(() => {}); call('show_game', { on: prefs.game }); lookForSupport(); lookForUpdate(); setInterval(lookForUpdate, 6 * 36e5); lookAround(); setInterval(lookAround, EACH);
 })();

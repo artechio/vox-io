@@ -13,7 +13,7 @@
   .gate input[type=range]{background:none}.sv[aria-current=true]{color:#12325f}textarea:focus{border-color:#0e131a80}.play{color:#12325f}
   ::-webkit-scrollbar-thumb{background:#0e131a33}
   #lines line{stroke:#0e131a1f}#lines circle{fill:#14181e}
-  #winbtns button[data-win=close]:hover{color:#fff}#update,#newsBtn.new{color:#fff}
+  #winbtns button[data-win=close]:hover{color:#fff}#update{color:#fff}
 
   .room.here{background:linear-gradient(var(--to),var(--blue2),#c9dbf566);color:#12325f}.room.here em{color:#2a5593}
   .who.on{color:var(--blue)}.who.on .av{color:#fff}
