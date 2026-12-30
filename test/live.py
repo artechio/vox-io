@@ -445,6 +445,10 @@ async def doctor(q, a, u):
         await until_(lambda: g.evaluate("()=>!$('#dlg .check .res b')"), 'an answer', 15); key and await a.call_('key', {'down': False}); t = await g.inner_text('#dlg .check'); assert all(x in t for x in w), (w, t); print('  ', repr(t))
     try:
         await look('Your voice reaches the server'); await look('comes from the microphone', sound=False); await mode(threshold=-1); await look('does not get past the sensitivity'); await mode(mode='ptt', threshold=-48); await g.evaluate("()=>{prefs.keys.ptt=[86]}"); await look('did not reach us'); await look('reaches the server', key=True)
+        # the silence of the automatic setup and of a sample: talking in it is noticed at once, and a silent room is one
+        for what, still in (('mic_quiet', True), ('sample', {'state': 'none'})):
+            t = time.time(); r = await a.call_(what, {'strict': True}); print('  ', what, 'silent:', r, round(time.time() - t, 1), 's'); assert r == still, r
+            t = time.time(); job = asyncio.create_task(a.call_(what, {'strict': True})); await asyncio.sleep(.3); await asyncio.gather(speak(a, (), 'early', 'Good evening everybody.'), job); print('  ', what, 'talked:', job.result()); assert job.result() in (False, {'state': 'talked'})
     finally: await mode(mode='voice')
 async def bot(q, a, u):
     """The music bot: comes, plays, listens to the chat, goes."""

@@ -8,6 +8,7 @@
 - A commander for each team, chosen by an admin: commanders whisper to each other
 - Only admins and commanders whisper into other channels, so two teams cannot cheat
 - What an admin allowed or forbade one person, and groups made here, stay after that person leaves the server
+- Recording your voice and the automatic setup count down, and say when to be quiet and when to talk
 
 ## 0.27.0
 - “Nobody hears me”: shows where your voice gets stuck, and mends it

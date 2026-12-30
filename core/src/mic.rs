@@ -60,18 +60,30 @@ fn wanted(state: &str, peak: f32, w: &Look) -> (Vec<f32>, f32) {
     }
 }
 
-/// Listens to the room, before the user talks.
-pub fn quiet(sh: &Shared, secs: u64) {
+/// So many 10 ms of speech are no silence any more, the same as in `tune::choose`.
+const TALKED: u32 = 25;
+/// Waits while nobody talks. False at once when somebody does: nobody should finish a recording that is good for nothing. `strict` off: listens to the end all the same,
+/// for a room in which somebody else never stops.
+fn hush(sh: &Shared, secs: u64, strict: bool) -> bool {
+    let (t0, was) = (std::time::Instant::now(), sh.talk.load(Relaxed)); let all = std::time::Duration::from_secs(secs);
+    while let Some(left) = all.checked_sub(t0.elapsed()).filter(|d| !d.is_zero()) {
+        std::thread::sleep(left.min(std::time::Duration::from_millis(50))); if strict && sh.talk.load(Relaxed).wrapping_sub(was) > TALKED { return false; }
+    }
+    true
+}
+/// Listens to the room, before the user talks. False when it was not silent.
+pub fn quiet(sh: &Shared, secs: u64, strict: bool) -> bool {
     // Nothing of our own may come out of the loudspeakers meanwhile.
     { let mut m = sh.mix.lock().unwrap(); m.fx.retain(|f| f.id != "~v" && f.id != crate::audio::AGAIN); m.monitor.clear(); } sh.monitor.store(false, Relaxed);
     let no = { let mut t = sh.take.lock().unwrap(); let no = t.no.wrapping_add(1); *t = crate::tune::Take { no, max: (secs as usize + 1) * 48000, ..Default::default() }; no }; sh.taking.store(true, Relaxed);
-    std::thread::sleep(std::time::Duration::from_secs(secs)); let mut t = sh.take.lock().unwrap(); if t.no == no { t.from = t.x.len(); }
+    let ok = hush(sh, secs, strict); let mut t = sh.take.lock().unwrap(); if t.no == no { t.from = t.x.len(); if !ok { t.x.clear(); t.from = 0; sh.taking.store(false, Relaxed); } } ok
 }
-/// The plain microphone for a report, before anything is done to it. What the automatic setup recorded comes back afterwards.
-pub fn sample(sh: &Shared, secs: u64) -> Vec<f32> {
-    let (no, old) = { let mut t = sh.take.lock().unwrap(); let no = t.no.wrapping_add(1); (no, std::mem::replace(&mut *t, crate::tune::Take { no, max: secs as usize * 48000, ..Default::default() })) }; sh.taking.store(true, Relaxed);
-    std::thread::sleep(std::time::Duration::from_secs(secs)); let mut t = sh.take.lock().unwrap(); if t.no != no { return vec![]; } sh.taking.store(false, Relaxed);
-    std::mem::replace(&mut *t, crate::tune::Take { no, ..old }).x
+/// The plain microphone for a report, before anything is done to it: `still` seconds of the room, then `secs` of talking. `None` when somebody talked too early. What the automatic setup recorded comes back afterwards.
+pub fn sample(sh: &Shared, still: u64, secs: u64, strict: bool) -> Option<Vec<f32>> {
+    let (no, old) = { let mut t = sh.take.lock().unwrap(); let no = t.no.wrapping_add(1); (no, std::mem::replace(&mut *t, crate::tune::Take { no, max: (still + secs) as usize * 48000, ..Default::default() })) }; sh.taking.store(true, Relaxed);
+    let ok = hush(sh, still, strict); if ok { std::thread::sleep(std::time::Duration::from_secs(secs)); }
+    let mut t = sh.take.lock().unwrap(); if t.no != no { return Some(vec![]); } sh.taking.store(false, Relaxed);
+    let x = std::mem::replace(&mut *t, crate::tune::Take { no, ..old }).x; ok.then_some(x)
 }
 /// Listens for `secs` seconds, in which the user talks.
 pub fn check(sh: &Shared, secs: u64) -> Value {
@@ -184,6 +196,17 @@ mod windows { pub fn wireless(_: &str) -> bool { false } pub fn look(_: &str) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn talking_too_early_ends_the_silence_at_once() {
+        let sh = Shared::new(Default::default()); let t = std::time::Instant::now(); let s = sh.clone();
+        let h = std::thread::spawn(move || { for _ in 0..40 { std::thread::sleep(std::time::Duration::from_millis(10)); s.talk.fetch_add(1, Relaxed); } });
+        assert!(!quiet(&sh, 3, true) && t.elapsed().as_millis() < 1500 && !sh.taking.load(Relaxed)); h.join().unwrap();
+        // A few clicks are no speech, and who may not be strict hears it to the end.
+        let t = std::time::Instant::now(); sh.talk.fetch_add(10, Relaxed); assert!(quiet(&sh, 1, true) && t.elapsed().as_millis() >= 1000);
+        let s = sh.clone(); let h = std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(100)); s.talk.fetch_add(60, Relaxed); }); assert!(quiet(&sh, 1, false)); h.join().unwrap();
+        let s = sh.clone(); let h = std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(100)); s.talk.fetch_add(60, Relaxed); }); assert!(sample(&sh, 1, 5, true).is_none()); h.join().unwrap();
+        assert_eq!(sample(&sh, 0, 0, true), Some(vec![]));
+    }
     fn k(now: f32, min: f32, max: f32, step: f32) -> Knob { Knob { now, min, max, step } }
     #[test]
     fn a_loud_microphone_loses_its_boost_first() {

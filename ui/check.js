@@ -6,7 +6,7 @@ const TUNED = { studio: true, agc: true, echo: true };
 function checkGroup(redraw, hush) {
   const out = el('.check', { role: 'status' }), row = (kind, text, ...acts) => el('.res' + kind, {}, el('span', { dir: 'auto' }, text), ...acts);
   const btn = (t, f, c = '.text') => el('button' + c, { type: 'button', onclick: f }, t), win = () => btn(tr('تنظیمات ویندوز'), () => call('mic_windows'));
-  const start = btn(tr('تنظیم کن'), run, '.go');
+  const start = btn(tr('تنظیم کن'), () => run(), '.go');
   const doctor = btn(tr('صدام نمی‌ره'), () => openDoctor()); // not while this one records: there is one recording only
   const back = btn(tr('برگردون'), async () => {
     checkOn++; back.disabled = true; let ok = true; if (micUndo) { try { ok = await call('mic_undo'); } catch { ok = false; } } back.disabled = false; if (ok) micUndo = false;
@@ -31,27 +31,33 @@ function checkGroup(redraw, hush) {
       if (!list.length) good(tr('همه‌چیز از قبل خوب بود'));
       list.push(row('', tr('صدات رو بشنو'), play(tr('قبل'), false), play(tr('بعد'), true)));
     }
-    if (r.better) bad(tr('داری با میکروفون لپ‌تاپ حرف می‌زنی؛ {0} هم وصله', r.better.name), btn(tr('عوضش کن'), () => { setAudio({ input: r.better.id }); redraw(); $('#check').run(); }));
+    if (r.better) bad(tr('داری با میکروفون لپ‌تاپ حرف می‌زنی؛ {0} هم وصله', r.better.name), btn(tr('عوضش کن'), () => { setAudio({ input: r.better.id }); redraw(); $('#check').run(true); }));
     else if (r.inside) list.push(row('', tr('میکروفون لپ‌تاپ ازت دوره؛ با هدفون میکروفون‌دار صدات خیلی بهتر می‌شه')));
     if (r.phone) list.push(row('', tr('با میکروفون بلوتوث صدات مثل صدای پشت تلفن می‌شه؛ میکروفون سیمی بهتره')));
     if (choice && r.effects) list.push(row('', tr('اگه صدات خفه‌ست، توی تنظیمات صدای ویندوز میکروفونت رو باز کن و Audio enhancements رو بذار روی Off'), win()));
     out.replaceChildren(...list); g.hold();
   }
-  async function run() {
+  const plan = () => turns([[3, '{0} ثانیه سکوت'], [7, '{0} ثانیه حرف زدن']]), first = () => { out.replaceChildren(el('.turn', {}, plan())); };
+  /** `lead`: it was not started here, so there is a moment to read what comes. */
+  async function run(lead) {
     const me = ++checkOn, here = () => me === checkOn && out.isConnected; hush(); start.disabled = doctor.disabled = true; back.hidden = true; tuned = null; const a = prefs.audio, done = []; let r = { state: 'none' }, failed = false, clock;
-    // Counts down while the promise runs; false when the user went elsewhere meanwhile: then nothing is changed any more.
-    const step = async (text, n, f) => { const t = el('b'), tick = () => { t.textContent = n > 0 ? fa(n) : ''; }; tick(); out.replaceChildren(el('.res', {}, el('span', {}, text), t)); g.hold(); clearInterval(clock); if (n) clock = setInterval(() => { n = Math.max(1, n - 1); tick(); }, 1000); try { return await f(); } finally { clearInterval(clock); } };
+    // Counts down while the promise runs, below it what comes next (`k`: the part that is on); false when the user went elsewhere meanwhile: then nothing is changed any more.
+    const step = async (k, text, n, f) => {
+      const t = el('b'), tick = () => { t.textContent = n > 0 ? fa(n) : ''; }, p = plan(); tick(); p.at(k); clearInterval(clock); out.replaceChildren(el('.turn', {}, el('div', {}, n ? t : '', el('span', {}, text)), k < 2 ? p : '')); out.firstChild.dataset.k = k; g.hold();
+      if (n) clock = setInterval(() => { n = Math.max(1, n - 1); tick(); }, 1000); try { return await f(); } finally { clearInterval(clock); }
+    };
     try {
       for (let i = 0; i < 3; i++) {
-        await step(i ? tr('بلندی میکروفون درست شد. یه بار دیگه ساکت باش…') : tr('ساکت باش…'), 3, () => call('mic_quiet')); if (!here()) return;
-        r = await step(tr('حالا عادی حرف بزن…'), 7, () => call('mic_check', { first: !i && !checkWas && !micUndo })); if (!here()) return;
+        if (lead && !i) { await step(-1, tr('آماده باش؛ اول سکوت، بعد حرف زدن'), 3, () => new Promise(r => setTimeout(r, 3000))); if (!here()) return; }
+        await inSilence(strict => step(0, tr(i ? 'بلندی میکروفون درست شد. یه بار دیگه، هنوز حرف نزن' : 'هنوز حرف نزن'), 3, () => call('mic_quiet', { strict })), () => step(-1, tr('زود حرف زدی؛ از اول می‌شمارم'), 0, () => {}), here); if (!here()) return;
+        r = await step(1, tr('حالا حرف بزن'), 7, () => call('mic_check', { first: !i && !checkWas && !micUndo })); if (!here()) return;
         if (!r.can || !DONE[r.state] || i === 2) break;
         if (!await call('mic_fix', { id: r.id, state: r.state, peak: r.peak })) { failed = true; break; }
         done.push(r.state); micUndo = true; if (!here()) return;
       }
       const found = { r, done, failed };
       if (['loud', 'quiet', 'ok'].includes(r.state)) {
-        const c = found.choice = await step(tr('داره بهترین تنظیم رو پیدا می‌کنه…'), 0, () => call('mic_tune')); if (!here()) return;
+        const c = found.choice = await step(2, tr('داره بهترین تنظیم رو پیدا می‌کنه…'), 0, () => call('mic_tune')); if (!here()) return;
         if (!c) r.state = 'talked';
         else {
           const want = { ...TUNED, noise: c.noise, mode: c.mode, threshold: Math.round(c.threshold) }; found.old = Object.fromEntries(Object.entries(want).filter(([k, v]) => a[k] !== v).map(([k]) => [k, a[k]]));
@@ -62,9 +68,9 @@ function checkGroup(redraw, hush) {
     } catch { if (here()) out.replaceChildren(row('.bad', tr('نشد؛ یه بار دیگه بزن'))); }
     finally { start.disabled = doctor.disabled = false; back.hidden = !micUndo && !checkWas; }
   }
-  const g = group(tr('تنظیم خودکار'), el('p.hint', {}, tr('سه ثانیه ساکت باش، بعد هفت ثانیه عادی حرف بزن. برنامه بهترین تنظیم رو برای صدات پیدا می‌کنه. صدای ضبط‌شده جایی ذخیره نمی‌شه.')), out, el('.acts', {}, start, back, doctor));
-  g.id = 'check'; g.run = run; g.clear = () => out.replaceChildren(); g.say = x => out.replaceChildren(x); g.hold = () => g.isConnected && g.scrollIntoView({ block: 'nearest' });
-  back.hidden = !micUndo && !checkWas; if (tuned) { start.textContent = tr('دوباره تنظیم کن'); show(tuned); } return g;
+  const g = group(tr('تنظیم خودکار'), el('p.hint', {}, tr('بزن؛ خودش می‌گه کی ساکت باشی و کی حرف بزنی. برنامه بهترین تنظیم رو برای صدات پیدا می‌کنه. صدای ضبط‌شده جایی ذخیره نمی‌شه.')), out, el('.acts', {}, start, back, doctor));
+  g.id = 'check'; g.run = run; g.clear = first; g.say = x => out.replaceChildren(x); g.hold = () => g.isConnected && g.scrollIntoView({ block: 'nearest' });
+  back.hidden = !micUndo && !checkWas; if (tuned) { start.textContent = tr('دوباره تنظیم کن'); show(tuned); } else first(); return g;
 }
 /** From the strip, when the microphone is too loud. */
-async function openCheck() { cfgTab = 'sound'; await openSettings(); $('#check').run(); }
+async function openCheck() { cfgTab = 'sound'; await openSettings(); $('#check').run(true); }

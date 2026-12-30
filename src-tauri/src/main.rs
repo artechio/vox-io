@@ -79,7 +79,7 @@ fn clear_out(d: &Path) -> std::io::Result<()> {
 #[tauri::command(async)]
 fn devices() -> Value { json!({ "input": audio::devices(true), "output": audio::devices(false) }) }
 #[tauri::command(async)]
-fn mic_quiet(a: State<App>) { a.eng.mic_quiet() }
+fn mic_quiet(a: State<App>, strict: bool) -> bool { a.eng.mic_quiet(strict) }
 /// The last "mic" event, for a page that came too late to hear it.
 #[tauri::command]
 fn mic_state(a: State<App>) -> Option<Value> { a.eng.mic_state() }
@@ -257,7 +257,7 @@ fn trouble_off(a: State<App>) { let d = a.dir.join("reports"); troubles::forget(
 fn report_send(a: State<App>, what: String, text: String, voice: bool) -> bool { let d = a.dir.join("reports"); let x = a.eng.sample_take(); troubles::put(&d, "mine", env!("CARGO_PKG_VERSION"), &[what], &text, if voice { &x } else { &[] }); troubles::flush(&d) }
 /// Eight seconds of the microphone for a report, only when the user presses the button.
 #[tauri::command(async)]
-fn sample(a: State<App>) -> Option<f32> { a.eng.sample() }
+fn sample(a: State<App>, strict: bool) -> Value { a.eng.sample(strict) }
 #[tauri::command(async)]
 fn sample_play(a: State<App>) { a.eng.sample_play() }
 #[tauri::command]

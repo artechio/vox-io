@@ -24,6 +24,7 @@ fn main() {
             "key" => { let k = if a["whisper"] == true { &e.sh.whisper } else { &e.sh.ptt }; k.store(a["down"] == true, Relaxed); json!(null) }
             "fx" => told(e.fx(&s("id"), &s("path"), a["volume"].as_f64().unwrap_or(1.0) as f32)),
             "mic_trace" => e.mic_trace(),
+            "mic_quiet" => json!(e.mic_quiet(a["strict"] != false)), "sample" => e.sample(a["strict"] != false),
             "fx_stop" => { e.fx_stop(); json!(null) }
             "again" => json!(e.again()),
             "bot_start" => told(e.bot_start(s("name"), s("identity"), 0.5, a["password"].as_str().map(Into::into))),

@@ -175,30 +175,43 @@ async function report() {
   }
   d.onclose = () => { d.classList.remove('own'); call('sample_drop').catch(() => {}); }; d.showModal(); voice.rec.focus();
 }
+/** What comes and how long each part takes, as wide as its share: it stands there before anything begins, so that nobody is taken by surprise. `at(n)`: this part is on. */
+function turns(l) {
+  const e = el('.vplan', { role: 'list' }, l.map(([n, t]) => el('span', { role: 'listitem', style: `flex-grow:${n}` }, tr(t, fa(n)))));
+  e.at = n => [...e.children].forEach((p, i) => { p.className = i === n ? 'on' : i < n ? 'was' : ''; if (i === n) p.setAttribute('aria-current', 'step'); else p.removeAttribute('aria-current'); }); return e;
+}
+/** Whoever talks in the silence is told at once and it begins anew; the third time it goes on, for a room in which somebody else never stops. `f(strict)` is false when it was not silent. */
+async function inSilence(f, again, here) { for (let i = 0; ; i++) { const r = await f(i < 2); if (r !== false || !here()) return r; again(); await new Promise(r => setTimeout(r, 2200)); if (!here()) return false; } }
 /** The first seconds are silent, so that the noise of the room can be heard alone: that is what noise removal has to learn. Teaching it with somebody's voice needs
     their yes, which stands with the sample; without it the sample is for their own trouble only.
     A sample of the own microphone, for "I sound dull". Only by a press of the button, heard before it goes, and never part of a report that goes by itself. */
 function voiceBox(d) {
   const SECS = 8, HUSH = 3, N = 40, may = el('input.sw', { type: 'checkbox' }); let has = false, state = 'idle', clock, hush;
-  const say = el('span', { role: 'status' }), time = el('time', { ariaHidden: 'true' }), wave = el('.vwave', { dir: 'ltr', ariaHidden: 'true' }, Array.from({ length: N }, () => el('i'))), bars = [...wave.children];
+  const say = el('span', { role: 'status' }), time = el('time', { ariaHidden: 'true' }), wave = el('.vwave', { ariaHidden: 'true' }, Array.from({ length: N }, () => el('i'))), bars = [...wave.children];
+  const plan = turns([[HUSH, '{0} ثانیه سکوت'], [SECS - HUSH, '{0} ثانیه حرف زدن']]), num = el('b'); const part = n => { plan.at(n); box.dataset.part = n; };
   const main = el('button.vbtn', { type: 'button', onclick: () => state === 'done' ? hear() : record() }), text = (t, f) => el('button.text', { type: 'button', onclick: f }, t);
   const again = text(tr('دوباره ضبط کن'), () => record()), drop = text(tr('پاکش کن'), () => { has = false; call('sample_drop'); put('idle'); main.focus(); });
   const go = () => d.querySelector('.go'), clear = () => bars.forEach(b => { b.className = ''; b.style.removeProperty('--v'); });
-  /** idle, rec, done or play; the words say the same as the picture. */
+  /** idle, rec, early (somebody talked in the silence), done or play; the words say the same as the picture. */
   function put(s, t) {
-    clearInterval(clock); clearTimeout(hush); state = box.dataset.s = s; const label = tr({ idle: 'ضبط کن', rec: 'داره ضبط می‌کنه', done: 'گوش بده', play: 'داره پخش می‌شه' }[s]);
-    main.replaceChildren(s === 'rec' ? el('b') : svg(s === 'idle' ? I.mic : I.play)); main.ariaLabel = main.title = label; main.disabled = s === 'rec' || s === 'play'; again.hidden = drop.hidden = s !== 'done';
-    if (s === 'idle') clear(); time.textContent = tr('{0} ثانیه', fa(SECS)); say.textContent = t || tr({ idle: 'دکمه رو بزن، سه ثانیه ساکت بمون و بعد عادی حرف بزن', rec: 'ساکت بمون…', done: 'ضبط شد؛ همراه گزارش فرستاده می‌شه', play: 'صدات این شکلیه' }[s]);
+    clearInterval(clock); clearTimeout(hush); state = box.dataset.s = s; const label = tr({ idle: 'ضبط کن', rec: 'داره ضبط می‌کنه', early: 'داره ضبط می‌کنه', done: 'گوش بده', play: 'داره پخش می‌شه' }[s]);
+    main.replaceChildren(s === 'rec' ? num : svg(s === 'idle' || s === 'early' ? I.mic : I.play)); main.ariaLabel = main.title = label; main.disabled = s === 'rec' || s === 'early' || s === 'play'; again.hidden = drop.hidden = s !== 'done';
+    if (s === 'idle') clear(); part(s === 'rec' ? 0 : -1); time.hidden = s === 'rec' || s === 'early'; time.textContent = tr('{0} ثانیه', fa(SECS)); say.textContent = t || tr({ idle: 'دکمه رو بزن؛ خودش می‌گه کی ساکت باشی و کی حرف بزنی', rec: 'هنوز حرف نزن', early: 'زود حرف زدی؛ از اول می‌شمارم', done: 'ضبط شد؛ همراه گزارش فرستاده می‌شه', play: 'صدات این شکلیه' }[s]);
   }
-  /** Every bar in its turn, over the eight seconds. */
-  const run = f => { const t0 = performance.now(); let done = 0, talk = false; clock = setInterval(() => { const at = (performance.now() - t0) / 1000; if (state === 'rec' && !talk && at >= HUSH) { talk = true; say.textContent = tr('حالا عادی حرف بزن…'); } while (done < N && done <= at / SECS * N) f(bars[done++]); time.textContent = tr('{0} ثانیه', fa(Math.max(1, Math.ceil(SECS - at)))); }, 60); };
+  /** Every bar in its turn, over the eight seconds; while it records, the button counts down to the next part. */
+  const run = f => { const t0 = performance.now(); let done = 0, talk = false; clock = setInterval(() => { const at = (performance.now() - t0) / 1000; if (state === 'rec' && !talk && at >= HUSH) { talk = true; part(1); say.textContent = tr('حالا حرف بزن'); }
+      if (state === 'rec') num.textContent = fa(Math.max(1, Math.ceil((talk ? SECS : HUSH) - at))); while (done < N && done <= at / SECS * N) f(bars[done++]); time.textContent = tr('{0} ثانیه', fa(Math.max(1, Math.ceil(SECS - at)))); }, 60); };
   async function record() {
-    box.classList.remove('beg'); has = false; clear(); put('rec'); go().disabled = true; run(b => { b.className = 'on'; b.style.setProperty('--v', lvl(mic.db)); });
-    const p = await call('sample').catch(() => null); clearInterval(clock); if (!box.isConnected || !d.open) { call('sample_drop').catch(() => {}); return; }
-    has = p != null; go().disabled = false; put(has ? 'done' : 'idle', !has ? tr('از میکروفون چیزی نیومد') : p < -45 ? tr('خیلی آرومه، ولی همین رو هم می‌شه فرستاد') : ''); if (has) go().textContent = tr('بفرست'); main.focus();
+    box.classList.remove('beg'); has = false; const here = () => box.isConnected && d.open;
+    const r = await inSilence(async strict => {
+      clear(); put('rec'); go().disabled = true; run(b => { b.className = 'on'; b.style.setProperty('--v', lvl(mic.db)); });
+      const x = await call('sample', { strict }).catch(() => ({ state: 'none' })); clearInterval(clock); return x.state === 'talked' ? false : x;
+    }, () => { clear(); put('early'); }, here);
+    if (!here()) { call('sample_drop').catch(() => {}); return; }
+    has = r.state === 'ok'; go().disabled = false; put(has ? 'done' : 'idle', !has ? tr('از میکروفون چیزی نیومد') : r.db < -45 ? tr('خیلی آرومه، ولی همین رو هم می‌شه فرستاد') : ''); if (has) go().textContent = tr('بفرست'); main.focus();
   }
   function hear() { call('sample_play'); put('play'); bars.forEach(b => { b.className = ''; }); run(b => { b.className = 'on'; }); hush = setTimeout(() => { if (box.isConnected && state === 'play') { bars.forEach(b => { b.className = 'on'; }); put('done'); main.focus(); } }, SECS * 1000 + 200); }
-  const box = el('.voicebox', {}, el('.vhead', {}, el('b', {}, tr('صدات رو برامون بفرست')), el('.acts', {}, again, drop)), el('.vrec', {}, main, el('div', {}, wave, el('.vsay', {}, say, time))), el('p.hint', {}, tr('اگه توی کانالی، بقیه هم می‌شنون چی می‌گی.')),
+  const box = el('.voicebox', {}, el('.vhead', {}, el('b', {}, tr('صدات رو برامون بفرست')), el('.acts', {}, again, drop)), el('.vrec', {}, main, el('div', {}, el('.vsay', {}, say, time), wave, plan)), el('p.hint', {}, tr('اگه توی کانالی، بقیه هم می‌شنون چی می‌گی.')),
     el('label.row', {}, el('span', {}, tr('استفاده از این صدا برای بهتر کردن حذف نویز'), el('small', {}, tr('فقط سازنده‌ی برنامه بهش دسترسی داره و جایی منتشر نمی‌شه.'))), may));
   put('idle'); d.addEventListener('close', () => { clearInterval(clock); clearTimeout(hush); }, { once: true }); box.has = () => has; box.rec = main; box.how = () => `${HUSH} s of silence, then ${SECS - HUSH} s of talking; may teach the noise removal: ${may.checked ? 'yes' : 'no'}`;
   box.beg = () => { box.classList.add('beg'); say.textContent = tr('یه نمونه از صدات هم بفرست؛ بدون اون سخت می‌شه فهمید مشکل چیه.'); main.focus(); }; return box;
