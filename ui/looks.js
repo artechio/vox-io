@@ -18,12 +18,13 @@ function inkOf(i) {
 /** Asks for those that were not asked for yet. */
 function askIcons() { const l = [...state.channels, ...(state.sgroups || []), ...(state.cgroups || [])].map(x => x.icon).filter(i => i && !icons.has(i)), ids = [...new Set(l)]; if (!ids.length) return; for (const i of ids) icons.set(i, undefined); net({ op: 'icons', ids }); }
 async function onIcons({ id, data }) {
-  icons.set(id, data); if (data) try { const i = new Image(); i.src = data; await i.decode(); const k = inkOf(i); if (k) inks.set(id, k); } catch { /* drawn as it is, if at all */ }
+  icons.set(id, data); const w = onServer.get(id); onServer.delete(id); for (const r of w || []) r(data); if (data) try { const i = new Image(); i.src = data; await i.decode(); const k = inkOf(i); if (k) inks.set(id, k); } catch { /* drawn as it is, if at all */ }
   for (const i of document.querySelectorAll(`[data-ico="${id}"]`)) { if (data) i.replaceChildren(picOf(id)); else i.remove(); }
   clearTimeout(iconT); iconT = setTimeout(() => { if (state) drawRooms(); }, 120); // several come at once
 }
-function onIconPut({ no, ok, id, code }) { const w = iconWait.get(no); if (!w) return; iconWait.delete(no); clearTimeout(w.t); if (!ok) toast(code === 'kind' ? tr('این فایل عکس نیست') : code === 'port' ? tr('سرور پورت فایل‌هاش بسته‌ست') : code === 'late' || code === 'timeout' ? tr('سرور جواب نداد') : code === 'lost' ? tr('اتصال قطع شد') : errText({ code })); w.r(ok ? id : null); }
-const iconPut = data => new Promise(r => { const no = ++iconNo; iconWait.set(no, { r, t: setTimeout(() => onIconPut({ no, code: 'late' }), 40000) }); net({ op: 'iconPut', no, data }); });
+function onIconPut({ no, ok, id, code }) { const w = iconWait.get(no); if (!w) return; iconWait.delete(no); clearTimeout(w.t); if (!ok && w.quiet && !/^(kind|port|late|timeout|lost)$/.test(code)) return w.r(false); if (!ok) toast(code === 'kind' ? tr('این فایل عکس نیست') : code === 'port' ? tr('سرور پورت فایل‌هاش بسته‌ست') : code === 'late' || code === 'timeout' ? tr('سرور جواب نداد') : code === 'lost' ? tr('اتصال قطع شد') : errText({ code })); w.r(ok ? id : null); }
+/** `quiet`: false when the server does not want this one, so that a smaller one can be tried. */
+const iconPut = (data, quiet) => new Promise(r => { const no = ++iconNo; iconWait.set(no, { r, quiet, t: setTimeout(() => onIconPut({ no, code: 'late' }), 40000) }); net({ op: 'iconPut', no, data }); });
 /** The icons of groups somebody wears. */
 const badges = c => [(state.cgroups || []).find(g => g.id === c.cg), ...(state.sgroups || []).filter(g => c.gids?.includes(g.id))].filter(g => g && icons.get(g.icon)).slice(0, 3).map(g => ico(g.icon, g.name));
 
@@ -41,10 +42,30 @@ async function pickIcon(of, id, had, title, back) {
   const own = el('.packs', {}, el('p.empty', {}, tr('یه لحظه…'))); page.fill(...packPart(page, of, title, () => { for (const b of own.querySelectorAll('[data-ico]')) { const n = +b.dataset.ico; if (icons.get(n) === null) b.remove(); else if (icons.get(n) && !b.firstChild) b.append(picOf(n)); } return [own]; }, use));
   const r = await desk({ do: 'files', channel: 0, path: '/icons/' }, true); if (!page.on()) return;
   const l = [...new Set((r?.data || []).map(f => +/^icon_(\d+)$/.exec(f.name)?.[1]).filter(n => n >= 1000))].slice(0, 200); if (!l.length) return own.replaceChildren(el('p.empty', {}, tr('این سرور هنوز آیکنی نداره.')));
-  own.replaceChildren(el('.icons', {}, l.filter(n => icons.get(n) !== null).map(n => { const b = el('button', { type: 'button', ariaPressed: String(n === had), ariaLabel: tr('آیکن {0}', fa(n)), onclick: () => done(n) }, icons.get(n) ? picOf(n) : ''); b.dataset.ico = n; return b; }))); const more = l.filter(n => !icons.has(n)); for (const n of more) icons.set(n, undefined); if (more.length) net({ op: 'icons', ids: more });
+  own.replaceChildren(el('.icons', {}, l.filter(n => icons.get(n) !== null && ![state.banner?.gfx, state.button?.gfx].includes('voxio:icon:' + n)).map(n => { const b = el('button', { type: 'button', ariaPressed: String(n === had), ariaLabel: tr('آیکن {0}', fa(n)), onclick: () => done(n) }, icons.get(n) ? picOf(n) : ''); b.dataset.ico = n; return b; }))); const more = l.filter(n => !icons.has(n)); for (const n of more) icons.set(n, undefined); if (more.length) net({ op: 'icons', ids: more });
 }
 
 /* ---------- the banner ---------- */
+/** A picture the admin sent from their computer lies on the server itself, as an icon is, and the field for the address says which: only Vox I/O knows this. */
+const OURS = /^voxio:icon:(\d{4,10})$/, onServer = new Map(), srvHead = document.getElementById('srvHead');
+/** The picture behind an address: from the server, or from the web. */
+function gfxData(key) {
+  const id = +(OURS.exec(key)?.[1] || 0); if (!id) return call('banner', { url: key }); if (icons.get(id)) return Promise.resolve(icons.get(id));
+  return new Promise(r => { onServer.set(id, [...(onServer.get(id) || []), r]); net({ op: 'icons', ids: [id] }); });
+}
+/** Sends a picture and gives its address, or null. Servers take 8 KB from everybody, admins too: this admin allows themselves more for a moment. Where that is refused, it is made small enough. */
+async function gfxSend(file, W, H) {
+  const url = await new Promise((r, no) => { const f = new FileReader(); f.onload = () => r(f.result); f.onerror = no; f.readAsDataURL(file); }), i = new Image(); i.src = url; await i.decode();
+  // No taller than the place it gets: what is too much is cut off above and below.
+  const draw = (w, q) => { const k = Math.min(w, i.width) / i.width, h = Math.min(i.height, i.width * H / W), c = el('canvas', { width: Math.max(1, Math.round(i.width * k)), height: Math.max(1, Math.round(h * k)) }), x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high'; x.drawImage(i, 0, (i.height - h) / 2, i.width, h, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q); }, bytes = d => (d.length - d.indexOf(',')) * .75;
+  let d = draw(W, .86), id = false; if (bytes(d) > 120000) d = draw(W, .6); const small2 = () => { for (const w of [W, W * .75, W * .55, W * .4]) for (const q of [.7, .5, .35]) { const d = draw(w, q); if (bytes(d) < 8000) return d; } return draw(120, .3); };
+  if (bytes(d) > 8000) {
+    const db = mine()?.db, had = db && (await permList(true)) && await desk({ do: 'perms', of: 'client', id: db }, true), n = 'i_max_icon_filesize', num2 = permAll?.find(p => p.name === n)?.id, old = had && had.data.find(v => !v.grant && (v.name === n || v.id === num2));
+    const more = had && !old && await desk({ do: 'permSet', of: 'client', id: db, perm: n, value: 200000, skip: false, neg: false }, true);
+    try { id = await iconPut(d, true); } finally { if (more) await desk({ do: 'permDrop', of: 'client', id: db, perm: n }, true); }
+    if (id === false) { d = small2(); id = await iconPut(d); }
+  } else id = await iconPut(d); return id ? { gfx: 'voxio:icon:' + id, data: d } : null;
+}
 /** Whoever runs the server chose the picture, and its place in the web sees the address of whoever loads it. So it can be switched off (`prefs.banner`), and then nothing is asked for. */
 let bannerKey = '', bannerT = 0, bannerImg = null;
 function drawBanner() {
@@ -52,14 +73,14 @@ function drawBanner() {
   const box = $('#banner'), link = b && /^https?:\/\//i.test(b.link) ? b.link : ''; box.hidden = !bannerImg; if (box.hidden) return box.replaceChildren(); box.disabled = !link; box.title = link; box.ariaLabel = link ? tr('بنر سرور؛ {0} رو باز می‌کنه', link) : tr('بنر سرور'); box.onclick = () => link && call('open_link', { url: link });
 }
 async function getBanner() {
-  const key = bannerKey, every = state?.banner?.every || 0; let i = null; try { i = new Image(); i.src = await call('banner', { url: key }); await i.decode(); } catch { i = null; } if (key !== bannerKey) return;
+  const key = bannerKey, every = state?.banner?.every || 0; let i = null; try { i = new Image(); i.src = await gfxData(key); await i.decode(); } catch { i = null; } if (key !== bannerKey) return;
   // Drawn once: a moving picture stands still here, like everything that nobody touches.
-  if (i) { const k = Math.min(1, 1600 / i.width), c = el('canvas', { width: Math.max(1, Math.round(i.width * k)), height: Math.max(1, Math.round(i.height * k)), ariaHidden: 'true' }); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); bannerImg = c; $('#banner').replaceChildren(c); }
+  if (i) { const h = Math.min(i.height, i.width * 9 / 16), k = Math.min(1, 640 / i.width), c = el('canvas', { width: Math.max(1, Math.round(i.width * k)), height: Math.max(1, Math.round(h * k)), ariaHidden: 'true' }); c.getContext('2d').drawImage(i, 0, (i.height - h) / 2, i.width, h, 0, 0, c.width, c.height); bannerImg = c; $('#banner').replaceChildren(c); }
   drawBanner(); clearTimeout(bannerT); if (every > 0) bannerT = setTimeout(function again() { if (document.hidden || small) bannerT = setTimeout(again, 30000); else getBanner(); }, Math.min(86400, Math.max(60, every)) * 1000);
 }
 
 /* ---------- the button of the server ---------- */
-/** A link the admin chose, beside the name of the server. Its picture is fetched like the banner, or not at all; without one there is a sign. */
+/** A link the admin chose, under the banner, above the channels. Its picture is fetched like the banner, or not at all; without one there is a sign. */
 let hostGfx = '', hostImg = null;
 function drawHostBtn() {
   const h = state?.button, b = $('#hostBtn'), ok = !!h && /^https?:\/\//i.test(h.link), gfx = ok && prefs.banner !== false ? h.gfx : ''; if (gfx !== hostGfx) { hostGfx = gfx; hostImg = null; if (gfx) getHostImg(); }
@@ -67,7 +88,7 @@ function drawHostBtn() {
   b.replaceChildren(hostImg || svg(I.web), el('span', { dir: 'auto' }, t)); b.title = t === h.link ? t : t + '\n' + h.link; b.ariaLabel = tr('{0}؛ {1} رو باز می‌کنه', t, h.link); b.onclick = () => call('open_link', { url: h.link });
 }
 async function getHostImg() {
-  const key = hostGfx; let i = null; try { i = new Image(); i.src = await call('banner', { url: key }); await i.decode(); } catch { i = null; } if (key !== hostGfx || !i?.width) return;
+  const key = hostGfx; let i = null; try { i = new Image(); i.src = await gfxData(key); await i.decode(); } catch { i = null; } if (key !== hostGfx || !i?.width) return;
   // Drawn once, like the banner; twice as large as it is shown.
   const k = Math.min(1, 32 / i.height, 160 / i.width), c = el('canvas', { width: Math.max(1, Math.round(i.width * k)), height: Math.max(1, Math.round(i.height * k)), ariaHidden: 'true' }); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); hostImg = c; drawHostBtn();
 }
@@ -99,4 +120,4 @@ async function putRoom(c, to, undo = true) {
   const at = current, was = { parent: c.parent ?? '0', after: c.order ?? '0' }; if (!await desk({ do: 'place', channel: Number(c.id), parent: Number(to.parent), after: Number(to.after) }) || !undo || current !== at) return;
   toast(tr('«{0}» جابه‌جا شد', roomTitle(c)), [tr('برش گردون'), () => { const now = current === at && state?.channels.find(x => x.id === c.id); if (now) putRoom(now, was, false); }]);
 }
-function leftLooks() { icons.clear(); held = null; bannerKey = ''; bannerImg = null; clearTimeout(bannerT); drawBanner(); drawHostBtn(); for (const no of [...iconWait.keys()]) onIconPut({ no, code: 'lost' }); }
+function leftLooks() { icons.clear(); onServer.clear(); held = null; bannerKey = ''; bannerImg = null; clearTimeout(bannerT); drawBanner(); drawHostBtn(); for (const no of [...iconWait.keys()]) onIconPut({ no, code: 'lost' }); }

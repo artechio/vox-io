@@ -99,10 +99,10 @@ function groupRows(of, show) {
   const server = of === 'sgroup', l = (server ? state.sgroups : state.cgroups) || [], back = () => { deskTab = server ? 'groups' : 'roles'; manage(); };
   const name = el('input', { required: true, maxLength: 30, dir: 'auto', placeholder: server ? tr('اسم گروه تازه') : tr('اسم نقش تازه') }), like = pickOf([['', tr('خالی')], ...l.map(g => [String(g.id), tr('مثل {0}', g.name)])], '', { ariaLabel: tr('مثل کدوم؟') });
   const add = el('form.line.three', { onsubmit: async e => { e.preventDefault(); const n = name.value.trim(); if (n && await desk({ do: 'groupNew', of, name: n, ...(like.value ? { like: +like.value } : {}) })) later(show); } }, name, like, el('button.key', {}, tr('بسازش')));
-  return [el('p.hint', {}, server ? tr('گروه سرور همه‌جای سرور کار می‌کنه.') : tr('نقش فقط توی همون کانالی کار می‌کنه که به یکی دادیش. برای دادنش، روی کانال راست‌کلیک کن.')), add, ...l.map(g => {
+  return [el('p.hint', {}, server ? tr('گروه سرور همه‌جای سرور کار می‌کنه.') : tr('نقش یعنی یکی فقط توی یه کانال اجازه‌ی بیشتری داشته باشه، مثلاً مسئول اون کانال. برای دادنش، روی کانال راست‌کلیک کن.')), add, ...l.map(g => {
     const first = state.first?.[server ? 's' : 'c'] === g.id;
     return el('.idn', {}, el('div', {}, el('b', { dir: 'auto' }, ico(g.icon), g.name), first ? el('small', {}, server ? tr('هرکی تازه بیاد، توی اینه') : tr('هرکی نقشی نداشته باشه، اینه')) : ''), el('.acts', {},
-      el('button.text', { type: 'button', onclick: () => rights(of, g.id, g.name, back) }, tr('دسترسی‌ها')), server ? el('button.text', { type: 'button', onclick: () => members(g, back) }, tr('اعضا')) : '',
+      el('button.text', { type: 'button', onclick: () => groupPage(of, g, back) }, tr('دسترسی‌ها')), server ? el('button.text', { type: 'button', onclick: () => members(g, back) }, tr('اعضا')) : '',
       el('button.text', { type: 'button', onclick: () => pickIcon(of, g.id, g.icon, g.name, back) }, tr('آیکن')), el('button.text', { type: 'button', onclick: () => rename(of, g, back) }, tr('تغییر اسم')),
       first ? '' : sure(tr('حذف'), async b => { b.disabled = true; if (await desk({ do: 'groupDrop', of, id: g.id })) later(show); else b.disabled = false; })));
   })];
@@ -123,14 +123,16 @@ async function nameThem(l, page) { for (const m of l.slice(0, 100)) { const w = 
 
 /** Who has which role in a channel. */
 async function roles(c, back) {
-  const page = deskPage(tr('نقش‌ها توی {0}', roomTitle(c)), back, el('p.hint', {}, tr('هر نقش فقط توی همین کانال کار می‌کنه.'))), r = await desk({ do: 'roles', channel: Number(c.id) }); if (!page.on()) return; if (!r) return page.fill(el('p.empty', {}, tr('سرور این رو نشونت نمی‌ده.')));
+  const page = deskPage(tr('مسئول‌های {0}', roomTitle(c)), back, el('p.hint', {}, tr('این‌جا به یکی نقش می‌دی تا فقط توی همین کانال اجازه‌ی بیشتری داشته باشه.'))), r = await desk({ do: 'roles', channel: Number(c.id) }); if (!page.on()) return; if (!r) return page.fill(el('p.empty', {}, tr('سرور این رو نشونت نمی‌ده.')));
   const first = state.first?.c, gs = (state.cgroups || []).map(g => [String(g.id), g.name]), l = r.data.filter(m => m.group !== first), again = () => page.on() && roles(c, back), give = (db, group) => desk({ do: 'role', channel: Number(c.id), db, group });
   const who = pickOf(peopleChoice(new Set(l.map(m => m.db))), '', { ariaLabel: tr('کی؟'), required: true }), what = pickOf(gs.filter(g => +g[0] !== first), '', { ariaLabel: tr('نقش') });
   const add = el('form.line.three', { onsubmit: async e => { e.preventDefault(); const db = who.value && what.value && await chosen(who.value); if (db && await give(db, +what.value)) again(); } }, who, what, el('button.key', {}, tr('بده بهش')));
   /** What somebody may do in this channel alone, with or without a role. */
   const there = (db, name) => rights('there', db, tr('{0} توی {1}', name, roomTitle(c)), () => roles(c, back), c.id, name);
-  const alone = el('button.text', { type: 'button', onclick: async () => { if (!who.value) return who.focus(); const name = who.selectedOptions[0].textContent, db = await chosen(who.value); if (db && page.on()) there(db, name); } }, tr('دسترسی‌هاش این‌جا…'));
-  page.fill(add, el('.acts', {}, alone), l.map(m => { const b = el('b', { dir: 'auto' }, tr('شماره‌ی {0}', fa(m.db))); m.b = b; const s = pickOf(gs, String(m.group), { ariaLabel: tr('نقش'), onchange: async () => { s.disabled = true; if (await give(m.db, +s.value)) again(); else { s.value = String(m.group); s.disabled = false; } } }); return el('.idn.slim', {}, el('div', {}, b), el('.acts', {}, s, el('button.text', { type: 'button', onclick: () => there(m.db, b.textContent) }, tr('دسترسی‌ها…')))); }),
-    l.length ? '' : el('p.empty', {}, tr('این‌جا هنوز کسی نقشی نداره.')), el('.acts', {}, el('button.text', { type: 'button', onclick: () => { deskTab = 'roles'; manage(); } }, tr('ساختن و تغییر نقش‌ها'))));
-  await nameThem(l, page);
+  const alone = el('button.text', { type: 'button', onclick: async () => { if (!who.value) return who.focus(); const name = who.selectedOptions[0].textContent, db = await chosen(who.value); if (db && page.on()) there(db, name); } }, tr('اجازه‌ی خاص برای همین یه نفر…'));
+  const said = el('div'); page.fill(add, el('.acts', {}, alone), l.map(m => { const b = el('b', { dir: 'auto' }, tr('شماره‌ی {0}', fa(m.db))); m.b = b; const s = pickOf(gs, String(m.group), { ariaLabel: tr('نقش'), onchange: async () => { s.disabled = true; if (await give(m.db, +s.value)) again(); else { s.value = String(m.group); s.disabled = false; } } }); return el('.idn.slim', {}, el('div', {}, b), el('.acts', {}, s, el('button.text', { type: 'button', onclick: () => there(m.db, b.textContent) }, tr('دسترسی‌ها…')))); }),
+    l.length ? '' : el('p.empty', {}, tr('این کانال هنوز مسئولی نداره.')), el('.acts', {}, el('button.text', { type: 'button', onclick: () => { deskTab = 'roles'; manage(); } }, tr('ساختن و تغییر نقش‌ها'))), said);
+  await nameThem(l, page); const all = page.on() && !flooding() && await permList(true); if (!all || !page.on()) return; const read = reader(page, all);
+  // What each role is good for, in words.
+  for (const g of state.cgroups || []) { if (g.id === first) continue; const m = await read('cgroup', g.id); if (!m) return; const t = canSaid(m); said.append(el('p.role2', {}, el('b', { dir: 'auto' }, g.name), ': ', t.length ? t.join(tr('، ')) : tr('کار خاصی نمی‌تونه بکنه'))); }
 }

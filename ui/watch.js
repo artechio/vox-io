@@ -68,17 +68,27 @@ function passTab(l, row, drop, show) {
 }
 
 /* ---------- what the server does by itself ---------- */
+/** A length of time in one word and number, as long as it comes out even. */
+const about = s => { for (const [n, t] of [[604800, '{0} هفته'], [86400, '{0} روز'], [3600, '{0} ساعت'], [60, '{0} دقیقه']]) if (s >= n && s % n === 0) return tr(t, fa(s / n)); return s < 60 ? tr('{0} ثانیه', fa(Math.round(s))) : span(s); };
 function guardTab(g, show) {
   if (!g) return [el('p.empty', {}, tr('سرور این رو نشونت نمی‌ده.'))];
   const fl = (t, i, hint) => el('label.fl', {}, t, i, hint ? el('small', {}, hint) : ''), num = (v, min, max) => el('input', { type: 'number', dir: 'ltr', required: true, value: v, min, max }), many = 4294967295;
   const of = (l, v) => pickOf([...(l || []).map(x => [String(x.id), x.name]), ...(l || []).some(x => x.id === v) ? [] : [[String(v), tr('گروه {0}', fa(v))]]], String(v)), mins = s => String(+(s / 60).toFixed(2)), long = s => Math.max(71582788, +mins(s));
   const f = { level: num(g.level, 0, 255), sgroup: of(state.sgroups, g.sgroup), cgroup: of(state.cgroups, g.cgroup), maker: of(state.cgroups, g.maker), strikes: num(g.strikes, 0, many), out: num(mins(g.out), 0, long(g.out)), forget: num(mins(g.forget), 0, long(g.forget)), calm: num(g.calm, 0, many), block: num(g.block, 0, many), shut: num(g.shut, 0, many) }, was = Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value]));
   for (const k of ['out', 'forget']) f[k].step = 'any';
-  const go = el('button.go', {}, tr('ذخیره'));
+  const go = el('button.go', {}, tr('ذخیره')), sync = [];
+  /** Words for some numbers: a choice writes them into the fields below, and what fits none of them is shown as it is. `l`: [words, { field: number }]. */
+  const words = (l, own) => { const keys = Object.keys(l[0][1]), s = el('select', { onchange: () => { const v = l[+s.value]?.[1]; if (v) for (const k of keys) f[k].value = String(v[k]); } }), at = () => l.findIndex(([, v]) => keys.every(k => Math.abs(+f[k].value - v[k]) < .005)); sync.push(() => { const i = at(); s.replaceChildren(...pickOf([...l.map(([t], n) => [String(n), t]), ...(i < 0 ? [['x', tr('دستی: {0}', own())]] : [])], i < 0 ? 'x' : String(i)).children); s.value = i < 0 ? 'x' : String(i); }); return s; };
+  const NEVER = 1e6, times = (k, l) => words(l.map(m => [about(m * 60), { [k]: m }]), () => about(+f[k].value * 60)); if (+f.strikes.value > NEVER) f.strikes.value = was.strikes = String(NEVER);
+  const level = words([[tr('آزاد'), { level: 0 }], [tr('معمولی'), { level: 8 }], [tr('سخت'), { level: 22 }], [tr('خیلی سخت'), { level: 26 }]], () => fa(f.level.value)), strikes = words([...[3, 5, 10].map(n => [tr('با {0} شکایت', fa(n)), { strikes: n }]), [tr('هیچ‌وقت، فقط با دست'), { strikes: NEVER }]], () => tr('با {0} شکایت', fa(f.strikes.value)));
+  const flood = words([[tr('سخت‌گیر'), { calm: 5, block: 100, shut: 150 }], [tr('معمولی'), { calm: 5, block: 150, shut: 250 }], [tr('راحت‌گیر'), { calm: 10, block: 300, shut: 500 }], [tr('خیلی راحت‌گیر'), { calm: 25, block: 1000, shut: 2000 }]], () => [f.calm, f.block, f.shut].map(i => fa(i.value)).join(' / '));
+  const out = times('out', [5, 20, 60, 1440, 10080]), forget = times('forget', [60, 1440, 10080, 43200]);
+  const all = () => sync.forEach(x => x()); all(); for (const i of Object.values(f)) i.addEventListener('change', all);
   return [el('form', { onsubmit: async e => { e.preventDefault(); const form = {}; for (const [k, i] of Object.entries(f)) if (i.value !== was[k]) form[k] = k === 'out' || k === 'forget' ? Math.min(many, Math.round(+i.value * 60)) : Math.trunc(+i.value); if (!Object.keys(form).length) return; go.disabled = true; const ok = await desk({ do: 'guard', form }); go.disabled = false; if (ok) { toast(tr('ذخیره شد')); show(); } } },
-    el('h3', {}, tr('تازه‌واردها')), fl(tr('هرکی گروهی نداره، توی این گروه حساب می‌شه'), f.sgroup), fl(tr('هرکی نقشی نداره، توی کانال این نقش رو داره'), f.cgroup), fl(tr('هرکی کانال بسازه، این نقش رو توش بگیره'), f.maker), fl(tr('سطح امنیتی لازم'), f.level, tr('بالاتر که باشه، ساختن هویت تازه بعد از بن سخت‌تره. ولی بقیه هم باید همین‌قدر صبر کنن.')),
-    el('h3', {}, tr('شکایت‌ها')), fl(tr('با چند شکایت خودکار بن شه؟'), f.strikes), el('.two', {}, fl(tr('چند دقیقه بن بمونه؟'), f.out), fl(tr('هر شکایت بعد از چند دقیقه پاک شه؟'), f.forget)),
-    el('h3', {}, tr('شلوغ‌کاری')), el('p.hint', {}, tr('هر کاری توی سرور امتیاز داره و امتیازها کم‌کم پاک می‌شن. هرکی تندتند کار کنه، امتیازش می‌ره بالا و جلوش گرفته می‌شه.')), fl(tr('هر بار چند امتیاز پاک شه؟'), f.calm), el('.two', {}, fl(tr('از چند امتیاز کارهاش رد شه؟'), f.block), fl(tr('از چند امتیاز IPش بسته شه؟'), f.shut)), el('.acts', {}, go))];
+    el('h3', {}, tr('تازه‌واردها')), fl(tr('هرکی تازه بیاد، بره توی این گروه'), f.sgroup), fl(tr('هرکی کانال بسازه، مسئولش بشه با این نقش'), f.maker), fl(tr('ورود با هویت تازه چقدر سخت باشه؟'), level, tr('هرچی سخت‌تر، کسی که بن شده سخت‌تر با یه هویت تازه برمی‌گرده. ولی بقیه هم شاید بار اول کمی صبر کنن.')),
+    el('h3', {}, tr('شکایت‌ها')), fl(tr('کی خودکار بن شه؟'), strikes, tr('وقتی چند نفر از یکی شکایت کنن، سرور خودش بنش می‌کنه.')), el('.two', {}, fl(tr('چقدر بن بمونه؟'), out), fl(tr('شکایت کی فراموش شه؟'), forget)),
+    el('h3', {}, tr('شلوغ‌کاری')), fl(tr('با کسی که پشت سر هم پیام می‌ده یا کانال عوض می‌کنه'), flood, tr('سرور اول جلوی کارش رو می‌گیره، بعد برای یه مدت راهش نمی‌ده.')),
+    el('details', { ontoggle: e => { if (!e.target.open && e.target.querySelector(':invalid')) e.target.open = true; } }, el('summary', {}, tr('عددهای دقیق')), fl(tr('سطح امنیتی لازم'), f.level, tr('هر یه شماره بالاتر، دو برابر سخت‌تر. معمولش ۸ه.')), fl(tr('با چند شکایت خودکار بن شه؟'), f.strikes), el('.two', {}, fl(tr('چند دقیقه بن بمونه؟'), f.out), fl(tr('هر شکایت بعد از چند دقیقه پاک شه؟'), f.forget)), el('p.hint', {}, tr('هر کاری توی سرور امتیاز داره و امتیازها کم‌کم پاک می‌شن. هرکی تندتند کار کنه، امتیازش می‌ره بالا و جلوش گرفته می‌شه.')), fl(tr('هر بار چند امتیاز پاک شه؟'), f.calm), el('.two', {}, fl(tr('از چند امتیاز کارهاش رد شه؟'), f.block), fl(tr('از چند امتیاز IPش بسته شه؟'), f.shut)), fl(tr('هرکی نقشی نداره، توی کانال این نقش رو داره'), f.cgroup)), el('.acts', {}, go))];
 }
 
 /* ---------- where a permission comes from ---------- */

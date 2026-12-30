@@ -72,7 +72,7 @@
   #stage{gap:1px}
 
   /* Rooms: a tree. The line belongs to the room its people are in. */
-  #rooms{padding:14px 12px}
+  #rooms{padding:14px 12px;--rp:14px;--rq:12px}#hostBtn{border-radius:10px}
   .room{gap:8px;min-height:36px;padding:0 12px;border-radius:10px;color:var(--dim);transition:background-color .2s,color .2s}.room:hover{background:var(--cell2);color:#fff}
   .room.full{color:var(--text)}.room:not(:first-child){margin-top:4px}
   .room.here{background:var(--cell3);color:#fff;font-weight:500}.room.here em{color:var(--dim)}.room em,.msg time,.note time,.pad kbd,#now small{font-family:var(--mono);font-size:12px}

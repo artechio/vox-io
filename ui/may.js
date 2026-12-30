@@ -21,11 +21,8 @@ async function mayPage(c) {
   const again = () => mayPage(state?.channels.find(x => x.id === c.id) || c), page = deskPage(tr('دسترسی‌های {0}', roomTitle(c)), null, el('p.hint', {}, tr('توی این کانال کی می‌تونه…'))), foot = page.box.nextElementSibling, shut = foot.querySelector('.go');
   foot.append(el('button.text', { type: 'button', onclick: () => rights('channel', c.id, tr('دسترسی‌های {0}', roomTitle(c)), again) }, tr('پیشرفته…')));
   const refused = () => page.on() && page.fill(el('p.empty', {}, tr('سرور این رو نشونت نمی‌ده.'))), all = await permList(); if (!page.on()) return; if (!all) return refused();
-  const byId = new Map(all.map(p => [p.id, p.name])); let free = false;
-  /** name → { value, skip, neg } of a group or a channel; null when the server does not say. */
-  const read = async (of, id) => { if (!free) await slowly(); if (!page.on()) return null; const r = await desk({ do: 'perms', of, id: Number(id) }); return r && new Map(r.data.filter(v => !v.grant).map(v => [v.name || byId.get(v.id), v])); };
-  const groups = state.sgroups || [], first = state.first?.s, mineG = new Set(mine()?.gids || []), sg = new Map(), cg = new Map();
-  for (const g of [...groups].sort((a, b) => mineG.has(b.id) - mineG.has(a.id))) { const m = await read('sgroup', g.id); if (!m) return refused(); sg.set(g.id, m); if (mineG.has(g.id) && m.get('b_client_ignore_antiflood')?.value) free = true; }
+  const read = reader(page, all), sg = await readGroups(read), cg = new Map(); if (!sg) return refused();
+  const groups = state.sgroups || [], first = state.first?.s;
   for (const g of state.cgroups || []) { const m = await read('cgroup', g.id); if (!m) return refused(); cg.set(g.id, m); }
   const room = await read('channel', c.id); if (!room) return refused(); const plain = cg.get(state.first?.c);
   const needOf = (r, n, m, x) => r.talk ? x.talkPower || 0 : m.get(n)?.value ?? 0, power = (g, h) => sg.get(g)?.get(h)?.value ?? 0;

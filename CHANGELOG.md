@@ -1,5 +1,11 @@
 # What is new
 
+## 0.28.0
+- Permissions of a channel as switches, without numbers: who may come in, who may talk
+- What a group may do, with a few switches
+- The banner of the server stands above the channels, from a link or your own computer
+- Server safety with plain choices instead of numbers
+
 ## 0.27.0
 - “Nobody hears me”: shows where your voice gets stuck, and mends it
 - Reconnects by itself soon after the internet is back, even after a long outage

@@ -150,7 +150,7 @@ function wipe() {
 }
 function join(s) {
   going = refused = null; // an invite sets it again
-  if (body.dataset.view === 'app') { if (state) note('server', tr('اتصال قطع شد'), 'plug'); wipe(); $('#rooms').replaceChildren(); for (const q of ['#roomName', '#roomTopic']) $(q).textContent = ''; $('#net').textContent = tr('داره وصل می‌شه…'); }
+  if (body.dataset.view === 'app') { if (state) note('server', tr('اتصال قطع شد'), 'plug'); wipe(); $('#rooms').replaceChildren(srvHead); for (const q of ['#roomName', '#roomTopic']) $(q).textContent = ''; $('#net').textContent = tr('داره وصل می‌شه…'); }
   current = s; drawDraft(); drawServers(); drawDock(); hello(tr('داره وصل می‌شه…'), true); call('connect', { req: { address: s.address, nickname: s.nickname, password: s.password || '', channel: '' }, id: s.identity || null }).catch(e => hello(String(e))); }
 function hello(t, ok) { $('#helloMsg').textContent = t || ''; $('#helloMsg').className = ok ? 'ok' : ''; $('#goBtn').disabled = !!ok; drawMini(); }
 /** A server that did not let us in is saved nowhere. What was typed about it, in whatever window, goes back into the form, and the password that was not at fault waits behind it. */
@@ -233,7 +233,7 @@ function drawRooms() {
     b.style.setProperty('--d', step); b.dataset.room = c.id; dropOn(b, c); roomDrag(b, c); out.push(b);
     for (const p of ppl) { const w = el('button.who' + (p.id === state.me ? '.me' : ''), { onclick: e => greet(p.id, e), oncontextmenu: e => whoMenu(p.id, e) }, av(p), el('span', {}, p.name), badges(p), p.boss && el('span.boss', { role: 'img', title: tr('فرمانده‌ی کانال'), ariaLabel: tr('فرمانده‌ی کانال') }, svg(I.star)), p.away != null ? el('small', { dir: 'auto', title: p.away ? tr('نیست') + tr('، ') + p.away : '' }, p.away || tr('نیست')) : p.game && el('small', { dir: 'auto', title: p.game }, p.game), foreign(p) && el('span.ts', { title: tr('با برنامه‌ی تیم‌اسپیک اومده') }, 'TS'), troubles.has(p.id) && el('span.weak', { role: 'img', title: tr(TROUBLE[troubles.get(p.id)[0]]), ariaLabel: tr(TROUBLE[troubles.get(p.id)[0]]) }, svg(I.weak)), !isBot(p) && !(p.mic && p.ears) && el('span.shut', { role: 'img', title: shutText(p), ariaLabel: shutText(p) }, p.mic ? '' : svg([...I.mic, I.off]), p.ears ? '' : svg([...I.ear, I.off]))); w.dataset.id = p.id; w.draggable = true; w.ondragstart = e => { dragged = p.id; e.dataTransfer.setData('text/plain', p.name); e.dataTransfer.effectAllowed = 'move'; }; w.ondragend = () => { undrag(); }; dropOn(w, c); roomTake(w, c, 'into'); w.style.setProperty('--d', step); out.push(w); }
   }
-  $('#rooms').replaceChildren(...out); if (at) out.find(b => b.dataset.id === at.id && b.dataset.room === at.room)?.focus({ preventScroll: true }); $('#rooms').scrollTop = top; paint();
+  $('#rooms').replaceChildren(srvHead, ...out); if (at) out.find(b => b.dataset.id === at.id && b.dataset.room === at.room)?.focus({ preventScroll: true }); $('#rooms').scrollTop = top; paint();
 }
 let trying = null, wanted = null; // wanted: a new name of yours, saved with the server once it is really yours
 async function enter(c, again) {
