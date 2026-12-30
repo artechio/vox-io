@@ -31,12 +31,12 @@ pub(crate) fn fft(x: &mut [C], tw: &[C]) {
     }
 }
 
-pub struct EchoWatch { /** Least and most the far side was ahead lately, and for how many pieces. */ ahead: (isize, isize, u32), fr: Resampler, nr: Resampler, fq: Vec<f32>, nq: Vec<f32>, far: VecDeque<f32>, near: VecDeque<f32>, win: Vec<f32>, tw: Vec<C>, s: Vec<C>, /** For its strength: what both sides share, and the power of the far one. Moments of a loud microphone count less. */ both: Vec<C>, pow: Vec<f32>, /** The same, but quick to forget: somebody who takes the headset off must not wait for the long one. */ both2: Vec<C>, pow2: Vec<f32>, /** Loudest of late on either side. */ voice: f32, loud: f32, seen: u32, none: u32, need: u32, last: f32, clear: bool, told: u32 }
+pub struct EchoWatch { /** Least and most the far side was ahead lately, and for how many pieces. */ ahead: (isize, isize, u32), fr: Resampler, nr: Resampler, fq: Vec<f32>, nq: Vec<f32>, far: VecDeque<f32>, near: VecDeque<f32>, win: Vec<f32>, tw: Vec<C>, s: Vec<C>, /** For its strength: what both sides share, and the power of the far one. Moments of a loud microphone count less. */ both: Vec<C>, pow: Vec<f32>, /** The same, but quick to forget: somebody who takes the headset off must not wait for the long one. */ both2: Vec<C>, pow2: Vec<f32>, /** How much of the speaker gets into the microphone, from when an echo was heard for sure. A shout makes the echo faint against the voice, but this stays. */ path: f32, /** Loudest of late on either side. */ voice: f32, loud: f32, seen: u32, none: u32, need: u32, last: f32, clear: bool, told: u32 }
 impl EchoWatch {
     pub fn new() -> Self {
         let tau = std::f32::consts::TAU;
         Self { fr: Resampler::new(48000, 8000, 1), nr: Resampler::new(48000, 8000, 1), fq: vec![], nq: vec![], ahead: (isize::MAX, isize::MIN, 0), far: vec![0.0; N].into(), near: vec![0.0; N].into(),
-            win: (0..N).map(|i| 0.5 - 0.5 * (tau * i as f32 / N as f32).cos()).collect(), tw: (0..N / 2).map(|k| { let a = tau * k as f32 / N as f32; (a.cos(), -a.sin()) }).collect(), s: vec![(0.0, 0.0); N], both: vec![(0.0, 0.0); N], pow: vec![0.0; N], both2: vec![(0.0, 0.0); N], pow2: vec![0.0; N], voice: 0.0, loud: 0.0, seen: 0, none: 0, need: PROOF, last: 1.0, clear: false, told: 0 }
+            win: (0..N).map(|i| 0.5 - 0.5 * (tau * i as f32 / N as f32).cos()).collect(), tw: (0..N / 2).map(|k| { let a = tau * k as f32 / N as f32; (a.cos(), -a.sin()) }).collect(), s: vec![(0.0, 0.0); N], both: vec![(0.0, 0.0); N], pow: vec![0.0; N], both2: vec![(0.0, 0.0); N], pow2: vec![0.0; N], path: 0.0, voice: 0.0, loud: 0.0, seen: 0, none: 0, need: PROOF, last: 1.0, clear: false, told: 0 }
     }
     /// How loud the echo is against the voice, in dB.
     pub fn level(&self) -> f32 { 10.0 * self.last.max(1e-10).log10() }
@@ -98,7 +98,10 @@ impl EchoWatch {
         let mut r: Vec<C> = self.s.iter().map(|v| (v.0, -v.1)).collect(); fft(&mut r, &self.tw);
         let rms = (r.iter().map(|v| v.0 * v.0).sum::<f32>() / N as f32).sqrt();
         let (lag, peak) = r[8..3200].iter().enumerate().fold((8, 0f32), |m, (i, v)| if v.0 > m.1 { (i + 8, v.0) } else { m });
-        let mut echo = self.gain(lag, &self.both, &self.pow) * self.loud / self.voice;
+        let way = self.gain(lag, &self.both, &self.pow); let mut echo = way * self.loud / self.voice;
+        // Learned while the echo is beyond doubt, and kept as long as it still looks like that; what is no longer heard is forgotten in some minutes.
+        let sure = peak > 6.0 * rms && self.seen >= 6; let there = self.path > 0.0 && way > self.path * 0.25;
+        if sure { self.path = if self.path > 0.0 { self.path + (way - self.path) * 0.03 } else { way }; } else if !(there && peak > 5.5 * rms) { self.path *= fade; }
         if self.clear { echo = echo.max(self.gain(lag, &self.both2, &self.pow2) * self.loud / self.voice); }
         self.last = echo;
         // When both talk without a pause, chance alone looks like a faint echo. Then the correlation has to agree.
@@ -111,7 +114,7 @@ impl EchoWatch {
             }
         } else {
             self.seen = 0;
-            if echo > UNSURE { self.none = 0; } else if echo < QUIET && near < self.voice * 0.1 { self.none += 1; if self.none >= self.need { self.clear = true; } }
+            if echo > UNSURE { self.none = 0; } else if echo < QUIET && !there && near < self.voice * 0.1 { self.none += 1; if self.none >= self.need { self.clear = true; } }
         }
     }
     /// Energy of the way from speaker to microphone: its strongest point and 100 ms of room after it, without what chance puts everywhere.
@@ -163,6 +166,17 @@ mod tests {
         let on: Vec<bool> = (0..6000).map(|i| { w.far(&far[i * 480..][..480]);
             let x: Vec<f32> = (i * 480..(i + 1) * 480).map(|k| n() * 2e-3 + if TALK(i) { n() * 0.2 * (k as f32 / 7000.0).sin().abs() } else { 0.0 } + if i >= 3850 { far[k - 2400] * 0.1 } else { 0.0 }).collect(); w.near(&x) }).collect();
         assert!(!on[3840]); assert!(on[4050..].iter().all(|x| *x), "{:?}", on[3850..].iter().rposition(|x| !*x));
+    }
+    /// Seen in a log: an echo 31 dB below the voice, one shout, and the canceller went although nothing about the echo had changed.
+    #[test]
+    fn a_shout_does_not_hide_an_echo() {
+        for (loud, long) in [(3.0, 200), (4.0, 100)] { for gain in [0.008, 0.012, 0.02] {
+            let mut r = 11u32; let mut n = || { r ^= r << 13; r ^= r >> 17; r ^= r << 5; r as f32 / u32::MAX as f32 - 0.5 };
+            let far: Vec<f32> = (0..120 * 48000).map(|i| n() * 0.3 * (0.2 + 0.8 * (i as f32 / 9000.0).sin().abs())).collect(); let mut w = EchoWatch::new(); let mut l = vec![];
+            let on: Vec<bool> = (0..12000).map(|i| { w.far(&far[i * 480..][..480]); let me = if (3000..3000 + long).contains(&i) { loud } else if TALK(i) { 1.0 } else { 0.0 };
+                let x: Vec<f32> = (i * 480..(i + 1) * 480).map(|k| n() * 2e-3 + me * n() * 0.2 * (k as f32 / 7000.0).sin().abs() + if k > 2400 { far[k - 2400] * gain } else { 0.0 }).collect(); let y = w.near(&x); if i % 1000 == 999 { l.push(w.level().round()); } y }).collect();
+            assert!(on.iter().all(|x| *x), "shout {loud} for {long}0 ms, echo {gain}: gone at {:?} of 12000, {l:?}", on.iter().position(|x| !*x));
+        } }
     }
     #[test]
     fn headphones_go_first_until_an_echo_is_heard() {

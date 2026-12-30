@@ -1,6 +1,7 @@
 # What is new
 
 ## 0.28.1
+- After a shout, the voices from your speakers no longer go back into the channel
 - The “Strict” choice in server safety no longer shuts people out for connecting a few times
 
 ## 0.28.0

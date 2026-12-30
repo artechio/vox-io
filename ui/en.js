@@ -1675,5 +1675,6 @@ const EN = {
   "بلندی میکروفون درست شد. یه بار دیگه، هنوز حرف نزن": "The level is right now. Once more, do not talk yet",
   "بزن؛ خودش می‌گه کی ساکت باشی و کی حرف بزنی. برنامه بهترین تنظیم رو برای صدات پیدا می‌کنه. صدای ضبط‌شده جایی ذخیره نمی‌شه.": "Press it; it tells you when to be quiet and when to talk. It finds the best settings for your voice. The recording is not saved.",
   "ضبط صدا و تنظیم خودکار می‌شمارن و می‌گن کی ساکت باشی و کی حرف بزنی": "Recording your voice and the automatic setup count down, and say when to be quiet and when to talk",
+  "بعد از یه صدای بلند، صدای بقیه دیگه از اسپیکرت برنمی‌گرده توی کانال": "After a shout, the voices from your speakers no longer go back into the channel",
   "گزینه‌ی «سخت‌گیر» توی امنیت سرور دیگه کسی رو به‌خاطر چند بار وصل شدن بیرون نمی‌ندازه": "The “Strict” choice in server safety no longer shuts people out for connecting a few times",
 };
