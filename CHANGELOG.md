@@ -1,5 +1,8 @@
 # What is new
 
+## 0.28.1
+- The “Strict” choice in server safety no longer shuts people out for connecting a few times
+
 ## 0.28.0
 - Permissions of a channel as switches, without numbers: who may come in, who may talk
 - What a group may do, with a few switches
