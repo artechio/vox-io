@@ -225,6 +225,26 @@ async def shared(q, a, u):
     # a second time nothing is missing
     await g.evaluate("()=>planPage()"); await g.fill('.plink input', 'x'); await g.click('.plink button'); await until_(lambda: g.evaluate("()=>$('#dlg > .acts .go').textContent==='Nothing chosen'"), 'nothing twice')
     gs = [int(x['sgid']) for x in q('servergrouplist') if x['sgid'] not in old]; await g.evaluate("([m,s])=>planUndo(current,m,s)", [[c['cid'] for c in made], gs]); assert [c['cid'] for c in q('channellist')] == before and [x['sgid'] for x in q('servergrouplist')] == old; await a.shut()
+async def may(q, a, u):
+    """Who may do what in a channel, by switches: the numbers the page writes, and whether the server then does what the switches say."""
+    g, name = a.g, 'May ' + str(int(time.time()) % 10000); cid = q(f"channelcreate channel_name={name.replace(' ', chr(92) + 's')} channel_flag_permanent=1")[0]['cid']; sg = q('servergrouplist'); new = q('serverinfo')[0]['virtualserver_default_server_group']; normal = next(x['sgid'] for x in sg if x['name'] == 'Normal' and x['type'] == '1'); db = person(q, u.name)['client_database_id']
+    crew = q(f'servergroupcopy ssgid={normal} tsgid=0 name=Crew{cid} type=1')[0]['sgid']; [q(f'channeladdperm cid={cid} permsid=i_channel_needed_{n}_power permvalue=75') for n in ('permission_modify', 'delete')]; other = q(f"channelcreate channel_name=Other{cid} channel_flag_permanent=1")[0]['cid']; q(f'channeladdperm cid={other} permsid=i_channel_needed_join_power permvalue=51'); q(f'servergroupaddclient sgid={crew} cldbid={db}')
+    need = lambda n: next((x['permvalue'] for x in q(f'channelpermlist cid={cid} -permsid') if x.get('permsid') == n), None); row = lambda t: g.locator('.may', has=g.locator('summary b', has_text=t)); sw = lambda t, n: row(t).locator('.aim', has=g.get_by_text(n, exact=True)).locator('input')
+    async def open_(): await a.menu(await a.row(name), 'Permissions'); await until(g, "()=>$$n('.may')===7", 12000)
+    async def save(): await g.click('#dlg .go')
+    async def tries():
+        await u.g.evaluate("c=>net({op:'move',id:state.me,channel:Number(c),password:''})", cid); await asyncio.sleep(1); there = person(q, u.name)['cid'] == cid; await u.g.evaluate("c=>net({op:'move',id:state.me,channel:Number(c),password:''})", '1'); await asyncio.sleep(.6); return there
+    try:
+        await until_(lambda: a.room(name), 'the channel'); await until_(lambda: g.evaluate("n=>state.sgroups.some(x=>x.name===n)", 'Crew' + cid), 'the group'); assert await tries()
+        # Crew is as strong as Normal: it is lifted, and what that opens elsewhere is said first
+        await open_(); print('   ', await g.locator('.may summary').all_inner_texts()); await row('Come in').locator('summary').click(); await sw('Come in', 'All').click(); await sw('Come in', 'Normal').click(); await save(); await until(g, "()=>$('.warnBox')&&!$('.warnBox').hidden", 15000); w = await g.inner_text('.warnBox'); print('   ', w); assert 'Other' + cid in w and need('i_channel_needed_join_power') is None
+        await save(); await until_(lambda: need('i_channel_needed_join_power') == '51', 'written'); await until(g, "()=>!$('#dlg').open"); assert await tries()
+        q(f'servergroupdelclient sgid={crew} cldbid={db}'); await asyncio.sleep(.5); assert not await tries(), 'a stranger came in'
+        await open_(); assert (await row('Come in').locator('.now').inner_text()).replace(',', '').split() == ['Server', 'Admin', 'Crew' + cid]; await row('Come in').locator('summary').click(); await sw('Come in', 'All').click()
+        await row('Talk').locator('summary').click(); await sw('Talk', 'All').click(); await row('Upload').locator('summary').click(); await sw('Upload', 'All').click(); await save(); await until_(lambda: need('i_channel_needed_join_power') is None and need('i_ft_needed_file_upload_power') and q(f'channelinfo cid={cid}')[0]['channel_needed_talk_power'] != '0', 'the rest'); await until(g, "()=>!$('#dlg').open"); assert await tries()
+        await open_(); print('   ', await g.locator('.may summary').all_inner_texts()); await a.shut()
+    finally: q(f'channeldelete cid={cid} force=1'); q(f'channeldelete cid={other} force=1'); q(f'servergroupdel sgid={crew} force=1'); [q(f'servergroupdelperm sgid={x["sgid"]} permsid=i_client_talk_power') for x in sg if x['type'] == '1' and x['name'] == 'Normal']
+
 async def allowed(q, a, u):
     """What an admin allows in a channel: written with the button, read by the other one, and longest as it gets."""
     g, h = a.g, u.g; d = chan(q, 'Dota')['cid']; info = lambda: q(f'channelinfo cid={d}')[0].get('channel_name_phonetic', '')
@@ -440,7 +460,7 @@ async def stopped(q, a, u):
     finally: q('serverstart sid=1'); q('use sid=1')
     for x in (a, u): await until_(lambda: x.g.evaluate("()=>!lost&&!!state"), 'back', 60)
 
-ALL = (channels, drag, groups, roles, watch, chief, pictures, layouts, shared, allowed, person_rule, files, letters, rules, faces, talking, aims, voice, doctor, bot, friends, told, stopped, lost)
+ALL = (channels, drag, groups, roles, watch, chief, pictures, layouts, shared, may, allowed, person_rule, files, letters, rules, faces, talking, aims, voice, doctor, bot, friends, told, stopped, lost)
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files']); q = Query(); q('bandelall'); q('serveredit virtualserver_antiflood_points_needed_ip_block=100000'); a, u = await One().start(b, 'Boss'), await One().start(b, 'Guest'); await a.join(); await u.join()
