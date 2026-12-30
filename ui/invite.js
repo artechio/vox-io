@@ -22,13 +22,13 @@ const hostOf = a => a.trim().replace(/:\d+$/, '').toLowerCase(), ownPc = a => /^
 /** `c`: the channel it leads to, or nothing for the server alone. Without a password it is copied at once. */
 async function share(s, c) {
   if (ownPc(s.address)) return toast(tr('این آدرس فقط روی کامپیوتر خودته؛ با IP اینترنتت وصل شو'));
-  const done = t => copy(t, ownNet(s.address) ? tr('کپی شد؛ فقط توی شبکه‌ی خودت کار می‌کنه') : tr('لینک دعوت کپی شد'));
-  if (!readInvite(writeInvite(s, c))) return toast(tr('از این آدرس لینک نمی‌شه ساخت'));
+  const done = t => copy(t, ownNet(s.address) ? tr('لینک کپی شد، ولی فقط توی شبکه‌ی خودت کار می‌کنه') : tr('لینک دعوت کپی شد'));
+  if (!readInvite(writeInvite(s, c))) return toast(tr('با این آدرس نمی‌شه لینک ساخت'));
   const lock = c?.locked && (roomPass.get(c.id) || s.rooms?.[c.id]); if (!s.password && !lock) return done(writeInvite(s, c));
   const d = $('#dlg'), box = el('input.sw', { type: 'checkbox' }); d.onclose = null; d.classList.remove('own');
   d.replaceChildren(el('form', { onsubmit: async e => {
     e.preventDefault(); const open = async t => t && box.checked ? await call('reveal', { text: t }) : ''; const [p, k] = [await open(s.password), await open(lock)]; d.close(); done(writeInvite(s, c, p, k));
-  } }, el('h2', { dir: 'auto' }, tr('دعوت به {0}', iso(c ? roomTitle(c) : s.title || s.address))), el('label.f.swrow', {}, el('span', {}, tr('رمزش هم توی لینک باشه')), box), el('p.hint.after', {}, tr('اون‌وقت هرکی لینک دستش برسه، بدون رمز میاد تو.')),
+  } }, el('h2', { dir: 'auto' }, tr('دعوت به {0}', iso(c ? roomTitle(c) : s.title || s.address))), el('label.f.swrow', {}, el('span', {}, tr('گذاشتن رمز توی لینک')), box), el('p.hint.after', {}, tr('اون‌وقت هر کسی لینک رو داشته باشه، بدون رمز وارد می‌شه.')),
   el('.acts', {}, el('button.go', {}, tr('کپی لینک')), el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال'))))); d.showModal();
 }
 /** The channel we are in. */
@@ -62,7 +62,7 @@ function openInvite(link, again) {
   again ? el('p.why', { role: 'alert' }, errText(again)) : '',
   old && !taken ? '' : f('nickname', tr('اسمت'), { required: true, minLength: 3, maxLength: 30, value: again?.name || prefs.nickname, placeholder: tr('بقیه این رو می‌بینن'), spellcheck: false }),
   !here && (retry || v.wants.includes('s') && !old?.password && !again?.password) ? f('password', tr('رمز سرور'), { type: 'password' }) : '', v.wants.includes('r') && !known ? f('key', tr('رمز {0}', v.room || tr('یه کانال دیگه')), { type: 'password' }) : '',
-  !here && state ? el('p.hint', {}, tr('از {0} میای بیرون.', iso(state.server))) : '', el('.acts', {}, el('button.go', {}, tr('برو تو')), el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال')))));
+  !here && state ? el('p.hint', {}, tr('از {0} میای بیرون.', iso(state.server))) : '', el('.acts', {}, el('button.go', {}, tr('وارد شو')), el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال')))));
   d.showModal(); const at0 = (retry && d.querySelector('[name=password]')) || d.querySelector('input') || d.querySelector('.go'); at0.focus(); if (taken) at0.select();
 }
 /** Into the channel, with what the link or the user said about its password. */

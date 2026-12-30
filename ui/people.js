@@ -17,17 +17,17 @@ function renamed() {
   if (state) { drawRooms(); drawTiles(false); drawTabs(); drawn = null; drawChat(); overlay(); drawMini(); } drawPeople();
 }
 async function keepPerson(uid, real) {
-  const was = prefs.people[uid], n = await ask(was ? tr('اسمش برای تو') : tr('ذخیره توی مخاطبین'), { value: was?.name || real, ok: tr('ذخیره'), hint: tr('این اسم رو فقط خودت می‌بینی.') }); if (n == null) return;
+  const was = prefs.people[uid], n = await ask(was ? tr('اسم توی مخاطبین') : tr('ذخیره توی مخاطبین'), { value: was?.name || real, ok: tr('ذخیره'), hint: tr('این اسم رو فقط خودت می‌بینی.') }); if (n == null) return;
   const name = n.trim().slice(0, 60); prefs.people[uid] = { name: name === real ? '' : name, was: real }; renamed(); toast(tr('ذخیره شد'));
 }
 function dropPerson(uid) { delete prefs.people[uid]; renamed(); toast(tr('از مخاطبین حذف شد')); }
 /** The entries of the menu of a person. */
 const personRows = (uid, real, close) => !uid ? [] : [
-  el('button.text', { ic: kept(uid) ? 'pen' : 'user', onclick: () => { close(); keepPerson(uid, real); } }, kept(uid) ? tr('تغییر اسمش برای خودم') : tr('ذخیره توی مخاطبین')),
+  el('button.text', { ic: kept(uid) ? 'pen' : 'user', onclick: () => { close(); keepPerson(uid, real); } }, kept(uid) ? tr('تغییر اسم توی مخاطبین') : tr('ذخیره توی مخاطبین')),
   kept(uid) ? el('button.text', { ic: 'bin', onclick: () => { close(); dropPerson(uid); } }, tr('حذف از مخاطبین')) : ''];
 function peopleMenu(uid, at) {
   const c = state?.clients.find(c => c.uid === uid); if (c) return person(c.id, at);
-  const p = $('#pop'), m = prefs.people[uid]; if (!m) return; p.replaceChildren(el('h2', { dir: 'auto' }, m.name || m.was), m.name ? el('p', { dir: 'auto' }, m.was) : '', state ? el('button.text', { ic: 'mail', onclick: () => { p.hidePopover(); writeTo(uid, m.name || m.was); } }, tr('پیام آفلاین')) : '', state ? el('button.text', { ic: 'key', onclick: async () => { p.hidePopover(); const at = current, db = await chosen('u' + uid); if (db && state && current === at && !$('#dlg').open) rights('client', db, tr('دسترسی‌های {0}', m.name || m.was), null, null, m.name || m.was); } }, tr('دسترسی‌های خودش…')) : '', ...personRows(uid, m.was, () => p.hidePopover())); place(p, at);
+  const p = $('#pop'), m = prefs.people[uid]; if (!m) return; p.replaceChildren(el('h2', { dir: 'auto' }, m.name || m.was), m.name ? el('p', { dir: 'auto' }, m.was) : '', state ? el('button.text', { ic: 'mail', onclick: () => { p.hidePopover(); writeTo(uid, m.name || m.was); } }, tr('پیام آفلاین')) : '', state ? el('button.text', { ic: 'key', onclick: async () => { p.hidePopover(); const at = current, db = await chosen('u' + uid); if (db && state && current === at && !$('#dlg').open) rights('client', db, tr('دسترسی‌های {0}', m.name || m.was), null, null, m.name || m.was); } }, tr('دسترسی‌های شخصی…')) : '', ...personRows(uid, m.was, () => p.hidePopover())); place(p, at);
 }
 let peopleSig;
 function drawPeople() {
@@ -40,6 +40,6 @@ function drawPeople() {
     const row = el('.pal' + (x.c ? '.in' : ''), { oncontextmenu: menu }, el('button', { type: 'button', title: x.c ? tr('پیام خصوصی') : '', onclick: e => { if (x.c) { panel('chat', true); openPerson(x.uid, x.c.id); } else menu(e); } },
       av({ name: x.name, uid: x.uid, face: x.c?.face, bot: x.c?.bot }), el('span', {}, el('b', { dir: 'auto' }, x.name), el('small', { dir: 'auto' }, [x.real, x.c ? roomName(x.c.channel) : tr('توی این سرور نیست')].filter(Boolean).join(tr('، '))))),
       el('button.more', { type: 'button', ariaLabel: tr('گزینه‌های {0}', x.name), title: tr('گزینه‌های {0}', x.name), onclick: menu }, '⋯')); row.dataset.uid = x.uid; return row;
-  })) : el('p.empty', {}, tr('هنوز کسی رو ذخیره نکردی. روی اسم یکی راست‌کلیک کن.')));
+  })) : el('p.empty', {}, tr('هنوز کسی رو ذخیره نکردی. روی اسم یه نفر راست‌کلیک کن.')));
   const f = box.querySelector('.folk'); if (f) f.scrollTop = top; if (focus) [...box.querySelectorAll('.pal')].find(r => r.dataset.uid === focus)?.querySelector(second ? '.more' : 'button').focus();
 }

@@ -26,4 +26,4 @@ function onlineText(s) {
 }
 /** Only the words change, so nothing moves. */
 function sayOnline() { [...document.querySelectorAll('#saved .srv')].forEach((e, i) => { const s = prefs.servers[i], [t, more] = onlineText(s), x = e.querySelector('small'); x.textContent = t; x.title = more; }); }
-const lookGroup = own => group(tr('دوست‌های آنلاین'), field(tr('از صفحه‌ی اول ببین'), own(prefs, 'look', on => { online.clear(); sayOnline(); if (on) lookAround(); })), el('p.hint', {}, tr('تا وقتی وصل نیستی، هر دقیقه از سرورهات می‌پرسه کی اون‌جاست. بعضی سرورها جواب نمی‌دن.')));
+const lookGroup = own => group(tr('دوست‌های آنلاین'), field(tr('نمایش توی صفحه‌ی اول'), own(prefs, 'look', on => { online.clear(); sayOnline(); if (on) lookAround(); })), el('p.hint', {}, tr('تا وقتی وصل نیستی، برنامه هر دقیقه از سرورهات می‌پرسه چه کسایی آنلاینن. بعضی سرورها جواب نمی‌دن.')));

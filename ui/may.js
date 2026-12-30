@@ -4,13 +4,13 @@
    may not is lifted just above it. That may open other channels for it, too: these are looked up, and the user is asked before anything is written. */
 /** `need` in the channel, `have` in a group. `base`: without this right of its own a group cannot do it anywhere, so it is not offered. */
 const MAY = [
-  { t: 'بیاد توش', ic: 'come', p: [['i_channel_needed_join_power', 'i_channel_join_power']] },
-  { t: 'ببینه کی توشه', ic: 'people', p: [['i_channel_needed_subscribe_power', 'i_channel_subscribe_power']] },
-  { t: 'حرف بزنه', ic: 'mic', talk: true, p: [['i_client_needed_talk_power', 'i_client_talk_power']] },
-  { t: 'فایل‌ها رو ببینه و بگیره', ic: 'dir', p: [['i_ft_needed_file_browse_power', 'i_ft_file_browse_power'], ['i_ft_needed_file_download_power', 'i_ft_file_download_power']] },
-  { t: 'فایل بفرسته', ic: 'up', p: [['i_ft_needed_file_upload_power', 'i_ft_file_upload_power']] },
-  { t: 'کانال رو تغییر بده', ic: 'pen', base: 'b_channel_modify_name', p: [['i_channel_needed_modify_power', 'i_channel_modify_power']] },
-  { t: 'کانال رو پاک کنه', ic: 'bin', base: 'b_channel_delete_permanent', p: [['i_channel_needed_delete_power', 'i_channel_delete_power']] },
+  { t: 'ورود به کانال', ic: 'come', p: [['i_channel_needed_join_power', 'i_channel_join_power']] },
+  { t: 'دیدن افراد داخل کانال', ic: 'people', p: [['i_channel_needed_subscribe_power', 'i_channel_subscribe_power']] },
+  { t: 'حرف زدن', ic: 'mic', talk: true, p: [['i_client_needed_talk_power', 'i_client_talk_power']] },
+  { t: 'دیدن و دانلود فایل‌ها', ic: 'dir', p: [['i_ft_needed_file_browse_power', 'i_ft_file_browse_power'], ['i_ft_needed_file_download_power', 'i_ft_file_download_power']] },
+  { t: 'فرستادن فایل', ic: 'up', p: [['i_ft_needed_file_upload_power', 'i_ft_file_upload_power']] },
+  { t: 'تغییر تنظیمات کانال', ic: 'pen', base: 'b_channel_modify_name', p: [['i_channel_needed_modify_power', 'i_channel_modify_power']] },
+  { t: 'پاک کردن کانال', ic: 'bin', base: 'b_channel_delete_permanent', p: [['i_channel_needed_delete_power', 'i_channel_delete_power']] },
 ];
 /** What has to be written so that exactly `on` may. `has`: group → its power, all groups; `everyone`: nothing is needed. */
 function liftFor(has, on, everyone) {
@@ -18,9 +18,9 @@ function liftFor(has, on, everyone) {
   const lift = [...on].filter(g => (has.get(g) ?? 0) <= top).map(g => [g, top + 1]), l = [...on].map(g => Math.max(has.get(g) ?? 0, top + 1)); return { need: l.length ? Math.min(...l) : top + 1, lift };
 }
 async function mayPage(c) {
-  const again = () => mayPage(state?.channels.find(x => x.id === c.id) || c), page = deskPage(tr('دسترسی‌های {0}', roomTitle(c)), null, el('p.hint', {}, tr('توی این کانال کی می‌تونه…'))), foot = page.box.nextElementSibling, shut = foot.querySelector('.go');
+  const again = () => mayPage(state?.channels.find(x => x.id === c.id) || c), page = deskPage(tr('دسترسی‌های {0}', roomTitle(c)), null, el('p.hint', {}, tr('توی این کانال، چه کسایی این دسترسی‌ها رو دارن؟'))), foot = page.box.nextElementSibling, shut = foot.querySelector('.go');
   foot.append(el('button.text', { type: 'button', onclick: () => rights('channel', c.id, tr('دسترسی‌های {0}', roomTitle(c)), again) }, tr('پیشرفته…')));
-  const refused = () => page.on() && page.fill(el('p.empty', {}, tr('سرور این رو نشونت نمی‌ده.'))), all = await permList(); if (!page.on()) return; if (!all) return refused();
+  const refused = () => page.on() && page.fill(el('p.empty', {}, tr('سرور اجازه نمی‌ده این بخش رو ببینی.'))), all = await permList(); if (!page.on()) return; if (!all) return refused();
   const read = reader(page, all), sg = await readGroups(read), cg = new Map(); if (!sg) return refused();
   const groups = state.sgroups || [], first = state.first?.s;
   for (const g of state.cgroups || []) { const m = await read('cgroup', g.id); if (!m) return refused(); cg.set(g.id, m); }
@@ -40,9 +40,9 @@ async function mayPage(c) {
   const part = r => {
     const out = el('span.now', { dir: 'auto' }), list = el('.rows'), sw = (g, checked, disabled, f) => el('label.row.aim', {}, g.icon && icons.get(g.icon) ? ico(g.icon, '') : '', el('span', { dir: 'auto' }, g.name), el('input.sw', { type: 'checkbox', checked, disabled, onchange: e => { f(e.target.checked); draw(); touched(); } }));
     const draw = () => {
-      out.textContent = said(r); const at = [...list.querySelectorAll('input')].indexOf(document.activeElement); if (r.odd) return list.replaceChildren(el('p.hint', {}, tr('این یکی این‌جا عوض نمی‌شه؛ «پیشرفته…» رو بزن.')));
+      out.textContent = said(r); const at = [...list.querySelectorAll('input')].indexOf(document.activeElement); if (r.odd) return list.replaceChildren(el('p.hint', {}, tr('این دسترسی رو این‌جا نمی‌شه عوض کرد. دکمه‌ی «پیشرفته…» رو بزن.')));
       list.replaceChildren(...[!r.base && sw({ name: tr('همه') }, r.everyone, false, v => { r.everyone = v; if (v) r.on = new Set(r.shown.map(g => g.id)); }), ...r.shown.map(g => sw(g, r.on.has(g.id), r.everyone, v => r.on[v ? 'add' : 'delete'](g.id))),
-        !r.shown.length && el('p.hint', {}, tr('هیچ گروهی این اجازه رو نداره.')), r.roles2.length && !r.everyone && !changed(r) && el('p.hint', {}, tr('نقش‌هایی که این‌جا می‌تونن: {0}', r.roles2.map(g => iso(g.name)).join(tr('، '))))].filter(Boolean)); if (at >= 0) list.querySelectorAll('input')[at]?.focus({ preventScroll: true });
+        !r.shown.length && el('p.hint', {}, tr('هیچ گروهی این دسترسی رو نداره.')), r.roles2.length && !r.everyone && !changed(r) && el('p.hint', {}, tr('نقش‌هایی که این‌جا این دسترسی رو دارن: {0}', r.roles2.map(g => iso(g.name)).join(tr('، '))))].filter(Boolean)); if (at >= 0) list.querySelectorAll('input')[at]?.focus({ preventScroll: true });
     };
     draw(); return el('details.may', { name: 'may' }, el('summary', { ic: r.ic }, el('b', {}, tr(r.t)), out), list);
   };
@@ -55,7 +55,7 @@ async function mayPage(c) {
         const m = lifts.some(k => !k.r.talk) ? await read('channel', x.id) : new Map(); if (!page.on()) return; if (!m) { go.textContent = tr('ذخیره'); return done(); }
         for (const k of lifts) { const n = needOf(k.r, k.r.p[k.i][0], m, x); if (n > k.old && n <= k.v) { const key = k.g + ' ' + k.r.t; if (!hits.has(key)) hits.set(key, { k, l: new Set() }); hits.get(key).l.add(roomTitle(x)); } }
       }
-      if (hits.size) { agreed = true; warn.replaceChildren(...[...hits.values()].map(({ k, l }) => el('p', {}, tr('«{1}» برای {0} این‌جاها هم باز می‌شه: {2}', iso(groups.find(g => g.id === k.g)?.name || ''), tr(k.r.t), [...l].map(iso).join(tr('، ')))))); warn.hidden = false; warn.scrollIntoView({ block: 'nearest' }); go.textContent = tr('قبوله، ذخیره کن'); return done(); }
+      if (hits.size) { agreed = true; warn.replaceChildren(...[...hits.values()].map(({ k, l }) => el('p', {}, tr('با این تغییر، گروه {0} دسترسی «{1}» رو توی این کانال‌ها هم می‌گیره: {2}', iso(groups.find(g => g.id === k.g)?.name || ''), tr(k.r.t), [...l].map(iso).join(tr('، ')))))); warn.hidden = false; warn.scrollIntoView({ block: 'nearest' }); go.textContent = tr('قبوله، ذخیره کن'); return done(); }
     }
     let ok = true; const put = async a => { ok = ok && page.on() && !!await desk(a); };
     // First the groups, then the channel: in between nobody is shut out.

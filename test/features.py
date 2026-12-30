@@ -254,7 +254,7 @@ async def dock(b):
         for w in (720, 861, 960, 1120, 1400):
             await g.set_viewport_size({'width': w, 'height': 600}); await g.wait_for_timeout(600)
             bad = await g.evaluate("""()=>{const b=$('#micText'),B=b.getBoundingClientRect(),D=$('#dock').getBoundingClientRect(),out=[];
-             for(const [t,s] of [['اجازه‌ی حرف زدن نداری',''],['مایکت زیادی بلنده','درستش کن'],['میکروفون بسته','فرمان‌ها رو می‌شنوه'],['کلید نگه داشته شده','']]){b.replaceChildren(el('span.led',{},tr(t)),s?el('small',{dir:'auto'},tr(s)):'');
+             for(const [t,s] of [['اجازه‌ی حرف زدن نداری',''],['میکروفونت خیلی بلنده','درستش کن'],['میکروفون بسته','فرمان‌ها رو می‌شنوه'],['کلید نگه داشته شده','']]){b.replaceChildren(el('span.led',{},tr(t)),s?el('small',{dir:'auto'},tr(s)):'');
               const p=getComputedStyle(b,'::before'),c=getComputedStyle(b),pad=parseFloat(c.paddingLeft),mw=artech()&&p.content!=='none'?parseFloat(p.width):0,m0=c.direction==='rtl'?B.left+pad:B.right-pad-mw;
               for(const e of b.children){if(!e.getClientRects().length)continue;const r=document.createRange();r.selectNodeContents(e);const T=r.getBoundingClientRect();if(T.left<B.left||T.right>B.right||T.top<B.top||T.bottom>B.bottom||e.scrollHeight>e.clientHeight+2&&e.matches('small')||mw>1&&T.left<m0+mw-1&&T.right>m0+1)out.push(e.textContent)}}
              for(const e of $('#dock').querySelectorAll('button,input,output')){const r=e.getBoundingClientRect();if(r.width&&(r.left<D.left||r.right>D.right||e.matches('input')&&r.width<50))out.push(e.id||e.tagName)}return out}"""); assert not bad, (theme, lang, w, bad)

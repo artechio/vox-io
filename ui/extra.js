@@ -3,7 +3,7 @@
 
 /* ---------- notifications ---------- */
 /** id, name, whether it is important enough to be heard with the sound of others off. */
-const NOTES = [['on', 'وصل شدن'], ['off', 'قطع شدن', 1], ['join', 'کسی اومد توی کانالت'], ['friend', 'مخاطبت آنلاین شد'], ['leave', 'کسی از کانالت رفت'], ['pm', 'پیام خصوصی', 1], ['poke', 'سیخونک', 1], ['chat', 'پیام کانال'], ['mute', 'باز و بسته شدن میکروفون و صدا']];
+const NOTES = [['on', 'وصل شدن'], ['off', 'قطع شدن', 1], ['join', 'ورود یه نفر به کانالت'], ['friend', 'آنلاین شدن مخاطب‌ها'], ['leave', 'رفتن یه نفر از کانالت'], ['pm', 'پیام خصوصی', 1], ['poke', 'سیخونک', 1], ['chat', 'پیام کانال'], ['mute', 'قطع و وصل شدن میکروفون و صدا']];
 const winNote = (title, text, chat) => call('toast', { title: title.replace(/[\u2066-\u2069]/g, ''), text, chat: chat == null ? null : { k: chat, uid: uidAt(chat), at: current?.address } });
 function voices() { const all = window.speechSynthesis?.getVoices() || [], own = all.filter(v => v.lang.toLowerCase().startsWith(lang)); return own.length ? own : all.filter(v => v.lang.startsWith('en')); }
 function ring(id, text, body = '', chat = null) {
@@ -48,26 +48,26 @@ async function lookForSupport() {
 function visitSponsor() { call('open_link', { url: 'https://artechio.com' }); }
 
 /* ---------- my voice, disguised, and my entrance ---------- */
-const MORPHS = { robot: 'ربات', radio: 'بی‌سیم', cave: 'غار', water: 'زیر آب', deep: 'کلفت', high: 'نازک' };
+const MORPHS = { robot: 'ربات', radio: 'بی‌سیم', cave: 'غار', water: 'زیر آب', deep: 'بم', high: 'زیر' };
 /** Off again with every start. The last one stays picked for the key. */
 function setMorph(k) { if (k) prefs.morph = k; setAudio({ morph: k }); if (state) drawTiles(false); drawDock(); for (const b of document.querySelectorAll('.morphs button')) b.ariaPressed = String(b.value === k); }
 const morphKey = () => { setMorph(prefs.audio.morph ? '' : MORPHS[prefs.morph] ? prefs.morph : 'robot'); toast(prefs.audio.morph ? tr('صدات: {0}', tr(MORPHS[prefs.audio.morph])) : tr('صدای خودت')); };
 function morphGroup(test) {
   const g = el('.kinds.morphs', { role: 'group', ariaLabel: tr('تغییر صدا') }, ['', ...Object.keys(MORPHS)].map(k => el('button', { type: 'button', value: k, ariaPressed: String(prefs.audio.morph === k), onclick: () => setMorph(k) }, k ? tr(MORPHS[k]) : tr('صدای خودم'))));
-  return group(tr('تغییر صدا'), el('p.hint', {}, tr('بقیه صدات رو این‌جوری می‌شنون. با هر بار باز شدن برنامه خاموش می‌شه.')), g, el('.f', {}, el('span', {}, tr('کلید')), el('div', {}, keyBtn('morph'))), el('div', {}, test));
+  return group(tr('تغییر صدا'), el('p.hint', {}, tr('بقیه صدات رو همین‌طوری می‌شنون. هر بار که برنامه باز بشه، این تغییر خاموشه.')), g, el('.f', {}, el('span', {}, tr('کلید')), el('div', {}, keyBtn('morph'))), el('div', {}, test));
 }
 const entrance = () => prefs.pads.find(p => p.id === prefs.enter);
 /** A clip that is not here (or no longer) is fetched; on a real arrival only for the next time, so that nothing plays late. */
 async function playEnter(p, test) {
   const go = () => call('enter_sound', { path: p.path, volume: p.volume * .8, test }).then(() => true, () => false);
   let ok = await bring(p) && await go(); if (!ok && p.src && p.path) { p.path = ''; ok = await bring(p) && test && await go(); }
-  if (!test) { if (ok) pollFx(); } else if (!ok) toast(p.src && !p.path ? tr('«{0}» از سایت نیومد', padName(p)) : tr('«{0}» پخش نشد؛ فایلش جابه‌جا شده؟', padName(p)));
+  if (!test) { if (ok) pollFx(); } else if (!ok) toast(p.src && !p.path ? tr('«{0}» از سایت دانلود نشد', padName(p)) : tr('«{0}» پخش نشد. شاید فایلش جابه‌جا شده', padName(p)));
 }
 let enterT = 0; // walking through the list with the keyboard fetches only where it stops
 function enterGroup() {
   const hear = el('button.text', { type: 'button', disabled: !entrance(), onclick: () => playEnter(entrance(), true) }, tr('بشنو'));
-  return group(tr('صدای ورود'), el('p.hint', {}, tr('وقتی می‌ری توی یه کانال، دو ثانیه‌ی اول این صدا برای بقیه پخش می‌شه. میکروفون بسته باشه، پخش نمی‌شه.')),
-    field(tr('کدوم صدا'), el('select', { onchange: e => { prefs.enter = e.target.value; hear.disabled = !entrance(); clearTimeout(enterT); enterT = setTimeout(() => { if (entrance()) bring(entrance()); }, 800); save(); } }, el('option', { value: '' }, tr('هیچی')), prefs.pads.map(p => el('option', { value: p.id, selected: p.id === prefs.enter }, padName(p))))), el('div', {}, hear));
+  return group(tr('صدای ورود'), el('p.hint', {}, tr('وقتی وارد یه کانال می‌شی، دو ثانیه‌ی اول این صدا برای بقیه پخش می‌شه. اگه میکروفون بسته باشه، پخش نمی‌شه.')),
+    field(tr('انتخاب صدا'), el('select', { onchange: e => { prefs.enter = e.target.value; hear.disabled = !entrance(); clearTimeout(enterT); enterT = setTimeout(() => { if (entrance()) bring(entrance()); }, 800); save(); } }, el('option', { value: '' }, tr('هیچی')), prefs.pads.map(p => el('option', { value: p.id, selected: p.id === prefs.enter }, padName(p))))), el('div', {}, hear));
 }
 /** Coming into a channel with people in it. Going back and forth does not play it again and again. */
 const came = new Map(); let coming = 0;
@@ -83,17 +83,17 @@ function arrive(ch) {
 
 /* ---------- games ---------- */
 async function invite(c) {
-  const u = await ask(tr('دعوت به {0}', game.name), { dir: 'ltr', placeholder: 'steam://joinlobby/…', ok: tr('بفرست'), hint: tr('اگه لینک لابی استیم داری بذار. خالی باشه، دعوت فقط بازی رو باز می‌کنه.') }); if (u == null) return;
+  const u = await ask(tr('دعوت به {0}', game.name), { dir: 'ltr', placeholder: 'steam://joinlobby/…', ok: tr('بفرست'), hint: tr('اگه لینک لابی استیم داری، این‌جا بذار. اگه خالی بمونه، دعوت فقط بازی رو باز می‌کنه.') }); if (u == null) return;
   const lobby = u.trim(); if (lobby && !/^steam:\/\/joinlobby\/\d+\/\d+\/\d+$/.test(lobby)) return toast(tr('این لینک لابی نیست'));
-  const to = c && stillHere(c); if (c && !to) return; net({ op: 'say', target: c ? 'private' : 'channel', id: to?.id || 0, text: tr('بیا {0}:', game.name) + ' ' + (lobby || 'steam://run/' + game.app) }); if (to) openPerson(to.uid, to.id);
+  const to = c && stillHere(c); if (c && !to) return; net({ op: 'say', target: c ? 'private' : 'channel', id: to?.id || 0, text: tr('بیا {0} بازی کنیم:', game.name) + ' ' + (lobby || 'steam://run/' + game.app) }); if (to) openPerson(to.uid, to.id);
 }
 
 /* ---------- sound of a program, through the bot ---------- */
 async function appSound() {
   const d = $('#dlg'), draw = async () => {
     const list = await call('audio_apps');
-    d.replaceChildren(el('h2', {}, tr('صدای یه برنامه')), el('p.hint', {}, tr('اسپاتیفای، ساندکلاد یا هرچی رو خودت پخش کن؛ بات همون صدا رو به کانال می‌رسونه.')),
-      list.length ? el('.pick', {}, list.map(a => el('button', { type: 'button', dir: 'auto', onclick: () => { d.close(); bot({ op: 'listen', pid: a.pid, name: a.name }); toast(tr('بات برای خودت بی‌صداست، چون صدای اصلی رو می‌شنوی')); } }, a.name, a.on ? el('small', {}, tr('داره پخش می‌کنه')) : ''))) : el('p', {}, tr('هیچ برنامه‌ای صدا نداره. اول آهنگ رو پخش کن.')),
+    d.replaceChildren(el('h2', {}, tr('صدای یه برنامه')), el('p.hint', {}, tr('اسپاتیفای، ساندکلاد یا هر چیز دیگه‌ای رو خودت پخش کن؛ بات همون صدا رو به کانال می‌رسونه.')),
+      list.length ? el('.pick', {}, list.map(a => el('button', { type: 'button', dir: 'auto', onclick: () => { d.close(); bot({ op: 'listen', pid: a.pid, name: a.name }); toast(tr('بات برای خودت بی‌صداست، چون صدای اصلی رو می‌شنوی')); } }, a.name, a.on ? el('small', {}, tr('داره پخش می‌کنه')) : ''))) : el('p', {}, tr('الان هیچ برنامه‌ای صدا پخش نمی‌کنه. اول آهنگ رو پخش کن.')),
       el('.acts', {}, el('button.go', { type: 'button', onclick: draw }, tr('دوباره بگرد')), el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال'))));
   };
   await draw(); d.onclose = null; if (!d.open) d.showModal();
@@ -115,26 +115,26 @@ function moderate(c, at) {
   infoOf = id; net({ op: 'info', id });
   p.replaceChildren(...[el('h2', { dir: 'auto' }, c.name), c.desc && el('p', { dir: 'auto' }, c.desc), el('p', { id: 'cinfo' }, c.country || ''),
     c.begs != null && el('p', { dir: 'auto' }, tr('اجازه‌ی حرف زدن می‌خواد') + (c.begs ? ': ' + c.begs : '')),
-    c.channel !== mine()?.channel && b('come', tr('بیارش پیش من'), () => { close(); send({ op: 'move', channel: Number(mine().channel) }); }),
-    b('move', tr('ببرش به کانال…'), () => { p.replaceChildren(el('h2', { dir: 'auto' }, tr('{0} بره کجا؟', c.name)), el('.groups', {}, S.channels.filter(x => x.id !== c.channel && !(x.depth === 0 && spacer(x.name))).map(x => b(null, x.name, () => { close(); const now = stillHere(c); if (now) carry(now.id, x); })))); place(p, at); }),
-    b('mic', c.granted ? tr('اجازه‌ی حرف زدنش رو بگیر') : tr('اجازه‌ی حرف زدن بده'), () => { close(); send({ op: 'grant', on: !c.granted }); }),
+    c.channel !== mine()?.channel && b('come', tr('آوردن به کانال من'), () => { close(); send({ op: 'move', channel: Number(mine().channel) }); }),
+    b('move', tr('بردن به کانال…'), () => { p.replaceChildren(el('h2', { dir: 'auto' }, tr('{0} رو به کدوم کانال ببریم؟', c.name)), el('.groups', {}, S.channels.filter(x => x.id !== c.channel && !(x.depth === 0 && spacer(x.name))).map(x => b(null, x.name, () => { close(); const now = stillHere(c); if (now) carry(now.id, x); })))); place(p, at); }),
+    b('mic', c.granted ? tr('پس گرفتن اجازه‌ی حرف زدن') : tr('اجازه‌ی حرف زدن بده'), () => { close(); send({ op: 'grant', on: !c.granted }); }),
     b('tag', tr('گروه سرور…'), () => groups(tr('گروه سرور'), S.sgroups || [], g => (peers.get(id)?.gids || []).includes(g.id), (g, on) => send({ op: 'group', group: g.id, on }))),
     c.db && !c.bot && b('music', tr('موزیک و ساندبورد…'), () => allowOne(c, at)),
-    b('tag', tr('گروه کانال…'), () => groups(tr('گروه کانال'), S.cgroups || [], g => peers.get(id)?.cg === g.id, (g, on, box) => { for (const x of p.querySelectorAll('.sw')) x.checked = x === box; send({ op: 'channelGroup', group: g.id }); })),
-    c.db && b('key', tr('دسترسی‌های خودش…'), () => { close(); rights('client', c.db, tr('دسترسی‌های {0}', c.name), null, null, c.name); }),
-    c.db && b('key', tr('دسترسی‌هاش توی این کانال…'), () => { close(); const r = S.channels.find(x => x.id === (peers.get(id) || c).channel); if (r) rights('there', c.db, tr('{0} توی {1}', c.name, roomTitle(r)), null, r.id, c.name); }),
-    b('pen', tr('توضیح کنار اسمش'), async () => { close(); const t = await ask(tr('توضیح {0}', c.name), { value: c.desc || '', ok: tr('ذخیره') }); if (t != null) send({ op: 'describe', text: t.trim() }); }),
+    b('tag', tr('نقش توی کانال…'), () => groups(tr('نقش توی کانال'), S.cgroups || [], g => peers.get(id)?.cg === g.id, (g, on, box) => { for (const x of p.querySelectorAll('.sw')) x.checked = x === box; send({ op: 'channelGroup', group: g.id }); })),
+    c.db && b('key', tr('دسترسی‌های شخصی…'), () => { close(); rights('client', c.db, tr('دسترسی‌های {0}', c.name), null, null, c.name); }),
+    c.db && b('key', tr('دسترسی‌های شخصی توی این کانال…'), () => { close(); const r = S.channels.find(x => x.id === (peers.get(id) || c).channel); if (r) rights('there', c.db, tr('{0} توی {1}', c.name, roomTitle(r)), null, r.id, c.name); }),
+    b('pen', tr('توضیح کنار اسم'), async () => { close(); const t = await ask(tr('توضیح {0}', c.name), { value: c.desc || '', ok: tr('ذخیره') }); if (t != null) send({ op: 'describe', text: t.trim() }); }),
     b('flag', tr('شکایت'), async () => { close(); const t = await ask(tr('شکایت از {0}', c.name), { ok: tr('بفرست'), placeholder: tr('چی شده؟') }); if (t?.trim()) send({ op: 'complain', text: t.trim() }); }),
-    b('go', tr('بیرون از کانال'), async () => { close(); const t = await why(tr('{0} از کانال بره بیرون؟', c.name), tr('بندازش بیرون')); if (t != null) send({ op: 'kick', server: false, text: t.trim() }); }, '.del'),
-    b('go', tr('بیرون از سرور'), async () => { close(); const t = await why(tr('{0} از سرور بره بیرون؟', c.name), tr('بندازش بیرون')); if (t != null) send({ op: 'kick', server: true, text: t.trim() }); }, '.del'),
-    b('ban', tr('بن…'), () => { p.replaceChildren(el('h2', { dir: 'auto' }, tr('بن کردن {0}', c.name)), ...BANS.map(([t, secs]) => b('clock', tr(t), async () => { close(); const r = await why(tr('{0} بن شه؟', c.name) + ' ' + tr(t), tr('بنش کن')); if (r != null) send({ op: 'ban', secs, text: r.trim() }); }, '.del'))); place(p, at); }, '.del')].filter(Boolean));
+    b('go', tr('بیرون انداختن از کانال'), async () => { close(); const t = await why(tr('{0} رو از کانال بندازیم بیرون؟', c.name), tr('بنداز بیرون')); if (t != null) send({ op: 'kick', server: false, text: t.trim() }); }, '.del'),
+    b('go', tr('بیرون انداختن از سرور'), async () => { close(); const t = await why(tr('{0} رو از سرور بندازیم بیرون؟', c.name), tr('بنداز بیرون')); if (t != null) send({ op: 'kick', server: true, text: t.trim() }); }, '.del'),
+    b('ban', tr('بن…'), () => { p.replaceChildren(el('h2', { dir: 'auto' }, tr('بن کردن {0}', c.name)), ...BANS.map(([t, secs]) => b('clock', tr(t), async () => { close(); const r = await why(tr('{0} بن بشه؟', c.name) + ' ' + tr(t), tr('بن کن')); if (r != null) send({ op: 'ban', secs, text: r.trim() }); }, '.del'))); place(p, at); }, '.del')].filter(Boolean));
   place(p, at);
 }
 /** Somebody else into another channel, by menu or by dragging the name. The server decides whether you may. */
 async function carry(id, ch, again) {
   const c = peers.get(id); if (!c || c.channel === ch.id) return; if (id === state.me) return enter(ch);
   let password = ch.locked && !again && current?.rooms?.[ch.id] || ''; trying = password ? { c: ch, carry: id } : null;
-  if (ch.locked && !password) { password = await ask(again ? tr('رمز {0} عوض شده', ch.name) : tr('رمز {0}', ch.name), { type: 'password', ok: tr('ببرش') }); if (password == null) return; }
+  if (ch.locked && !password) { password = await ask(again ? tr('رمز {0} عوض شده', ch.name) : tr('رمز {0}', ch.name), { type: 'password', ok: tr('جابه‌جا کن') }); if (password == null) return; }
   const now = stillHere(c); if (!now) return; net({ op: 'move', id: now.id, channel: Number(ch.id), password });
 }
 let dragged = null;
@@ -145,7 +145,7 @@ function dropOn(e, ch) {
   e.ondragover = v => { if (dragged != null) { v.preventDefault(); mark(true); } }; e.ondragleave = () => mark(false);
   e.ondrop = v => { v.preventDefault(); mark(false); const id = dragged; undrag(); if (id != null) carry(id, ch); };
 }
-function onInfo(i) { const e = $('#cinfo'); if (e && i.id === infoOf) e.textContent = [i.ping != null && tr('پینگ {0}', fa(Math.round(i.ping))), i.time != null && tr('{0} اینجاست', span(i.time)), i.idle > 60 && tr('{0} ساکته', span(i.idle)), i.ip].filter(Boolean).join(' · '); }
+function onInfo(i) { const e = $('#cinfo'); if (e && i.id === infoOf) e.textContent = [i.ping != null && tr('پینگ {0}', fa(Math.round(i.ping))), i.time != null && tr('{0} هست که این‌جاست', span(i.time)), i.idle > 60 && tr('{0} هست که ساکته', span(i.idle)), i.ip].filter(Boolean).join(' · '); }
 
 /* ---------- bug report ---------- */
 const REPO = 'https://github.com/artechio/vox-io';
@@ -161,10 +161,10 @@ async function report() {
     // Asked for once more: nearly every report is about how somebody sounds, and the log cannot say that.
     if (!voice.has() && !asked) { asked = true; voice.beg(); send.textContent = tr('بدون صدا بفرست'); return; }
     send.disabled = true; const go = send; const ok = await call('report_send', { what: what.value.trim() || (voice.has() ? 'No words, only a voice sample' : 'No words, only the log'), text: log.value.trim(), voice: voice.has() }).catch(() => false); if (go.isConnected && d.open) d.close(); // it may take a while, and another question may stand there
-    toast(tr(ok ? 'فرستاده شد. دمت گرم!' : 'الان نرفت؛ نگهش داشتم و خودم دوباره می‌فرستم'));
-  } }, el('h2', {}, tr('گزارش باگ')), voice, el('label.fl', {}, tr('چی شد؟ (اگه خواستی)'), what), el('label.fl', {}, tr('لاگ برنامه'), log),
-    el('p.hint', {}, tr('فقط سازنده‌ی برنامه می‌بیندش. آدرس‌ها و اسم‌ها رو برداشتیم؛ خودت هم یه نگاه بنداز.')),
-    el('.acts', {}, send, el('button.text', { type: 'button', title: tr('اون‌جا همه می‌بیننش'), onclick: () => { what.required = true; const ok = what.reportValidity(); what.required = false; if (ok) public_(); } }, tr('توی گیت‌هاب')), el('button.text', { type: 'button', onclick: () => copy(full()) }, tr('کپی')), el('button.text', { type: 'button', onclick: () => call('open_log') }, tr('فایل لاگ')), el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال')))));
+    toast(tr(ok ? 'فرستاده شد. ممنون!' : 'الان فرستاده نشد. نگهش می‌دارم و بعداً خودم دوباره می‌فرستم'));
+  } }, el('h2', {}, tr('گزارش باگ')), voice, el('label.fl', {}, tr('چی شد؟ (اگه خواستی بنویس)'), what), el('label.fl', {}, tr('لاگ برنامه'), log),
+    el('p.hint', {}, tr('فقط سازنده‌ی برنامه این گزارش رو می‌بینه. آدرس‌ها و اسم‌ها رو حذف کردیم، ولی خودت هم یه نگاه بنداز.')),
+    el('.acts', {}, send, el('button.text', { type: 'button', title: tr('توی گیت‌هاب همه می‌تونن ببیننش'), onclick: () => { what.required = true; const ok = what.reportValidity(); what.required = false; if (ok) public_(); } }, tr('ثبت توی گیت‌هاب')), el('button.text', { type: 'button', onclick: () => copy(full()) }, tr('کپی')), el('button.text', { type: 'button', onclick: () => call('open_log') }, tr('فایل لاگ')), el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال')))));
   async function public_() {
     await copy(full());
     // Windows cuts very long links, so the log itself travels by clipboard.
@@ -184,7 +184,7 @@ function voiceBox(d) {
   function put(s, t) {
     clearInterval(clock); clearTimeout(hush); state = box.dataset.s = s; const label = tr({ idle: 'ضبط کن', rec: 'داره ضبط می‌کنه', done: 'گوش بده', play: 'داره پخش می‌شه' }[s]);
     main.replaceChildren(s === 'rec' ? el('b') : svg(s === 'idle' ? I.mic : I.play)); main.ariaLabel = main.title = label; main.disabled = s === 'rec' || s === 'play'; again.hidden = drop.hidden = s !== 'done';
-    if (s === 'idle') clear(); time.textContent = tr('{0} ثانیه', fa(SECS)); say.textContent = t || tr({ idle: 'دکمه رو بزن و هشت ثانیه عادی حرف بزن', rec: 'عادی حرف بزن…', done: 'ضبط شد؛ با گزارش می‌ره', play: 'صدات این شکلیه' }[s]);
+    if (s === 'idle') clear(); time.textContent = tr('{0} ثانیه', fa(SECS)); say.textContent = t || tr({ idle: 'دکمه رو بزن و هشت ثانیه عادی حرف بزن', rec: 'عادی حرف بزن…', done: 'ضبط شد؛ همراه گزارش فرستاده می‌شه', play: 'صدات این شکلیه' }[s]);
   }
   /** Every bar in its turn, over the eight seconds. */
   const run = f => { const t0 = performance.now(); let done = 0; clock = setInterval(() => { const at = (performance.now() - t0) / 1000; while (done < N && done <= at / SECS * N) f(bars[done++]); time.textContent = tr('{0} ثانیه', fa(Math.max(1, Math.ceil(SECS - at)))); }, 60); };
@@ -205,8 +205,8 @@ async function lookForTrouble() {
   if (!prefs.send) {
     while (document.querySelector('dialog[open]')) await new Promise(r => setTimeout(r, 1000));
     const d = $('#dlg'); let say = null; const answer = v => () => { say = v; d.close(); };
-    d.replaceChildren(el('form', { onsubmit: e => { e.preventDefault(); answer(true)(); } }, el('h2', {}, tr('دفعه‌ی قبل یه مشکلی پیش اومد')), el('p.askp', {}, tr('گزارشش رو برای سازنده‌ی برنامه بفرستم تا درستش کنه؟ از این به بعد هم خودش می‌ره.')),
-      el('p.hint', {}, tr('اسم‌ها، آدرس سرورها و چت‌ها توش نیست. از تنظیمات، هویت و امنیت، خاموش می‌شه.')), el('details', {}, el('summary', {}, tr('ببین چی می‌ره')), el('textarea.mono', { rows: 9, dir: 'ltr', readOnly: true, value: [...t.what, '', t.text].join('\n') })),
+    d.replaceChildren(el('form', { onsubmit: e => { e.preventDefault(); answer(true)(); } }, el('h2', {}, tr('دفعه‌ی قبل یه مشکلی پیش اومد')), el('p.askp', {}, tr('گزارش این مشکل رو برای سازنده‌ی برنامه بفرستم تا درستش کنه؟ از این به بعد هم گزارش‌ها خودکار فرستاده می‌شن.')),
+      el('p.hint', {}, tr('این گزارش اسم، آدرس سرور و چت نداره. از تنظیمات، بخش هویت و امنیت، می‌تونی خاموشش کنی.')), el('details', {}, el('summary', {}, tr('ببین چی فرستاده می‌شه')), el('textarea.mono', { rows: 9, dir: 'ltr', readOnly: true, value: [...t.what, '', t.text].join('\n') })),
       el('.acts', {}, el('button.go', {}, tr('بفرست')), el('button.text', { type: 'button', onclick: answer(false) }, tr('نه، هیچ‌وقت')))));
     d.showModal(); await new Promise(r => { d.onclose = r; }); if (say == null) return; prefs.send = say; save(); if (!say) { call('trouble_off').catch(() => {}); return; }
   }
@@ -225,18 +225,18 @@ async function openSettings() {
   const own = (o, k, f) => el('input.sw', { type: 'checkbox', checked: o[k], onchange: e => { o[k] = e.target.checked; save(); f?.(o[k]); } });
   const gain = (k, max, f) => { const out = el('output', {}, pct(Math.round(a[k] * 100))); return el('.row', {}, el('input', { type: 'range', min: 0, max, step: .05, value: a[k], oninput: e => { setAudio({ [k]: +e.target.value }); out.textContent = pct(Math.round(e.target.value * 100)); f?.(); } }), out); };
   const btn = (t, f, c = '.text') => el('button' + c, { type: 'button', onclick: f }, t), again = () => { d.close(); openSettings(); };
-  const test = btn(tr('صدای خودم رو بشنوم'), () => { testing = !testing; call('monitor', { on: testing }); test.textContent = testing ? tr('بسه') : tr('صدای خودم رو بشنوم'); });
+  const test = btn(tr('صدای خودم رو بشنوم'), () => { testing = !testing; call('monitor', { on: testing }); test.textContent = testing ? tr('توقف') : tr('صدای خودم رو بشنوم'); });
   const TAB_ICONS = { sound: 'mic', voice: 'wave', notify: 'bell', look: 'look', safe: 'guard', over: 'layer', keys: 'keys' };
   const TABS = {
-    sound: ['صدا و میکروفون', () => [[checkGroup(() => { const y = page.scrollTop; show(cfgTab); page.scrollTop = y; }, () => { testing = false; test.textContent = tr('صدای خودم رو بشنوم'); }), group(tr('میکروفون'), el('canvas', { id: 'gwave', ariaHidden: 'true' }), field(tr('دستگاه'), list('input', dev.input)), standLine('input'), noMic(), field(tr('بلندی'), gain('mic_gain', 2)), el('.f', {}, el('span', {}, tr('کی باز بشه')), modeSeg()), gateRow(), el('div', {}, test))],
-      [group(tr('خروجی صدا'), field(tr('دستگاه'), list('output', dev.output)), standLine('output'), field(tr('بلندی بقیه'), gain('out_gain', 2, drawVol)), field(tr('حذف نویز بقیه'), sw('clean_in')), field(tr('حذف اکوی بقیه'), sw('undo_in')), field(tr('موزیک بات‌ها'), sw('hear_music')), field(tr('ساندبورد بقیه'), sw('hear_fx')), field(tr('موزیک موقع حرف کم شه'), sw('duck')), field(tr('هرکی از یه طرف'), sw('place')), el('p.hint', {}, tr('هر نفر رو یه کم چپ یا راست می‌شنوی. با هدفون معلومه.'))),
+    sound: ['صدا و میکروفون', () => [[checkGroup(() => { const y = page.scrollTop; show(cfgTab); page.scrollTop = y; }, () => { testing = false; test.textContent = tr('صدای خودم رو بشنوم'); }), group(tr('میکروفون'), el('canvas', { id: 'gwave', ariaHidden: 'true' }), field(tr('دستگاه'), list('input', dev.input)), standLine('input'), noMic(), field(tr('بلندی'), gain('mic_gain', 2)), el('.f', {}, el('span', {}, tr('باز شدن میکروفون')), modeSeg()), gateRow(), el('div', {}, test))],
+      [group(tr('خروجی صدا'), field(tr('دستگاه'), list('output', dev.output)), standLine('output'), field(tr('بلندی صدای بقیه'), gain('out_gain', 2, drawVol)), field(tr('حذف نویز بقیه'), sw('clean_in')), field(tr('حذف اکوی بقیه'), sw('undo_in')), field(tr('موزیک بات‌ها'), sw('hear_music')), field(tr('ساندبورد بقیه'), sw('hear_fx')), field(tr('کم شدن موزیک موقع حرف زدن'), sw('duck')), field(tr('صدای هر نفر از یه طرف'), sw('place')), el('p.hint', {}, tr('صدای هر نفر رو یه کم از چپ یا راست می‌شنوی. فقط با هدفون معلوم می‌شه.'))),
         group(tr('تمیز کردن صدا'), el('.f', {}, el('span', {}, tr('حذف نویز')), seg(a.noise, [['off', tr('خاموش')], ['normal', tr('معمولی')], ['strong', tr('قوی')]], v => setAudio({ noise: v }))), field(tr('حذف اکو'), sw('echo')), field(tr('یکسان کردن بلندی'), sw('agc')), field(tr('صدای استودیویی'), sw('studio')), el('p.hint', {}, tr('صدات رو شفاف و یکدست می‌کنه. با «صدای خودم رو بشنوم» امتحانش کن.')))]]],
     voice: ['صدای من', () => [[cmdGroup(vs, sw)], [morphGroup(test), enterGroup(), voiceGroup(vs, sw)]]],
-    notify: ['اعلان‌ها', () => [[noteList()], [noteMode(), backGroup(own), lookGroup(own), group(tr('اعلان ویندوز'), field(tr('نشون بده'), own(prefs.notify, 'win')), el('p.hint', {}, tr('وقتی توی یه برنامه‌ی دیگه‌ای، گوشه‌ی صفحه میاد. متن پیام هم توشه.')), el('div', {}, btn(tr('امتحانش کن'), () => winNote('Vox I/O', tr('اعلان‌ها این شکلی میان.'), null))))]]],
-    look: ['ظاهر و زبان', () => [[themeGroup()], [group(tr('زبان'), seg(lang, [['en', 'English'], ['fa', 'فارسی']], v => { setLang(v); again(); })), group(tr('جای سرورها'), seg(prefs.rail, [['left', tr('چپ')], ['right', tr('راست')]], v => { prefs.rail = root.dataset.rail = v; save(); drawTiles(false); })), group(tr('بنر سرور'), field(tr('نشون بده'), own(prefs, 'banner', () => { drawBanner(); drawHostBtn(); })), el('p.hint', {}, tr('عکسیه که مدیر سرور گذاشته و از سایت خودش میاد.'))), shutGroup()]]],
+    notify: ['اعلان‌ها', () => [[noteList()], [noteMode(), backGroup(own), lookGroup(own), group(tr('اعلان ویندوز'), field(tr('نشون بده'), own(prefs.notify, 'win')), el('p.hint', {}, tr('وقتی توی یه برنامه‌ی دیگه باشی، اعلان با متن پیام گوشه‌ی صفحه میاد.')), el('div', {}, btn(tr('امتحانش کن'), () => winNote('Vox I/O', tr('اعلان‌ها این شکلی میان.'), null))))]]],
+    look: ['ظاهر و زبان', () => [[themeGroup()], [group(tr('زبان'), seg(lang, [['en', 'English'], ['fa', 'فارسی']], v => { setLang(v); again(); })), group(tr('جای سرورها'), seg(prefs.rail, [['left', tr('چپ')], ['right', tr('راست')]], v => { prefs.rail = root.dataset.rail = v; save(); drawTiles(false); })), group(tr('بنر سرور'), field(tr('نشون بده'), own(prefs, 'banner', () => { drawBanner(); drawHostBtn(); })), el('p.hint', {}, tr('این عکس رو مدیر سرور گذاشته و از سایت خودش میاد.'))), shutGroup()]]],
     safe: ['هویت و امنیت', () => [[faceGroup(btn), identityGroup(btn)], [secretGroup(own, btn)]]],
     over: ['روی بازی', () => overTab(own)],
-    keys: ['کلید و بازی', () => [[group(tr('کلیدها'), ...Object.entries(VK).map(([k, t]) => el('.f', {}, el('span', {}, tr(t)), el('div', {}, keyBtn(k)))), el('p.hint', {}, tr('توی بازی هم کار می‌کنن. Backspace کلید رو پاک می‌کنه.')))],
+    keys: ['کلید و بازی', () => [[group(tr('کلیدها'), ...Object.entries(VK).map(([k, t]) => el('.f', {}, el('span', {}, tr(t)), el('div', {}, keyBtn(k)))), el('p.hint', {}, tr('کلیدها توی بازی هم کار می‌کنن. برای پاک کردن هر کلید، Backspace رو بزن.')))],
       [group(tr('بازی'), field(tr('نشون بده'), own(prefs, 'game', on => call('show_game', { on }))), el('p.hint', {}, tr('اسم بازیت رو کسایی می‌بینن که Vox I/O دارن.')))]]],
   };
   const page = el('.body'), nav = el('.tabs', { role: 'tablist' });
@@ -252,10 +252,10 @@ function themeGroup() {
 }
 function noteList() {
   const n = prefs.notify;
-  return group(tr('کی خبرت کنه؟'), ...NOTES.map(([id, t]) => el('.f.note-row', {}, el('span', {}, tr(t)), el('button.text', { type: 'button', ariaLabel: tr('امتحان {0}', tr(t)), onclick: () => { const off = n.off; n.off = []; const m = n.mode; if (m === 'off') n.mode = 'sound'; ring(id, tr(t)); n.off = off; n.mode = m; } }, tr('بشنو')), el('input.sw', { type: 'checkbox', ariaLabel: tr(t), checked: !n.off.includes(id), onchange: e => { n.off = n.off.filter(x => x !== id); if (!e.target.checked) n.off.push(id); save(); } }))));
+  return group(tr('کدوم اعلان‌ها بیاد؟'), ...NOTES.map(([id, t]) => el('.f.note-row', {}, el('span', {}, tr(t)), el('button.text', { type: 'button', ariaLabel: tr('امتحان {0}', tr(t)), onclick: () => { const off = n.off; n.off = []; const m = n.mode; if (m === 'off') n.mode = 'sound'; ring(id, tr(t)); n.off = off; n.mode = m; } }, tr('بشنو')), el('input.sw', { type: 'checkbox', ariaLabel: tr(t), checked: !n.off.includes(id), onchange: e => { n.off = n.off.filter(x => x !== id); if (!e.target.checked) n.off.push(id); save(); } }))));
 }
 function noteMode() {
-  const n = prefs.notify, box = el('fieldset'), draw = () => { const vs = voices(); box.replaceChildren(...[el('h3', {}, tr('چطوری؟')), seg(n.mode, [['sound', tr('با صدا')], ['voice', tr('با حرف')], ['off', tr('هیچی')]], v => { n.mode = v; save(); draw(); }),
+  const n = prefs.notify, box = el('fieldset'), draw = () => { const vs = voices(); box.replaceChildren(...[el('h3', {}, tr('چطور خبر بده؟')), seg(n.mode, [['sound', tr('با صدا')], ['voice', tr('با گفتار')], ['off', tr('هیچی')]], v => { n.mode = v; save(); draw(); }),
     n.mode === 'voice' && (vs.length ? field(tr('گوینده'), el('select', { onchange: e => { n.voice = e.target.value; save(); ring('pm', tr('پیام خصوصی')); } }, vs.map(v => el('option', { value: v.name, selected: v.name === n.voice }, v.name.replace(/^Microsoft /, '').replace(/ - .*/, ''))))) : el('p.hint', {}, tr('ویندوزت گوینده نداره؛ به‌جاش صدا پخش می‌شه.'))),
     n.mode !== 'off' && field(tr('بلندی'), el('input', { type: 'range', min: 0, max: 1, step: .05, value: n.volume, oninput: e => { n.volume = +e.target.value; save(); }, onchange: () => ring('pm', tr('پیام خصوصی')) })),
     n.mode !== 'off' && field(tr('وقتی صدای بقیه قطعه'), seg(n.deaf, [[false, tr('فقط مهم‌ها')], [true, tr('همه')]], v => { n.deaf = v; save(); }))].filter(Boolean)); };
@@ -265,17 +265,17 @@ function identityGroup(btn) {
   const box = el('fieldset'), run = async (act, id = '', name = '') => { try { ids = await call('identity', { act, id, name }) || ids; } catch { toast(tr('تنظیمات ذخیره نشد')); } draw(); };
   const draw = () => box.replaceChildren(el('h3', {}, tr('هویت‌ها')), el('p.hint', {}, tr('سرور تو رو با هویتت می‌شناسه، نه با اسمت. اگه توی تیم‌اسپیک مدیری، هویتت رو از اون‌جا بیار تا دسترسی‌هات هم بیاد.')),
     ...ids.list.map(i => { const def = i.id === ids.default; return el('.idn', {}, el('div', {}, el('b', { dir: 'auto' }, i.name), el('small', { dir: 'ltr' }, i.uid), el('small', {}, tr('سطح امنیت {0}', fa(i.level)) + (def ? ' · ' + tr('پیش‌فرض') : ''))), el('.acts', {},
-      def ? '' : btn(tr('پیش‌فرض شه'), () => run('default', i.id)), btn(tr('تغییر اسم'), async () => { const n = await ask(tr('اسم هویت'), { value: i.name }); if (n?.trim()) run('rename', i.id, n.trim()); }),
-      btn(tr('خروجی'), async () => { if (await ask(tr('هرکی این فایل رو داشته باشه می‌تونه جای تو وصل شه. فقط برای خودت نگهش دار.'), { confirm: true, ok: tr('ذخیره') }) && await call('identity_export', { id: i.id }).catch(() => false)) toast(tr('ذخیره شد')); }),
-      ids.list.length > 1 ? btn(tr('حذف'), async () => { if (await ask(tr('هویت «{0}» پاک شه؟ دسترسی‌هاش برنمی‌گرده.', i.name), { confirm: true, ok: tr('پاک کن') })) run('remove', i.id); }, '.text.del') : '')); }),
-    el('.acts', {}, btn(tr('آوردن از فایل'), async () => { const n = ids.list.length; try { ids = await call('identity_import') || ids; if (ids.list.length > n) toast(tr('هویت اضافه شد')); } catch (e) { toast(e === 'already here' ? tr('این هویت رو داری') : tr('این فایل هویت نیست')); } draw(); }, '.key'), btn(tr('هویت تازه'), async () => { const n = await ask(tr('اسم هویت'), { ok: tr('بساز') }); if (n?.trim()) run('create', '', n.trim()); })),
-    el('p.hint', {}, tr('توی تیم‌اسپیک: Tools، بعد Identities، راست‌کلیک روی هویتت، Export.')));
+      def ? '' : btn(tr('پیش‌فرض کن'), () => run('default', i.id)), btn(tr('تغییر اسم'), async () => { const n = await ask(tr('اسم هویت'), { value: i.name }); if (n?.trim()) run('rename', i.id, n.trim()); }),
+      btn(tr('خروجی'), async () => { if (await ask(tr('هر کسی این فایل رو داشته باشه، می‌تونه به‌جای تو وصل بشه. فقط پیش خودت نگهش دار.'), { confirm: true, ok: tr('ذخیره') }) && await call('identity_export', { id: i.id }).catch(() => false)) toast(tr('ذخیره شد')); }),
+      ids.list.length > 1 ? btn(tr('حذف'), async () => { if (await ask(tr('هویت «{0}» پاک بشه؟ دسترسی‌های این هویت دیگه برنمی‌گرده.', i.name), { confirm: true, ok: tr('پاک کن') })) run('remove', i.id); }, '.text.del') : '')); }),
+    el('.acts', {}, btn(tr('آوردن از فایل'), async () => { const n = ids.list.length; try { ids = await call('identity_import') || ids; if (ids.list.length > n) toast(tr('هویت اضافه شد')); } catch (e) { toast(e === 'already here' ? tr('این هویت رو از قبل داری') : tr('این فایل، فایل هویت نیست')); } draw(); }, '.key'), btn(tr('هویت تازه'), async () => { const n = await ask(tr('اسم هویت'), { ok: tr('بساز') }); if (n?.trim()) run('create', '', n.trim()); })),
+    el('p.hint', {}, tr('توی تیم‌اسپیک از منوی Tools برو به Identities، روی هویتت راست‌کلیک کن و Export رو بزن.')));
   draw(); return box;
 }
-const notGone = () => toast(tr('یه فایل پاک نشد؛ یه کم بعد دوباره بزن'));
+const notGone = () => toast(tr('یه فایل پاک نشد. چند لحظه دیگه دوباره امتحان کن'));
 function secretGroup(own, btn) {
   const wipeAll = (q, f) => async () => { if (await ask(q, { confirm: true, ok: tr('پاک کن') })) { for (const s of prefs.servers) f(s); save(); drawSaved(); drawServers(); toast(tr('پاک شد')); } };
-  return group(tr('رمزها و ردپا'), field(tr('رمز کانال‌ها یادش بمونه'), own(prefs, 'keepRooms', on => { if (!on) { for (const s of prefs.servers) delete s.rooms; save(); } })), field(tr('چت‌ها یادش بمونه'), own(prefs, 'keepChat', on => { if (on) { if (state) loadChats(); } else { past = null; forgetChats().catch(notGone); } })), el('p.hint', {}, tr('رمزها و چت‌ها فقط روی همین کامپیوترن و با حساب ویندوزت قفل می‌شن.')),
-    field(tr('گزارش مشکل‌ها خودش بره'), own(prefs, 'send', on => { if (!on) call('trouble_off').catch(() => {}); })), el('p.hint', {}, tr('هر وقت مشکلی پیش بیاد، دفعه‌ی بعد گزارشش برای سازنده‌ی برنامه می‌ره؛ بدون اسم، آدرس و چت.')),
-    el('.acts', {}, btn(tr('پاک کردن رمز کانال‌ها'), wipeAll(tr('رمز همه‌ی کانال‌ها پاک شه؟'), s => { delete s.rooms; })), btn(tr('پاک کردن چت‌ها'), async () => { if (await ask(tr('چت‌های همه‌ی سرورها پاک شه؟'), { confirm: true, ok: tr('پاک کن') })) await forgetChats(true).then(() => toast(tr('پاک شد')), notGone); }), btn(tr('پاک کردن رمز سرورها'), wipeAll(tr('رمز همه‌ی سرورها پاک شه؟'), s => { s.password = ''; })), btn(tr('پاک کردن آیکن سرورها'), wipeAll(tr('آیکن همه‌ی سرورها پاک شه؟'), s => { delete s.icon; }))));
+  return group(tr('رمزها و سابقه'), field(tr('ذخیره‌ی رمز کانال‌ها'), own(prefs, 'keepRooms', on => { if (!on) { for (const s of prefs.servers) delete s.rooms; save(); } })), field(tr('ذخیره‌ی چت‌ها'), own(prefs, 'keepChat', on => { if (on) { if (state) loadChats(); } else { past = null; forgetChats().catch(notGone); } })), el('p.hint', {}, tr('رمزها و چت‌ها فقط روی همین کامپیوترن و با حساب ویندوزت قفل می‌شن.')),
+    field(tr('فرستادن خودکار گزارش مشکل‌ها'), own(prefs, 'send', on => { if (!on) call('trouble_off').catch(() => {}); })), el('p.hint', {}, tr('اگه مشکلی پیش بیاد، دفعه‌ی بعد که برنامه رو باز کنی گزارشش برای سازنده‌ی برنامه فرستاده می‌شه؛ بدون اسم، آدرس و چت.')),
+    el('.acts', {}, btn(tr('پاک کردن رمز کانال‌ها'), wipeAll(tr('رمز همه‌ی کانال‌ها پاک بشه؟'), s => { delete s.rooms; })), btn(tr('پاک کردن چت‌ها'), async () => { if (await ask(tr('چت‌های همه‌ی سرورها پاک بشه؟'), { confirm: true, ok: tr('پاک کن') })) await forgetChats(true).then(() => toast(tr('پاک شد')), notGone); }), btn(tr('پاک کردن رمز سرورها'), wipeAll(tr('رمز همه‌ی سرورها پاک بشه؟'), s => { s.password = ''; })), btn(tr('پاک کردن آیکن سرورها'), wipeAll(tr('آیکن همه‌ی سرورها پاک بشه؟'), s => { delete s.icon; }))));
 }

@@ -17,9 +17,9 @@ const ownGroup = (k, w) => (state?.sgroups || []).filter(g => g.name === OWN[k][
 const ownRule = (k, who) => ['no', 'yes'].find(w => ownGroup(k, w).some(g => who?.gids?.includes(g.id))) || null;
 const may = (k, ch, who) => { const o = ownRule(k, who); if (o) return o === 'yes'; const l = ruleOf(state?.channels.find(c => c.id === ch))[k]; return !l || !!who?.gids?.some(g => l.includes(g)); };
 const mayHere = (k, ch = mine()?.channel) => !state || may(k, ch, mine());
-const noBots = () => toast(tr(ownRule('m', mine()) === 'no' ? 'مدیر بات موزیک رو برای تو بسته' : 'مدیر بات موزیک رو توی این کانال بسته'));
-const noPads = () => toast(tr(ownRule('b', mine()) === 'no' ? 'مدیر ساندبورد رو برای تو بسته' : 'مدیر ساندبورد رو توی این کانال بسته'));
-const ownSaid = c => ['m', 'b'].map(k => { const o = ownRule(k, c); return o && tr(k === 'm' ? o === 'yes' ? 'همه‌جا بات موزیک میاره' : 'اجازه‌ی بات موزیک نداره' : o === 'yes' ? 'همه‌جا ساندبورد می‌زنه' : 'اجازه‌ی ساندبورد نداره'); }).filter(Boolean).join(tr('، '));
+const noBots = () => toast(tr(ownRule('m', mine()) === 'no' ? 'به خواست مدیر، بات موزیک برای تو بسته‌ست' : 'به خواست مدیر، بات موزیک توی این کانال بسته‌ست'));
+const noPads = () => toast(tr(ownRule('b', mine()) === 'no' ? 'به خواست مدیر، ساندبورد برای تو بسته‌ست' : 'به خواست مدیر، ساندبورد توی این کانال بسته‌ست'));
+const ownSaid = c => ['m', 'b'].map(k => { const o = ownRule(k, c); return o && tr(k === 'm' ? o === 'yes' ? 'همه‌جا اجازه‌ی بات موزیک داره' : 'اجازه‌ی بات موزیک نداره' : o === 'yes' ? 'همه‌جا اجازه‌ی ساندبورد داره' : 'اجازه‌ی ساندبورد نداره'); }).filter(Boolean).join(tr('، '));
 const ruleSaid = c => { const r = ruleOf(c); return [r.m && tr(r.m.length ? 'بات موزیک فقط برای بعضی گروه‌ها' : 'بدون بات موزیک'), r.b && tr(r.b.length ? 'ساندبورد فقط برای بعضی گروه‌ها' : 'بدون ساندبورد')].filter(Boolean).join(tr('، ')); };
 
 /** Looked at with every state. Our own bot goes; what others send against the rule is not heard here. */
@@ -50,7 +50,7 @@ function allowPage(c) {
     const f = {}; for (const k of ['m', 'b']) { const l = [...how[k + 'on']].filter(id => groups.some(g => g.id === id)); if (how[k] === 'some' && !l.length) return toast(tr('گروهی انتخاب نشده')); f[k] = how[k] === 'all' ? null : how[k] === 'none' ? [] : l; }
     const now = state?.channels.find(x => x.id === c.id); if (!now) return $('#dlg').close(); go.disabled = true; const ok = await desk({ do: 'edit', channel: Number(c.id), form: { rule: ruleText(now.rule, f) } }); go.disabled = false; if (ok && page.on()) { $('#dlg').close(); toast(tr('ذخیره شد')); }
   } }, tr('ذخیره')); shut.className = 'text'; foot.prepend(go);
-  page.fill(part('m', 'کی می‌تونه بات موزیک بیاره؟'), part('b', 'کی می‌تونه ساندبورد بزنه؟'), el('p.hint', {}, tr('این فقط روی Vox I/O کار می‌کنه. کسی که برنامه‌ی دیگه‌ای داره جلوش گرفته نمی‌شه.')));
+  page.fill(part('m', 'چه کسایی می‌تونن بات موزیک بیارن؟'), part('b', 'چه کسایی می‌تونن از ساندبورد استفاده کنن؟'), el('p.hint', {}, tr('این قانون فقط توی Vox I/O کار می‌کنه و جلوی کسی رو که با برنامه‌ی دیگه‌ای وصله نمی‌گیره.')));
 }
 
 /** The same for one person, in the menu of admins. The group is made when it is needed for the first time. */
@@ -58,7 +58,7 @@ let owning = false, ownPage = null;
 function allowOne(c, at) {
   const p = $('#pop'), now = () => peers.get(c.id)?.uid === c.uid ? peers.get(c.id) : c;
   const part = (k, t) => { const s = seg(ownRule(k, now()) || 'room', [['room', tr('طبق کانال')], ['yes', tr('همه‌جا')], ['no', tr('هیچ‌جا')]], async v => { const had = p.contains(document.activeElement); for (const b of p.querySelectorAll('.seg button')) b.disabled = true; await setOwn(now(), k, v === 'room' ? null : v); const mine = s.isConnected; ownPage?.(); if (had && mine) p.querySelectorAll('.own .seg')[k === 'm' ? 0 : 1]?.querySelector('[aria-pressed=true]')?.focus({ preventScroll: true }); }); s.ariaLabel = tr(t); return el('.own', {}, el('span', {}, tr(t)), s); };
-  p.replaceChildren(el('h2', { dir: 'auto' }, c.name), part('m', 'بات موزیک'), part('b', 'ساندبورد'), el('p', {}, tr(c.vox ? 'توی کل سرور، حتی اگه کانال چیز دیگه‌ای بگه.' : 'فقط روی Vox I/O کار می‌کنه، و این آدم الان با برنامه‌ی دیگه‌ایه.'))); if (owning) for (const b of p.querySelectorAll('.seg button')) b.disabled = true; place(p, at);
+  p.replaceChildren(el('h2', { dir: 'auto' }, c.name), part('m', 'بات موزیک'), part('b', 'ساندبورد'), el('p', {}, tr(c.vox ? 'توی کل سرور کار می‌کنه، حتی اگه قانون کانال چیز دیگه‌ای باشه.' : 'این فقط با Vox I/O کار می‌کنه، ولی این فرد الان با برنامه‌ی دیگه‌ای وصله.'))); if (owning) for (const b of p.querySelectorAll('.seg button')) b.disabled = true; place(p, at);
   // Drawn again when a change is through, also one begun in the menu of somebody else.
   const head = p.firstChild; ownPage = () => { if (head.isConnected && p.matches(':popover-open')) allowOne(c, at); };
 }

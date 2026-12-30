@@ -18,7 +18,7 @@ async function setMini(on) {
 }
 function buildMini() {
   const b = (cls, d, label, f) => el('button' + cls, { type: 'button', ariaLabel: label, title: label, onclick: f }, svg(d)), o = prefs.mini;
-  const pin = b('.pin', I.pin, tr('همیشه رو بمونه'), () => { o.pin = !o.pin; pin.ariaPressed = String(o.pin); save(); call('win_mini', { on: true, pin: o.pin, at: null }); }); pin.ariaPressed = String(o.pin);
+  const pin = b('.pin', I.pin, tr('موندن روی همه‌ی پنجره‌ها'), () => { o.pin = !o.pin; pin.ariaPressed = String(o.pin); save(); call('win_mini', { on: true, pin: o.pin, at: null }); }); pin.ariaPressed = String(o.pin);
   const vol = el('input', { type: 'range', min: 0, max: 2, step: .05, value: prefs.audio.out_gain, ariaLabel: tr('بلندی صدای بقیه'), title: tr('بلندی صدای بقیه'), oninput: () => { const v = $('#vol input'); v.value = vol.value; v.oninput({ target: v }); } });
   $('#mini').replaceChildren(
     el('.mtop', {}, el('b', { dir: 'auto' }), el('span.mn'), pin, b('.big', I.grow, tr('پنجره‌ی کامل'), () => setMini(false)), b('.shut', I.x, tr('بستن'), () => call('win', { act: 'close' }))),
@@ -63,4 +63,4 @@ async function drawTray() {
   await call('tray', { hide, look: { tip: ['Vox I/O', state?.server, state && muted && tr('میکروفون بسته')].filter(Boolean).join('\n').slice(0, 120), open: tr('باز کن'), mini: tr('پنجره‌ی کوچیک'), mute: tr('بستن میکروفون'), deaf: tr('قطع صدای بقیه'), quit: tr('خروج'), muted, deafened: deaf, icon: trayIcon() } }).catch(() => {});
   trayOut = false; drawTray();
 }
-const shutGroup = () => group(tr('دکمه‌ی بستن'), seg(prefs.shut, [['quit', tr('خارج شو')], ['tray', tr('برو کنار ساعت')]], v => { prefs.shut = v; save(); drawTray(); }), el('p.hint', {}, tr('کنار ساعت که بره وصل می‌مونه و میکروفونت هم کار می‌کنه. برای خروج روی آیکنش کلیک راست کن.')));
+const shutGroup = () => group(tr('دکمه‌ی بستن'), seg(prefs.shut, [['quit', tr('خروج از برنامه')], ['tray', tr('رفتن کنار ساعت')]], v => { prefs.shut = v; save(); drawTray(); }), el('p.hint', {}, tr('وقتی برنامه کنار ساعته، وصل می‌مونی و میکروفونت هم کار می‌کنه. برای خروج، روی آیکن برنامه راست‌کلیک کن.')));

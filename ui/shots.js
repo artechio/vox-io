@@ -15,13 +15,13 @@ const shotsIn = t => [...t.matchAll(SHOTS)].map(m => shotOf(m[1])).filter(Boolea
 /** What is left of the text without its pictures. */
 const noShots = t => t.replace(SHOTS, (all, l) => shotOf(l) ? '' : all).trim();
 function getShot(s) { if (!state || shots.get(s.key)?.url || shots.get(s.key)?.wait) return; shots.set(s.key, { wait: true }); net({ op: 'look', key: s.key, channel: Number(s.channel), path: s.path, password: passOf(s.channel) }); }
-const shotWhy = c => c === 'port' ? tr('پورت فایل سرور جواب نمی‌ده؛ مدیرش باید بازش کنه (معمولاً {0})', fa(30033)) : /perm/i.test(c) ? tr('این سرور اجازه‌ی فایل بهت نداده') : /quota|space/i.test(c) ? tr('جای فایل سرور پره') : c === 'moved' ? tr('کانالت عوض شد؛ عکس نرفت') : c === 'ChannelInvalidPassword' ? tr('رمز کانال اشتباهه') : tr('عکس نرسید');
+const shotWhy = c => c === 'port' ? tr('پورت فایل سرور جواب نمی‌ده. مدیر سرور باید بازش کنه (معمولاً {0})', fa(30033)) : /perm/i.test(c) ? tr('این سرور اجازه‌ی کار با فایل‌ها رو بهت نداده') : /quota|space/i.test(c) ? tr('فضای فایل‌های سرور پره') : c === 'moved' ? tr('کانالت عوض شد و عکس فرستاده نشد') : c === 'ChannelInvalidPassword' ? tr('رمز کانال اشتباهه') : tr('عکس نرسید');
 function fillShot(b) {
   const h = shots.get(b.dataset.key) || {}; b.classList.toggle('in', !!h.url);
-  if (h.url) b.replaceChildren(el('img', { src: h.url, alt: tr('عکس'), draggable: false, onload: () => { const l = $('#log'); if (b.stick) { b.stick = false; l.scrollTop = l.scrollHeight; } } })); else b.replaceChildren(el('span', {}, h.gone ? tr('این عکس پاک شده') : h.why ? /FileNotFound|InvalidPath/i.test(h.why) ? tr('این عکس دیگه روی سرور نیست') : shotWhy(h.why) : h.wait ? tr('عکس داره میاد…') : tr('دیدن عکس')));
+  if (h.url) b.replaceChildren(el('img', { src: h.url, alt: tr('عکس'), draggable: false, onload: () => { const l = $('#log'); if (b.stick) { b.stick = false; l.scrollTop = l.scrollHeight; } } })); else b.replaceChildren(el('span', {}, h.gone ? tr('این عکس پاک شده') : h.why ? /FileNotFound|InvalidPath/i.test(h.why) ? tr('این عکس دیگه روی سرور نیست') : shotWhy(h.why) : h.wait ? tr('عکس داره باز می‌شه…') : tr('دیدن عکس')));
 }
 function shotBox(s) {
-  const b = el('button.shot', { type: 'button', title: tr('بزرگ دیدن'), onclick: () => { const h = shots.get(s.key); if (h?.url) return bigShot(h.url, s.path.slice(s.path.lastIndexOf('/') + 1)); if (h?.gone) return; if (h?.why === 'ChannelInvalidPassword') return askPass(s.channel, () => { for (const [k, v] of shots) if (v.why === h.why) shots.set(k, {}); getShot(s); drawShot(s.key); }); getShot(s); drawShot(s.key); } });
+  const b = el('button.shot', { type: 'button', title: tr('دیدن عکس بزرگ‌تر'), onclick: () => { const h = shots.get(s.key); if (h?.url) return bigShot(h.url, s.path.slice(s.path.lastIndexOf('/') + 1)); if (h?.gone) return; if (h?.why === 'ChannelInvalidPassword') return askPass(s.channel, () => { for (const [k, v] of shots) if (v.why === h.why) shots.set(k, {}); getShot(s); drawShot(s.key); }); getShot(s); drawShot(s.key); } });
   b.dataset.key = s.key; b.s = s; b.stick = true; if (!shots.has(s.key)) getShot(s); fillShot(b); return b;
 }
 /** Somebody brought into a locked room never typed its password, but its files want it. */
@@ -47,13 +47,13 @@ async function shrink(file) {
 }
 /** It waits above the text until it is sent: what is in the clipboard is not always meant for everybody. */
 async function offerShot(file) {
-  if (!state) return; if (tab !== 'channel') return toast(tr('عکس فقط توی چت کانال می‌ره'));
-  const busy = () => pending?.no && (toast(tr('عکس قبلی هنوز داره می‌ره')), true); if (busy()) return;
+  if (!state) return; if (tab !== 'channel') return toast(tr('عکس رو فقط توی چت کانال می‌شه فرستاد'));
+  const busy = () => pending?.no && (toast(tr('عکس قبلی هنوز داره فرستاده می‌شه')), true); if (busy()) return;
   let url; try { url = await shrink(file); } catch { return toast(tr('این فایل عکس نیست')); } if (!state || busy()) return; pending = { url }; shotTray(); $('#sayIn').focus();
 }
 function shotTray() {
   const t = $('#tray'); t.hidden = !pending || tab !== 'channel'; if (t.hidden) return t.replaceChildren();
-  t.classList.toggle('going', !!pending.no); t.replaceChildren(el('img', { src: pending.url, alt: tr('عکس') }), el('span', { role: 'status' }, pending.no ? tr('داره می‌ره…') : tr('Enter بزن تا بره')), pending.no ? '' : el('button.x', { type: 'button', ariaLabel: tr('حذف عکس'), title: tr('حذف عکس'), onclick: () => { pending = null; shotTray(); $('#sayIn').focus(); } }, '✕'));
+  t.classList.toggle('going', !!pending.no); t.replaceChildren(el('img', { src: pending.url, alt: tr('عکس') }), el('span', { role: 'status' }, pending.no ? tr('داره فرستاده می‌شه…') : tr('برای فرستادن Enter بزن')), pending.no ? '' : el('button.x', { type: 'button', ariaLabel: tr('حذف عکس'), title: tr('حذف عکس'), onclick: () => { pending = null; shotTray(); $('#sayIn').focus(); } }, '✕'));
 }
 function sendShot() { if (!pending || pending.no || !state || lost) return; pending.no = ++shotNo; net({ op: 'picture', no: pending.no, data: pending.url, password: passOf(mine()?.channel) }); shotTray(); }
 /** First comes its name on the server, so our own picture is known when the message comes back; then whether the message arrived. */

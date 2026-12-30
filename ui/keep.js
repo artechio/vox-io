@@ -120,8 +120,8 @@ function invitation(c) {
 }
 async function recruit(c) {
   if (ownPc(current.address)) return toast(tr('این آدرس فقط روی کامپیوتر خودته؛ با IP اینترنتت وصل شو'));
-  const at = c.uid; if (!await ask(tr('{0} رو به Vox I/O دعوت کنیم؟', iso(c.name)), { confirm: true, ok: tr('بفرست'), hint: tr('یه پیام خصوصی با لینک همین کانال براش می‌ره.') + (ownNet(current.address) ? ' ' + tr('این لینک فقط توی شبکه‌ی خودت کار می‌کنه.') : '') })) return;
-  const now = state?.clients.find(x => x.uid === at); if (!now) return toast(tr('این آدم از سرور رفته')); asked3.add(at); net({ op: 'say', target: 'private', id: now.id, text: invitation(now) }); openPerson(now.uid, now.id);
+  const at = c.uid; if (!await ask(tr('{0} رو به Vox I/O دعوت کنیم؟', iso(c.name)), { confirm: true, ok: tr('بفرست'), hint: tr('یه پیام خصوصی با لینک همین کانال می‌گیره.') + (ownNet(current.address) ? ' ' + tr('این لینک فقط توی شبکه‌ی خودت کار می‌کنه.') : '') })) return;
+  const now = state?.clients.find(x => x.uid === at); if (!now) return toast(tr('این فرد از سرور رفته')); asked3.add(at); net({ op: 'say', target: 'private', id: now.id, text: invitation(now) }); openPerson(now.uid, now.id);
 }
 const bringRow = (c, close) => foreign(c) ? el('button.text', { ic: 'web', onclick: () => { close(); recruit(c); } }, asked3.has(c.uid) ? tr('دعوت دوباره به Vox I/O') : tr('دعوت به Vox I/O')) : '';
 
@@ -132,6 +132,6 @@ function talkKey() { if (!muted || !state || Date.now() - muteSaid < 8000) retur
 function onNoKeys({ name }) {
   keysHidden = Date.now();
   if (!Object.values(prefs.keys).some(Boolean) && !prefs.pads.some(p => p.key)) return;
-  const t = name ? tr('{0} با دسترسی مدیر ویندوز بازه؛ کلیدهات توش کار نمی‌کنن. اگه می‌شه بدون Run as administrator بازش کن، یا میکروفون رو بذار روی «وقتی حرف می‌زنم»', iso(name)) : tr('این برنامه با دسترسی مدیر ویندوز بازه؛ کلیدهات توش کار نمی‌کنن. اگه می‌شه بدون Run as administrator بازش کن، یا میکروفون رو بذار روی «وقتی حرف می‌زنم»');
+  const t = name ? tr('{0} با دسترسی مدیر ویندوز بازه و کلیدهات توی این برنامه کار نمی‌کنن. اگه می‌شه بدون Run as administrator بازش کن، یا میکروفون رو بذار روی «وقتی حرف می‌زنم»', iso(name)) : tr('این برنامه با دسترسی مدیر ویندوز بازه و کلیدهات این‌جا کار نمی‌کنن. اگه می‌شه بدون Run as administrator بازش کن، یا میکروفون رو بذار روی «وقتی حرف می‌زنم»');
   toast(t); if (state) note('channel', t, 'mic'); if (prefs.notify.win) winNote(tr('کلیدهات این‌جا کار نمی‌کنن'), t);
 }

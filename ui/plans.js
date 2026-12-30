@@ -22,10 +22,10 @@ async function planPage() {
   const form = el('form.line.plink', { onsubmit: async e => {
     e.preventDefault(); if (go.disabled) return; go.disabled = true; say.textContent = ''; const p = await planOpen(code.value); go.disabled = false; if (!page.on() || !form.isConnected) return; if (p) planShow(p); else say.textContent = planBad(); } }, code, go);
   const page = deskPage(tr('قالب سرور')), list = el('.plist', {}, planList ? '' : el('p.empty', {}, tr('یه لحظه…'))); planLang = '';
-  page.fill(el('p.hint', {}, tr('کانال‌ها و گروه‌های آماده. چیزی که الان داری دست نمی‌خوره.')), form, say, el('button.text.planOwn', { type: 'button', ic: 'copy', onclick: planShare }, tr('از همین سرور قالب بساز')), list);
+  page.fill(el('p.hint', {}, tr('کانال‌ها و گروه‌های آماده. چیزهایی که الان توی سرورت داری، دست نمی‌خورن.')), form, say, el('button.text.planOwn', { type: 'button', ic: 'copy', onclick: planShare }, tr('از همین سرور قالب بساز')), list);
   if (!planList) { try { planList = await call('plans'); } catch { } if (!page.on()) return; }
   list.replaceChildren(...(planList ? [el('.plans', {}, planList.map(p => el('button.plan', { type: 'button', 'data-ic': p.ic, onclick: () => planShow(p) }, el('b', {}, planName(p)), el('span', { dir: 'auto' }, planName(p.about)), el('small', {}, planSum(p.rooms.filter(r => r.kind === 'voice').length, p.groups.length)))))]
-      : [el('p.empty', {}, tr('قالب‌ها نرسیدن؛ اینترنتت رو چک کن.')), el('button.text', { type: 'button', onclick: planPage }, tr('دوباره'))]));
+      : [el('p.empty', {}, tr('قالب‌ها بارگذاری نشدن؛ اینترنتت رو چک کن.')), el('button.text', { type: 'button', onclick: planPage }, tr('دوباره'))]));
   // The logos come a moment later; without them the names are enough.
   if (!planList || !(await getSets())?.length || !page.on()) return; const ids = named(packSets.find(s => s.id === prefs.iconSet && named(s).length) || packSets[0]); await Promise.all(ids.map(getPack)); if (!page.on()) return;
   sheets(page.box); for (const b of page.box.querySelectorAll('.plan')) { const f = exactly(b.dataset.ic, ids); if (f) b.prepend(cut(f.k, f.i)); }
@@ -60,12 +60,12 @@ async function planShow(p) {
     page.fill(planName(p.about) ? el('p.hint', { dir: 'auto' }, planName(p.about)) : '',
       two ? Object.assign(seg(planLang, [['fa', 'فارسی'], ['en', 'English']], v => { planLang = v; draw(); }), { ariaLabel: tr('زبان اسم‌ها') }) : '', setKeys(looks(), look, id => { if (!busy) choose(id, true); }),
       el('.rows', {}, plan(seen).map(x => x.r.kind === 'title' ? el('h3', { dir: 'auto' }, planName(x.r)) : x.r.kind === 'line' ? el('hr') : line(x))),
-      groups.length ? el('.rows', {}, el('h3', {}, tr('گروه‌ها')), el('p.hint', {}, tr('دسترسی‌شون مثل تازه‌واردهاست؛ بعداً خودت بیشترش کن.')), groups.filter(seen).map(line)) : '');
+      groups.length ? el('.rows', {}, el('h3', {}, tr('گروه‌ها')), el('p.hint', {}, tr('این گروه‌ها فعلاً همون دسترسی تازه‌واردها رو دارن. بعداً خودت بیشترش کن.')), groups.filter(seen).map(line)) : '');
     if (at >= 0) page.box.querySelectorAll('button,input')[at]?.focus({ preventScroll: true });
   }
   async function choose(id, by) {
     const me = ++turn; look = id; if (by && id !== 'none') { prefs.iconSet = id; save(); } draw(); const s = packSets?.find(s => s.id === id); if (!s || named(s).every(k => packs[k])) return;
-    const l = await Promise.all(named(s).map(getPack)); if (!page.on() || me !== turn || busy) return; if (l.some(x => !x)) toast(tr('آیکن‌ها نرسیدن؛ اینترنتت رو چک کن.')); draw();
+    const l = await Promise.all(named(s).map(getPack)); if (!page.on() || me !== turn || busy) return; if (l.some(x => !x)) toast(tr('آیکن‌ها بارگذاری نشدن؛ اینترنتت رو چک کن.')); draw();
   }
   await getSets(); if (!page.on() || current !== at) return; const l = looks(); // Signs in the names are signs enough.
   choose(signs ? 'none' : l.find(s => s.id === prefs.iconSet)?.id || l[0].id);
@@ -101,8 +101,8 @@ async function planShow(p) {
       if (!await desk({ do: 'groupNew', of: 'sgroup', name, ...(state.first?.s ? { like: state.first.s } : {}) })) { halted = true; break; } const g = await born(() => state.sgroups.find(g => g.name === name && !old.has(g.id))); if (!g) { halted = true; break; } madeG.push(g.id); await rest(); await dress('sgroup', g.id, x);
     }
     busy = false; const rooms2 = made.filter(id => { const c = state?.channels.find(c => c.id === id); return c && !spacer(c.name); }).length, what = planSum(rooms2, madeG.length); if (!page.on()) { if (what) toast(tr('ساخته شد: {0}', what)); return; }
-    const undo = sure(tr('همه رو بردار'), async b => { b.disabled = true; await planUndo(at, made, madeG); if (!page.on()) return; if (made.length + madeG.length) b.disabled = false; else planPage(); });
-    const done = el('.done', { tabIndex: -1 }, el('b', {}, halted ? tr('نصفه موند') : tr('سرورت آماده‌ست')), el('p', {}, what ? tr('ساخته شد: {0}', what) : tr('چیزی ساخته نشد.')), bare ? el('p.hint', {}, tr('آیکن‌ها نرسیدن؛ اینترنتت رو چک کن.')) : noIcon ? el('p.hint', {}, tr('سرور همه‌ی آیکن‌ها رو قبول نکرد.')) : '', made.length + madeG.length ? undo : '');
+    const undo = sure(tr('پاک کردن هرچی ساخته شد'), async b => { b.disabled = true; await planUndo(at, made, madeG); if (!page.on()) return; if (made.length + madeG.length) b.disabled = false; else planPage(); });
+    const done = el('.done', { tabIndex: -1 }, el('b', {}, halted ? tr('کار نصفه موند') : tr('سرورت آماده‌ست')), el('p', {}, what ? tr('ساخته شد: {0}', what) : tr('چیزی ساخته نشد.')), bare ? el('p.hint', {}, tr('آیکن‌ها بارگذاری نشدن؛ اینترنتت رو چک کن.')) : noIcon ? el('p.hint', {}, tr('سرور همه‌ی آیکن‌ها رو قبول نکرد.')) : '', made.length + madeG.length ? undo : '');
     go.remove(); shut.className = 'go'; page.fill(done); done.focus();
   }
 }
@@ -122,11 +122,11 @@ function planShare() {
   const go = el('button.go', { type: 'button', onclick: async () => {
     const n = name.value.trim(); if (!n) return name.focus(); const two = t => ({ fa: t, en: t });
     const plan = { id: 'shared', ...two(n), rooms: sent().map(x => ({ ...two(x.name), kind: x.kind, max: x.max || 0, shut: !!x.shut, music: !!x.music, sub: x.sub || 0 })), groups: groups.filter(x => x.on).map(x => two(x.name)) };
-    go.disabled = true; let c; try { c = await call('plan_code', { plan }); } catch { } tell(); if (!c) return toast(tr('کد ساخته نشد')); copy(c, tr(c.length > 1000 ? 'کد کپی شد، ولی برای چت این‌جا بلنده؛ از یه پیام‌رسان دیگه بفرستش' : 'کد قالب کپی شد؛ برای هر کی خواستی بفرست'));
+    go.disabled = true; let c; try { c = await call('plan_code', { plan }); } catch { } tell(); if (!c) return toast(tr('کد ساخته نشد')); copy(c, tr(c.length > 1000 ? 'کد کپی شد، ولی برای چت این‌جا زیادی طولانیه؛ با یه پیام‌رسان دیگه بفرستش' : 'کد قالب کپی شد؛ برای هر کسی خواستی بفرست'));
   } }, tr('کد رو کپی کن')); shut.className = 'text'; foot.prepend(go);
-  const count = el('p.hint', { role: 'status' }), what = () => planSum(rooms.filter(x => x.kind === 'voice' && will(x)).length, groups.filter(x => x.on).length), tell = () => { const w = what(); count.textContent = many() ? tr('زیاده؛ حداکثر {0} کانال و {1} گروه توی یه کد جا می‌شه', fa(PLAN_ROOMS), fa(PLAN_GROUPS)) : w || tr('چیزی انتخاب نشده'); go.disabled = !w || many(); };
+  const count = el('p.hint', { role: 'status' }), what = () => planSum(rooms.filter(x => x.kind === 'voice' && will(x)).length, groups.filter(x => x.on).length), tell = () => { const w = what(); count.textContent = many() ? tr('تعداد زیاده؛ توی هر کد حداکثر {0} کانال و {1} گروه جا می‌شه', fa(PLAN_ROOMS), fa(PLAN_GROUPS)) : w || tr('چیزی انتخاب نشده'); go.disabled = !w || many(); };
   const line = x => { const b = el('input.sw', { type: 'checkbox', checked: x.on, onchange: e => { x.on = e.target.checked; for (const [y, i] of all) { i.disabled = !!y.up && !will(y.up); i.checked = will(y); } tell(); } }); all.add([x, b]); return el('label.row.aim', { style: `--in:${x.sub || 0}` }, el('span', { dir: 'auto' }, x.name), el('em', {}, x.shut ? tr('بسته') : x.max ? tr('{0} نفر', fa(x.max)) : ''), b); };
-  page.fill(el('p.hint', {}, tr('فقط چیدمان می‌ره: کانال‌ها، ظرفیتشون و اسم گروه‌ها. آدرس، رمز، آدم‌ها و دسترسی‌ها نمی‌رن.')), el('label.row', {}, tr('اسم'), name), count,
+  page.fill(el('p.hint', {}, tr('این کد فقط چیدمان رو داره: کانال‌ها، ظرفیتشون و اسم گروه‌ها. آدرس، رمز، افراد و دسترسی‌ها توی کد نیستن.')), el('label.row', {}, tr('اسم'), name), count,
     el('.rows', {}, rooms.map(x => x.kind === 'voice' ? line(x) : x.kind === 'line' ? el('hr') : el('h3', { dir: 'auto' }, x.name))), groups.length ? el('.rows', {}, el('h3', {}, tr('گروه‌ها')), groups.map(line)) : ''); tell();
 }
 /** Only what was made a moment ago, and no channel that is in use: somebody sits in it, or somebody made one below. What is gone leaves the lists, so the rest can be tried again. */
@@ -137,5 +137,5 @@ async function planUndo(at, made, madeG) {
     made.splice(made.indexOf(id), 1);
   }
   for (const id of [...madeG]) { if (!here()) return; if (state.sgroups.some(g => g.id === id)) { if (!await desk({ do: 'groupDrop', of: 'sgroup', id })) return; await rest(); } madeG.splice(madeG.indexOf(id), 1); }
-  toast(left ? tr('{0} کانال موند، چون خالی نیست', fa(left)) : tr('برداشته شد'));
+  toast(left ? tr('{0} کانال پاک نشد، چون خالی نیست', fa(left)) : tr('هرچی ساخته شده بود پاک شد'));
 }

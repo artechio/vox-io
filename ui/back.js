@@ -34,7 +34,7 @@ function sumUp(l, plain) {
     if (h.what === 'come' || h.what === 'go') { const p = by.get(id) || { first: h.what }; p.last = h.what; p.name = h.name; by.set(id, p); } }
   const all = [...calls.values()].reverse(), words = n => [n.poke && tr('سیخونک زد'), n.pm && (n.pm === 1 ? tr('پیام داد') : tr('{0} تا پیام داد', fa(n.pm))), n.call && tr('توی چت صدات کرد')].filter(Boolean).join(tr('، '));
   for (const c of all.slice(0, 4)) rows.push({ icon: 'chat', name: c.name, text: words(c.n), t: c.t, uid: c.uid, k: c.k, hot: true }); if (all.length > 4) rows.push({ icon: 'chat', text: tr('{0} نفر دیگه هم صدات کردن', fa(all.length - 4)), hot: true });
-  const moved = l.findLast(h => h.what === 'moved'); if (moved) rows.push({ icon: 'move', text: tr('بردنت به {0}', iso(moved.name)) }); const cuts = l.filter(h => h.what === 'cut').length; if (cuts) rows.push({ icon: 'plug', text: cuts === 1 ? tr('اتصالت یه بار قطع شد') : tr('اتصالت {0} بار قطع شد', fa(cuts)) });
+  const moved = l.findLast(h => h.what === 'moved'); if (moved) rows.push({ icon: 'move', text: tr('تو رو بردن به {0}', iso(moved.name)) }); const cuts = l.filter(h => h.what === 'cut').length; if (cuts) rows.push({ icon: 'plug', text: cuts === 1 ? tr('اتصالت یه بار قطع شد') : tr('اتصالت {0} بار قطع شد', fa(cuts)) });
   const who = (a, b) => [...by.values()].filter(p => p.first === a && p.last === b).map(p => p.name), row = (icon, t, a) => a.length && rows.push({ icon, text: tr(t, list(a)) });
   row('come', 'اومد: {0}', who('come', 'come')); row('go', 'رفت: {0}', who('go', 'go')); row('move', 'اومد و رفت: {0}', who('come', 'go')); row('move', 'رفت و برگشت: {0}', who('go', 'come'));
   row('people', 'آنلاین شد: {0}', [...new Map(l.filter(h => h.what === 'on' && !by.has(h.uid) && [...peers.values()].some(p => p.uid === h.uid)).map(h => [h.uid, h.name])).values()]);
@@ -54,4 +54,4 @@ function showBack(rows, from) {
 }
 /** With every state: "I'm away" and back again, by hand. */
 function awayNow(was, now) { if (was == null && now != null) leftAt = Date.now(); else if (was != null && now == null && leftAt) { const t = leftAt; leftAt = 0; cameBack(t, 60000); } }
-const backGroup = own => group(tr('وقتی نبودی'), field(tr('برام جمعش کن'), own(prefs.notify, 'back')), el('p.hint', {}, tr('پنج دقیقه که نباشی، موقع برگشتن می‌گه کی اومد، کی رفت و کی صدات کرد.')));
+const backGroup = own => group(tr('وقتی نبودی'), field(tr('خلاصه‌ی اتفاق‌ها'), own(prefs.notify, 'back')), el('p.hint', {}, tr('اگه پنج دقیقه نباشی، وقتی برگردی می‌گه چه کسایی اومدن، رفتن یا صدات کردن.')));

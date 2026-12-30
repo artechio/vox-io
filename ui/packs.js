@@ -30,7 +30,7 @@ const packName = (k, i) => packs[k].icons[i][0];
 
 /** Buttons to choose a set with. */
 const setKeys = (l, on, pick) => el('.seg.sets', { role: 'group' }, l.map(s => el('button', { type: 'button', 'data-k': s.id, ariaPressed: String(s.id === on), onclick: () => pick(s.id) }, titleIn(s))));
-const packFail = again => [el('p.empty', {}, tr('آیکن‌ها نرسیدن؛ اینترنتت رو چک کن.')), el('button.text', { type: 'button', onclick: again }, tr('دوباره'))];
+const packFail = again => [el('p.empty', {}, tr('آیکن‌ها بارگذاری نشدن؛ اینترنتت رو چک کن.')), el('button.text', { type: 'button', onclick: again }, tr('دوباره'))];
 
 /** The part of the icon window with the packs. `own`: draws the icons the server has already; `use` gets a picture. */
 function packPart(page, of, title, own, use) {
@@ -66,7 +66,7 @@ function packPart(page, of, title, own, use) {
   /** What the name says already is offered first, once all of the set are here. */
   async function nearby(s) {
     if (of !== 'channel' && of !== 'server') return; if (nearOf === s.id) { near.hidden = !near.firstChild; return; } nearOf = s.id; near.hidden = true; near.replaceChildren(); const ids = named(s); if (!ids.length) return;
-    const all = await Promise.all(ids.map(getPack)); if (!page.on() || nearOf !== s.id) return; if (all.some(p => !p)) { nearOf = ''; return; } const l = guess(title, ids); if (!l.length) return; sheets(page.box); near.replaceChildren(el('span', {}, tr('به اسمش می‌خوره:')), cells(l)); near.hidden = packSet === 'own';
+    const all = await Promise.all(ids.map(getPack)); if (!page.on() || nearOf !== s.id) return; if (all.some(p => !p)) { nearOf = ''; return; } const l = guess(title, ids); if (!l.length) return; sheets(page.box); near.replaceChildren(el('span', {}, tr('پیشنهاد از روی اسم:')), cells(l)); near.hidden = packSet === 'own';
   }
   let T; find.oninput = () => { clearTimeout(T); T = setTimeout(draw, 150); };
   draw(); return [find, near, sets, tabs, grid];
@@ -77,9 +77,9 @@ async function iconAll(kept) {
   const at = current, page = deskPage(tr('آیکن برای کانال‌ها')); await getSets(); if (!page.on() || current !== at) return; const sets = (packSets || []).filter(s => named(s).length); if (!sets.length) return page.fill(...packFail(() => iconAll()));
   const s = sets.find(x => x.id === setNow().id) || sets[0], ids = named(s), kinds = sets.length > 1 ? setKeys(sets, s.id, id => { if (busy) return; prefs.iconSet = id; save(); iconAll(true); }) : ''; let busy = false; const fill = (...x) => { page.fill(...x); if (kept === true) page.box.querySelector('.sets [aria-pressed=true]')?.focus({ preventScroll: true }); }; if (ids.some(k => !packs[k])) fill(kinds, el('p.empty', {}, tr('یه لحظه…'))); await Promise.all(ids.map(getPack)); if (!page.on() || current !== at) return;
   if (ids.some(k => !packs[k])) return fill(kinds, ...packFail(() => iconAll()));
-  const l = state.channels.filter(c => !c.icon && !(c.depth === 0 && spacer(c.name))).map(c => ({ c, g: guess(c.name, ids, 1)[0], on: true })).filter(x => x.g); if (!l.length) return fill(kinds, el('p.empty', {}, tr('کانال بی‌آیکنی نیست که از اسمش معلوم باشه مال چیه. با کلیک راست روی هر کانال خودت انتخاب کن.')));
-  sheets(page.box); const go = el('button.go', { type: 'button', onclick: run }), tell = () => { const n = l.filter(x => x.on).length; go.textContent = tr('بذار روی {0} کانال', fa(n)); go.disabled = !n; }; tell();
-  fill(kinds, el('p.hint', {}, tr('از روی اسم کانال‌ها. هرکدوم رو نمی‌خوای خاموش کن.')), el('.rows', {}, l.map(x => el('label.row.aim', {}, cut(x.g.k, x.g.i), el('span', { dir: 'auto' }, roomTitle(x.c)), el('em', { dir: 'auto' }, packName(x.g.k, x.g.i)), el('input.sw', { type: 'checkbox', checked: true, onchange: e => { x.on = e.target.checked; tell(); } })))), el('.acts', {}, go));
+  const l = state.channels.filter(c => !c.icon && !(c.depth === 0 && spacer(c.name))).map(c => ({ c, g: guess(c.name, ids, 1)[0], on: true })).filter(x => x.g); if (!l.length) return fill(kinds, el('p.empty', {}, tr('از روی اسم کانال‌های بدون آیکن چیزی پیدا نشد. روی هر کانال راست‌کلیک کن و خودت براش آیکن انتخاب کن.')));
+  sheets(page.box); const go = el('button.go', { type: 'button', onclick: run }), tell = () => { const n = l.filter(x => x.on).length; go.textContent = tr('آیکن {0} کانال رو بذار', fa(n)); go.disabled = !n; }; tell();
+  fill(kinds, el('p.hint', {}, tr('این آیکن‌ها از روی اسم کانال‌ها انتخاب شدن. هر کدوم رو نمی‌خوای خاموش کن.')), el('.rows', {}, l.map(x => el('label.row.aim', {}, cut(x.g.k, x.g.i), el('span', { dir: 'auto' }, roomTitle(x.c)), el('em', { dir: 'auto' }, packName(x.g.k, x.g.i)), el('input.sw', { type: 'checkbox', checked: true, onchange: e => { x.on = e.target.checked; tell(); } })))), el('.acts', {}, go));
   async function run() {
     const todo = l.filter(x => x.on), had = new Map(); let n = 0, no = 0, row = 0; busy = true; for (const s of page.box.querySelectorAll('.sw,.sets button')) s.disabled = true; go.disabled = true;
     for (const { c, g } of todo) {
@@ -88,6 +88,6 @@ async function iconAll(kept) {
       // One channel may be closed to us and the next one open; three in a row say enough.
       if (await desk({ do: 'icon', of: 'channel', id: Number(c.id), icon }, true)) { n++; row = 0; } else { no++; if (++row > 2) break; } await new Promise(r => setTimeout(r, 350));
     }
-    if (n) toast(tr('{0} کانال آیکن گرفت', fa(n))); if (no) toast(tr('سرور نذاشت آیکن {0} کانال عوض شه', fa(no))); if (page.on()) $('#dlg').close();
+    if (n) toast(tr('{0} کانال آیکن گرفت', fa(n))); if (no) toast(tr('سرور اجازه نداد آیکن {0} کانال عوض بشه', fa(no))); if (page.on()) $('#dlg').close();
   }
 }

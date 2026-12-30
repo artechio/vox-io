@@ -22,7 +22,7 @@ async function onIcons({ id, data }) {
   for (const i of document.querySelectorAll(`[data-ico="${id}"]`)) { if (data) i.replaceChildren(picOf(id)); else i.remove(); }
   clearTimeout(iconT); iconT = setTimeout(() => { if (state) drawRooms(); }, 120); // several come at once
 }
-function onIconPut({ no, ok, id, code }) { const w = iconWait.get(no); if (!w) return; iconWait.delete(no); clearTimeout(w.t); if (!ok && w.quiet && !/^(kind|port|late|timeout|lost)$/.test(code)) return w.r(false); if (!ok) toast(code === 'kind' ? tr('این فایل عکس نیست') : code === 'port' ? tr('سرور پورت فایل‌هاش بسته‌ست') : code === 'late' || code === 'timeout' ? tr('سرور جواب نداد') : code === 'lost' ? tr('اتصال قطع شد') : errText({ code })); w.r(ok ? id : null); }
+function onIconPut({ no, ok, id, code }) { const w = iconWait.get(no); if (!w) return; iconWait.delete(no); clearTimeout(w.t); if (!ok && w.quiet && !/^(kind|port|late|timeout|lost)$/.test(code)) return w.r(false); if (!ok) toast(code === 'kind' ? tr('این فایل عکس نیست') : code === 'port' ? tr('پورت فایل سرور بسته‌ست') : code === 'late' || code === 'timeout' ? tr('سرور جواب نداد') : code === 'lost' ? tr('اتصال قطع شد') : errText({ code })); w.r(ok ? id : null); }
 /** `quiet`: false when the server does not want this one, so that a smaller one can be tried. */
 const iconPut = (data, quiet) => new Promise(r => { const no = ++iconNo; iconWait.set(no, { r, quiet, t: setTimeout(() => onIconPut({ no, code: 'late' }), 40000) }); net({ op: 'iconPut', no, data }); });
 /** The icons of groups somebody wears. */
@@ -37,7 +37,7 @@ async function iconOf(file) {
 async function pickIcon(of, id, had, title, back) {
   const done = async icon => { if (icon == null || !state) return; if (await desk({ do: 'icon', of, id: Number(id), icon })) { toast(icon ? tr('آیکن عوض شد') : tr('آیکن برداشته شد')); if (page.on()) { if (back) back(); else $('#dlg').close(); } } };
   const file = el('input', { type: 'file', hidden: true, accept: 'image/png,image/jpeg,image/gif,image/webp', onchange: async () => { const f = file.files[0]; file.value = ''; if (!f) return; let data; try { data = await iconOf(f); } catch { return toast(tr('این فایل عکس نیست')); } up.disabled = true; await done(await iconPut(data)); up.disabled = false; } }), up = el('button.key', { type: 'button', onclick: () => file.click() }, tr('یه عکس از کامپیوتر'));
-  const page = deskPage(tr('آیکن {0}', title), back, el('.acts.top', {}, up, file, of === 'channel' ? el('button.text', { type: 'button', onclick: iconAll }, tr('همه‌ی کانال‌ها…')) : '', had ? el('button.text.del', { type: 'button', onclick: () => done(0) }, tr('بردارش')) : ''));
+  const page = deskPage(tr('آیکن {0}', title), back, el('.acts.top', {}, up, file, of === 'channel' ? el('button.text', { type: 'button', onclick: iconAll }, tr('همه‌ی کانال‌ها…')) : '', had ? el('button.text.del', { type: 'button', onclick: () => done(0) }, tr('حذف کن')) : ''));
   let busy = false; const use = async data => { if (busy) return; busy = true; page.box.classList.add('busy'); try { await done(await iconPut(data)); } finally { busy = false; page.box.classList.remove('busy'); } };
   const own = el('.packs', {}, el('p.empty', {}, tr('یه لحظه…'))); page.fill(...packPart(page, of, title, () => { for (const b of own.querySelectorAll('[data-ico]')) { const n = +b.dataset.ico; if (icons.get(n) === null) b.remove(); else if (icons.get(n) && !b.firstChild) b.append(picOf(n)); } return [own]; }, use));
   const r = await desk({ do: 'files', channel: 0, path: '/icons/' }, true); if (!page.on()) return;
@@ -118,6 +118,6 @@ function roomTake(e, c, only) {
 }
 async function putRoom(c, to, undo = true) {
   const at = current, was = { parent: c.parent ?? '0', after: c.order ?? '0' }; if (!await desk({ do: 'place', channel: Number(c.id), parent: Number(to.parent), after: Number(to.after) }) || !undo || current !== at) return;
-  toast(tr('«{0}» جابه‌جا شد', roomTitle(c)), [tr('برش گردون'), () => { const now = current === at && state?.channels.find(x => x.id === c.id); if (now) putRoom(now, was, false); }]);
+  toast(tr('«{0}» جابه‌جا شد', roomTitle(c)), [tr('برگردون'), () => { const now = current === at && state?.channels.find(x => x.id === c.id); if (now) putRoom(now, was, false); }]);
 }
 function leftLooks() { icons.clear(); onServer.clear(); held = null; bannerKey = ''; bannerImg = null; clearTimeout(bannerT); drawBanner(); drawHostBtn(); for (const no of [...iconWait.keys()]) onIconPut({ no, code: 'lost' }); }

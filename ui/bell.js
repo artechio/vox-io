@@ -24,7 +24,7 @@ function drawBell() {
   const b = $('#bellBtn'), n = notices.reduce((s, x) => s + x.calls, 0), dot = !n && notices.some(x => x.n), t = tr('اعلان‌ها') + (n ? ` (${fa(n)})` : '');
   if (!b.firstChild) b.append(svg(I.bell), el('em')); b.title = b.ariaLabel = t; b.classList.toggle('dot', dot); b.lastChild.textContent = n ? fa(n > 99 ? '99+' : n) : ''; bellLate = pressing; if (bellOpen() && !pressing) drawNotices();
 }
-const noticeText = x => x.what === 'friend' ? [tr('آنلاین شد'), x.text].filter(Boolean).join(' · ') : x.what === 'cut' ? tr('اتصال قطع شد') : x.what === 'moved' ? tr('بردنت به {0}', iso(x.text)) : (x.what === 'poke' ? tr('سیخونک: ') : '') + x.text;
+const noticeText = x => x.what === 'friend' ? [tr('آنلاین شد'), x.text].filter(Boolean).join(' · ') : x.what === 'cut' ? tr('اتصال قطع شد') : x.what === 'moved' ? tr('تو رو بردن به {0}', iso(x.text)) : (x.what === 'poke' ? tr('سیخونک: ') : '') + x.text;
 const noticeName = x => x.what === 'mail' ? x.name || tr('پیام آفلاین') : x.k === 'channel' ? x.room || tr('کانال') : x.k === 'server' ? tr('سرور') : x.name || '';
 function drawNotices() {
   const box = $('#bell'), top = box.scrollTop, day = t => { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? clockOf(d) : dayName(d); };

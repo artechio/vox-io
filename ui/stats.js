@@ -29,11 +29,11 @@ function showStats() {
   const list = (t, l, label) => { l = l.filter(([, v]) => v >= 30).sort((a, b) => b[1] - a[1]).slice(0, 6); return l.length ? el('section', {}, el('h3', {}, t), el('ol', {}, l.map(([k, v]) => { const r = el('li', {}, el('b', { dir: 'auto' }, label(k)), el('small', {}, long(v)), el('i', { ariaHidden: 'true' })); r.style.setProperty('--p', v / l[0][1]); return r; }))) : ''; };
   const draw = () => {
     tally(); const s = sums(statSpan), top = Math.max(...s.days.map(x => x[1])), date = k => new Date(k + 'T12:00').toLocaleDateString(lang === 'fa' ? 'fa-IR' : 'en', { weekday: 'long', month: 'long', day: 'numeric' });
-    box.replaceChildren(...(s.on < 30 ? [el('p.empty', {}, S.on ? tr('هنوز چیزی نیست. با بچه‌ها که توی یه کانال باشی، حساب می‌شه.') : tr('شمردن خاموشه.'))] : [el('p.sum', {}, el('b', {}, long(s.on)), ' ', tr('با بچه‌ها')),
+    box.replaceChildren(...(s.on < 30 ? [el('p.empty', {}, S.on ? tr('هنوز آماری نداری. وقتی با بقیه توی یه کانال باشی، حساب می‌شه.') : tr('ثبت آمار خاموشه.'))] : [el('p.sum', {}, el('b', {}, long(s.on)), ' ', tr('با دوست‌هات')),
       el('.cols', {}, s.days.map(([k, v]) => { const c = el('span', { title: `${date(k)}: ${v < 30 ? tr('هیچی') : long(v)}`, role: 'img' }, el('i')); c.ariaLabel = c.title; c.firstChild.style.setProperty('--p', v < 30 ? 0 : v / top); return c; })),
-      el('.pair', {}, list(tr('با کی بیشتر بودی'), Object.entries(s.near), name), list(tr('کی بیشتر حرف زده'), [['', s.me], ...Object.entries(s.talk)], name), list(tr('چی بازی کردی'), Object.entries(s.games), k => k))]));
+      el('.pair', {}, list(tr('با چه کسایی بیشتر بودی'), Object.entries(s.near), name), list(tr('چه کسایی بیشتر حرف زدن'), [['', s.me], ...Object.entries(s.talk)], name), list(tr('چه بازی‌هایی کردی'), Object.entries(s.games), k => k))]));
   };
-  d.classList.add('own'); d.replaceChildren(el('h2', {}, tr('آمار')), seg(statSpan, [[7, tr('۷ روز')], [30, tr('۳۰ روز')]], v => { statSpan = v; draw(); }), box, el('label.row', {}, tr('حساب کن'), el('input.sw', { type: 'checkbox', checked: S.on, onchange: e => { tally(); S.on = e.target.checked; save(); draw(); } })),
+  d.classList.add('own'); d.replaceChildren(el('h2', {}, tr('آمار')), seg(statSpan, [[7, tr('۷ روز')], [30, tr('۳۰ روز')]], v => { statSpan = v; draw(); }), box, el('label.row', {}, tr('ثبت آمار'), el('input.sw', { type: 'checkbox', checked: S.on, onchange: e => { tally(); S.on = e.target.checked; save(); draw(); } })),
     el('p.hint.after', {}, tr('فقط روی همین کامپیوتر می‌مونه و بعد از ۶۰ روز پاک می‌شه.')), el('.acts', {}, el('button.go', { type: 'button', onclick: () => d.close() }, tr('بستن')), sure(tr('پاک کردن آمار'), () => { S.days = {}; S.names = {}; save(); draw(); })));
   d.onclose = () => d.classList.remove('own'); draw(); d.showModal();
 }

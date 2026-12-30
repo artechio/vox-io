@@ -34,7 +34,7 @@ function overToggle() { const o = prefs.over; o.on = !o.on; save(); overlay(); o
 
 /** A small screen: the box on it is the overlay, and can be dragged or moved with the arrow keys. */
 function overScreen(o, moved) {
-  const box = el('button.obox', { type: 'button', ariaLabel: tr('جای نمایش؛ بکشش یا با کلیدهای جهت ببرش') }, el('i'), el('i'), el('i')), scr = el('.oscr', { dir: 'ltr' }, box);
+  const box = el('button.obox', { type: 'button', ariaLabel: tr('جای نمایش روی بازی. با موس بکشش یا با کلیدهای جهت جابه‌جاش کن') }, el('i'), el('i'), el('i')), scr = el('.oscr', { dir: 'ltr' }, box);
   const put = (x, y) => { [o.x, o.y] = [x, y].map(v => Math.min(1, Math.max(0, v))); box.style.left = `calc((100% - var(--w)) * ${o.x})`; box.style.top = `calc((100% - var(--h)) * ${o.y})`; box.classList.toggle('right', o.x > .6); moved(); };
   const snap = v => [0, .5, 1].find(s => Math.abs(s - v) < .05) ?? v;
   box.onpointerdown = e => {
@@ -50,10 +50,10 @@ function overTab(own) {
   const range = (k, min, max, step, show = v => pct(Math.round(v * 100))) => { const out = el('output', {}, show(o[k])); return el('.row', {}, el('input', { type: 'range', min, max, step, value: o[k], oninput: e => { o[k] = +e.target.value; out.textContent = show(o[k]); scr.size(); go(); } }), out); };
   const line = (t, c) => el('.f', {}, el('span', {}, t), c); // no label: a click on the words would press the first button
   const pick = (k, opts) => seg(o[k], opts, v => { o[k] = v; go(); });
-  const all = el('.oall', { inert: !o.on }, group(tr('جاش'), scr, el('p.hint', {}, tr('مربع رو بکش هر جا که مزاحم نیست.'))));
-  const more = el('.oall', { inert: !o.on }, group(tr('شکلش'), field(tr('اندازه'), range('size', .7, 1.8, .05)), field(tr('پررنگی'), range('alpha', .2, 1, .05)), field(tr('پس‌زمینه'), range('back', 0, 1, .05)), field(tr('حداکثر چند نفر'), range('max', 1, 16, 1, fa)), line(tr('از هرکی'), pick('show', [['both', tr('هر دو')], ['name', tr('اسم')], ['face', tr('حرف اول')]]))),
-    group(tr('چی نشون بده'), line(tr('کیا'), pick('who', [['talk', tr('هرکی حرف می‌زنه')], ['all', tr('همه‌ی کانال')]])), field(tr('خودم هم باشم'), sw('self')), field(tr('اومدن و رفتن'), sw('come')), field(tr('چت کانال'), sw('chat'))));
+  const all = el('.oall', { inert: !o.on }, group(tr('جایگاه'), scr, el('p.hint', {}, tr('مربع رو بکش و جایی بذار که مزاحم بازی نباشه.'))));
+  const more = el('.oall', { inert: !o.on }, group(tr('شکل ظاهری'), field(tr('اندازه'), range('size', .7, 1.8, .05)), field(tr('پررنگی'), range('alpha', .2, 1, .05)), field(tr('پس‌زمینه'), range('back', 0, 1, .05)), field(tr('حداکثر تعداد افراد'), range('max', 1, 16, 1, fa)), line(tr('نمایش هر نفر'), pick('show', [['both', tr('هر دو')], ['name', tr('اسم')], ['face', tr('حرف اول')]]))),
+    group(tr('چیزهایی که نشون می‌ده'), line(tr('چه کسایی'), pick('who', [['talk', tr('کسایی که حرف می‌زنن')], ['all', tr('همه‌ی کانال')]])), field(tr('نمایش خودم'), sw('self')), field(tr('اومدن و رفتن'), sw('come')), field(tr('چت کانال'), sw('chat'))));
   const on = own(o, 'on', () => { overSync(); go(); }); overSync = () => { on.checked = o.on; all.inert = more.inert = !o.on; };
-  return [[group(tr('نمایش روی بازی'), field(tr('روشن'), on), line(tr('کی بیاد'), pick('when', [['game', tr('فقط توی بازی')], ['always', tr('همیشه')]])), line(tr('کلید خاموش و روشن'), keyBtn('over')),
-    el('p.hint', {}, tr('کلیک‌ها ازش رد می‌شن و چیزی توی خود بازی نمی‌ره. اگه بازی روی Fullscreen بود و پیداش نبود، بذارش روی Borderless.'))), all], [more]];
+  return [[group(tr('نمایش روی بازی'), field(tr('روشن'), on), line(tr('زمان نمایش'), pick('when', [['game', tr('فقط توی بازی')], ['always', tr('همیشه')]])), line(tr('کلید روشن و خاموش کردن'), keyBtn('over')),
+    el('p.hint', {}, tr('کلیک‌ها از این نمایش رد می‌شن و چیزی وارد خود بازی نمی‌شه. اگه بازی روی Fullscreen بود و نمایش رو ندیدی، بازی رو بذار روی Borderless.'))), all], [more]];
 }

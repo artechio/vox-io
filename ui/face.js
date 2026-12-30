@@ -30,8 +30,8 @@ async function onFace({ uid, hash, data }) {
 }
 /** The answer of the server to our own picture. Without a click before it, only a line in the log. */
 function onFaceSent({ ok, code }) {
-  const said = facing; facing = false; if (ok) { if (said) toast(prefs.face ? tr('بقیه هم عکست رو می‌بینن') : tr('عکست برداشته شد')); return; }
-  const why = code === 'port' ? tr('پورت فایل سرور جواب نمی‌ده؛ مدیرش باید بازش کنه (معمولاً {0})', fa(30033)) : code === 'io' || code === 'timeout' ? tr('عکست به سرور نرسید') : tr('این سرور عکست رو قبول نکرد'); said ? toast(why) : note('server', why, 'off');
+  const said = facing; facing = false; if (ok) { if (said) toast(prefs.face ? tr('حالا بقیه هم عکست رو می‌بینن') : tr('عکست برداشته شد')); return; }
+  const why = code === 'port' ? tr('پورت فایل سرور جواب نمی‌ده. مدیر سرور باید بازش کنه (معمولاً {0})', fa(30033)) : code === 'io' || code === 'timeout' ? tr('عکست به سرور نرسید') : tr('این سرور عکست رو قبول نکرد'); said ? toast(why) : note('server', why, 'off');
 }
 async function setFace(url) {
   // Every server that still has one of the old pictures loses it on the next visit, but not one set with another client.
@@ -53,6 +53,6 @@ let faceSync = () => {};
 function faceGroup(btn) {
   const box = el('fieldset.facebox'); faceSync = () => {
     const url = prefs.face || (mine() ? faceOf(mine()) : ''), me = { name: mine()?.name || prefs.nickname || '', uid: mine()?.uid };
-    box.replaceChildren(el('h3', {}, tr('عکست')), el('.facerow', {}, avatar(me, url), el('.acts', {}, btn(url ? tr('عوضش کن') : tr('عکس بذار'), pickFace, '.key'), url ? btn(tr('بردار'), () => setFace('')) : '')), el('p.hint', {}, tr('هر کی توی سرور باشه می‌بیندش، حتی با برنامه‌ی رسمی.')));
+    box.replaceChildren(el('h3', {}, tr('عکس پروفایلت')), el('.facerow', {}, avatar(me, url), el('.acts', {}, btn(url ? tr('عوضش کن') : tr('عکس بذار'), pickFace, '.key'), url ? btn(tr('بردار'), () => setFace('')) : '')), el('p.hint', {}, tr('همه‌ی افراد سرور عکست رو می‌بینن، حتی با برنامه‌ی رسمی.')));
   }; faceSync(); return box;
 }
