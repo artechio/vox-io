@@ -184,3 +184,7 @@
 @media(max-width:960px){[data-theme=artech]{.ctl{gap:2px;padding-inline:6px}.ctl button{flex:0 1 40px;width:auto;min-width:0}.ctl .main,.ctl .main:hover{flex:none;width:48px;height:48px}}}
 [data-theme=artech]{:is(#back,#bell){border:1px solid #2a332f;border-radius:18px;background:#0b100e;box-shadow:0 24px 60px -10px #000}:is(#back,#bell) h2{font-weight:500}:is(#back,#bell) li>*{border-radius:12px}}
 [data-theme=artech] .plan{border-radius:12px;background:var(--cell3)}
+/* The divider of the design system (is-marks): a line that ends in two small plus signs. It stands between parts, never between rows. */
+[data-theme=artech]{.desk .can,.desk .can+.can,.desk .may{border:0}.desk .can{min-height:48px;padding-block:8px}
+  .desk:has(>.can)>h3~h3{margin-top:14px}.desk:has(>.can)>h3~h3::before,.desk>:not(.may)+.may::before,.desk>.may:first-child::before{content:"";display:block;height:9px;margin-bottom:18px;--p:linear-gradient(var(--green) 0 0);background:var(--p) 0 50%/9px 1px,var(--p) 4px 0/1px 9px,var(--p) 100% 50%/9px 1px,var(--p) calc(100% - 4px) 0/1px 9px,linear-gradient(var(--line) 0 0) 50%/calc(100% - 38px) 1px;background-repeat:no-repeat}
+  .desk>:is(:not(.may)+.may,.may:first-child)::before{margin-bottom:6px}}
