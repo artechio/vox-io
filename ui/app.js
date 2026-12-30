@@ -400,7 +400,7 @@ function person(id, at) {
     el('button.text', { ic: 'mic', onclick: () => { close(); openDoctor(); } }, tr('صدام نمی‌ره')),
     el('button.text', { ic: c.away == null ? 'moon' : 'sun', onclick: () => { close(); net({ op: 'away', on: c.away == null, text: '' }); } }, c.away == null ? tr('نیستم') : tr('برگشتم')),
     el('button.text', { ic: 'pen', onclick: () => { close(); awayText(c.away); } }, c.away == null ? tr('نیستم، با متن…') : tr('عوض کردن متن…')),
-    el('button.text', { ic: 'star', title: tr('یه ستاره کنار اسمت میاد و بقیه می‌تونن هم‌زمان با همه‌ی فرمانده‌ها پچ‌پچ کنن.'), onclick: () => { close(); net({ op: 'commander', on: !c.boss }); } }, c.boss ? tr('فرماندهی رو کنار بذار') : tr('فرمانده‌ی کانال شو')),
+    el('button.text', { ic: 'star', title: tr('یه ستاره کنار اسمت میاد تا بقیه بدونن فرمانده‌ی این کانالی.'), onclick: () => { close(); net({ op: 'commander', on: !c.boss }); } }, c.boss ? tr('فرماندهی رو کنار بذار') : tr('فرمانده‌ی کانال شو')),
     el('button.text', { ic: 'key', onclick: async () => { close(); const token = await ask(tr('کلید مدیر'), { dir: 'ltr', ok: tr('ثبت کن'), hint: tr('همون کلیدی که سرور بار اول نشون داد، یا مدیر بهت داده.') }); if (token?.trim()) net({ op: 'key', token }); } }, tr('کلید مدیر دارم')));
   else {
     // Automatic unless the user says otherwise; only their word is stored.
@@ -412,7 +412,7 @@ function person(id, at) {
       el('label.row', {}, tr('صدا'), el('input', { type: 'range', min: 0, max: 200, step: 5, value: v, oninput: e => { const x = e.target.value / 100; out.textContent = pct(e.target.value); if (c.uid) prefs.volumes[c.uid] = x; net({ op: 'volume', id, volume: x }); save(); }, onchange: () => drawTiles() }), out),
       self('حذف نویز صداش', 'clean'), self('حذف اکوی صداش', 'undo', 'وقتی صدای خودت از میکروفونش برمی‌گرده'),
       el('label.row', { title: tr('وقتی صداش بم و گنگه') }, tr('شفاف کردن صداش'), el('input.sw', { type: 'checkbox', checked: !!prefs.bright[c.uid], onchange: e => { const on = e.target.checked; if (c.uid) { if (on) prefs.bright[c.uid] = true; else delete prefs.bright[c.uid]; } net({ op: 'bright', id, on }); save(); } })),
-      ...(c.uid ? whisperRow(c) : []),
+      ...(c.uid && c.channel === mine()?.channel ? whisperRow(c) : []),
       echoing.has(id) ? el('p', {}, tr('الان از میکروفونش اکو میاد')) : '',
       c.vox ? el('label.row', {}, tr('شنیدن ساندبوردش'), el('input.sw', { type: 'checkbox', checked: prefs.boards[c.uid] !== false, onchange: e => { const on = e.target.checked; if (c.uid) { if (on) delete prefs.boards[c.uid]; else prefs.boards[c.uid] = false; } net({ op: 'board', id, on: on && !ruled.has(id + ' ' + c.uid) }); save(); } })) : '',
       el('button.text', { ic: 'chat', onclick: () => { close(); openPerson(c.uid, id); } }, tr('پیام خصوصی')), seeFace(c, close),
@@ -972,7 +972,7 @@ $('#ownBtn').onclick = () => {
 
 /* ---------- start ---------- */
 /** Nothing is seen before everything stands in its place, with its own letters. `app.css` shows it in any case after a moment. */
-async function appear() { void body.offsetHeight; await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 600))]); body.classList.add('on'); }
+async function appear() { void body.offsetHeight; await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 4000))]); body.classList.add('on'); }
 (async () => {
   const b = await call('boot'), p = b.prefs || {};
   const known = !!p.lang; prefs = { theme: 'artech', servers: [], rail: 'right', nickname: '', volumes: {}, clean: {}, boards: {}, undo: {}, bright: {}, people: {}, whisper: {}, seen: [], look: true, banner: true, game: true, face: '', faceSum: '', faceGone: [], keepRooms: true, keepChat: true, panel: 'chat', botName: 'بات موزیک', botVolume: .5, ...p, botRules: { songs: true, links: false, folder: '', ...p.botRules }, stats: { on: true, days: {}, names: {}, ...p.stats }, notify: { mode: 'sound', volume: .6, voice: '', deaf: false, win: p.notify?.mode !== 'off', back: true, off: ['chat'], ...p.notify }, morph: MORPHS[p.morph] ? p.morph : 'robot', enter: p.enter || '', keys: { ptt: null, mute: null, deaf: null, whisper: null, again: null, morph: null, over: null, ...p.keys }, over: { ...OVER, ...p.over }, shut: p.shut === 'tray' ? 'tray' : 'quit', mini: { pin: true, at: null, ...p.mini }, pads: p.pads || structuredClone(PADS), audio: { duck: true, ...b.audio, ...p.audio, morph: '' } };

@@ -19,7 +19,7 @@ fn main() {
             "set_audio" => { if let Ok(c) = serde_json::from_value(a["cfg"].clone()) { e.set_cfg(c); } json!(null) }
             "set_face" => told(e.set_face(&s("data"), a["gone"].as_array().into_iter().flatten().filter_map(|g| g.as_str().map(Into::into)).collect())),
             "game" => { e.set_game(a["name"].as_str().map(|n| voxio_core::game::Game { name: n.into(), app: a["app"].as_u64().map(|x| x as u32) })); json!(null) }
-            "whisper_to" => { e.whisper_to(serde_json::from_value(a["ids"].clone()).unwrap_or_default(), serde_json::from_value(a["rooms"].clone()).unwrap_or_default()); json!(null) }
+            "whisper_to" => { e.whisper_to(serde_json::from_value(a["ids"].clone()).unwrap_or_default()); json!(null) }
             // A key held down, which is Windows' business otherwise.
             "key" => { let k = if a["whisper"] == true { &e.sh.whisper } else { &e.sh.ptt }; k.store(a["down"] == true, Relaxed); json!(null) }
             "fx" => told(e.fx(&s("id"), &s("path"), a["volume"].as_f64().unwrap_or(1.0) as f32)),

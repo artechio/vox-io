@@ -179,7 +179,7 @@ async def watch(q, a, u):
     await until_(lambda: h.evaluate("n=>state.clients.some(c=>c.name===n)&&!state.channels.some(c=>c.dark)", a.name), 'still seen'); q(f'clientmove clid={clid} cid=1')
     await h.evaluate("()=>{deskTab='people';manage()}"); await until(h, "()=>$('.desk').textContent.includes('does not show')"); await h.click('#dlg [data-k=log]'); await until(h, "()=>$('.desk').textContent.includes('does not show')"); await u.shut()
 async def chief(q, a, u):
-    """A commander, words for being away and for asking to talk, the button of the server, and a whisper that a whole channel hears."""
+    """A commander, words for being away and for asking to talk, the button of the server."""
     g, h = a.g, u.g; see = lambda f: g.evaluate("([n,f])=>state.clients.find(c=>c.name===n)?.[f]", [u.name, f]); sg, ch = q('serverinfo')[0]['virtualserver_default_server_group'], chan(q, 'Quiet')['cid']
     for n in ('b_client_use_channel_commander', 'b_client_request_talker', 'b_client_ignore_antiflood'): q(f'servergroupaddperm sgid={sg} permsid={n} permvalue=1 permnegated=0 permskip=0')
     await asyncio.sleep(1); clid = person(q, u.name)['clid']; info = lambda: q(f"clientinfo clid={person(q, u.name)['clid']}")[0]
@@ -401,22 +401,24 @@ async def talking(q, a, u):
         assert await x.call_('again', {}) is True
     finally: await a.call_('key', {'whisper': True, 'down': False}); await a.g.evaluate("()=>{prefs.whisper={};whisperTo()}"); a.broken += x.broken + x.g.errs; await x.end()
 async def aims(q, a, u):
-    """A whisper to a whole channel, to commanders and to a group, with real sound: loud for them, silence for everybody else, aloud for nobody."""
+    """A whisper to a group, with real sound: loud for them in this channel, silence for everybody else, and silence as soon as they sit in another one."""
     x = await One().start(a.b, 'Third'); await x.join(); ch = chan(q, 'Quiet')['cid']; g = a.g; heard = lambda p: any(e[0] == 'whispers' and e[1] for e in p.events)
-    sg, new = q('serverinfo')[0]['virtualserver_default_server_group'], None
+    sg, new = q('serverinfo')[0]['virtualserver_default_server_group'], None; at = lambda c: until_(lambda: g.evaluate("([n,c])=>state.clients.find(c=>c.name===n).channel===c", [u.name, str(c)]), 'in its place')
+    async def go(what, on):
+        for p in (u, x): p.events.clear()
+        await a.call_('key', {'whisper': True, 'down': True}); await (until_(lambda: heard(u), 'whispered to ' + what) if on else asyncio.sleep(1)); near, far = await speak(a, (u, x), 'aims'); print(f'   {what}: {max(near):.0f} dB where it should, {max(far):.0f} dB where not')
+        assert (max(near) > -30) == on and max(far) < -80 and heard(u) == on and not heard(x), what; await a.call_('key', {'whisper': True, 'down': False}); await asyncio.sleep(.8)
     try:
-        q(f'servergroupaddperm sgid={sg} permsid=b_client_use_channel_commander permvalue=1 permnegated=0 permskip=0'); new = q(f'servergroupcopy ssgid={sg} tsgid=0 name=Ears type=1')[0]['sgid']; # whoever gets a group loses the default one
-        q(f"servergroupaddclient sgid={new} cldbid={person(q, u.name)['client_database_id']}")
+        new = q(f'servergroupcopy ssgid={sg} tsgid=0 name=Ears type=1')[0]['sgid']; q(f"servergroupaddclient sgid={new} cldbid={person(q, u.name)['client_database_id']}")
         for p in (a, u, x): await p.g.evaluate("()=>{prefs.audio.mode='ptt';call('set_audio',{cfg:prefs.audio})}")
-        await until_(lambda: x.g.evaluate("()=>mic.inOk&&mic.outOk"), 'devices open'); await u.g.evaluate("c=>{net({op:'join',channel:Number(c)});net({op:'commander',on:true})}", ch)
-        await until_(lambda: g.evaluate("([n,c,s])=>{const p=state.clients.find(c=>c.name===n);return p.channel===c&&p.boss&&p.gids.includes(s)}", [u.name, ch, int(new)]), 'in its place')
-        for what, on in (('a channel', f"aim2('rooms','{ch}',true)"), ('commanders', "aim2('boss',0,true)"), ('a group', f"aim2('groups',{new},true)"), ('all three at once', f"aim2('rooms','{ch}',true);aim2('boss',0,true);aim2('groups',{new},true)"), ('nobody', '')):
-            await g.evaluate(f"()=>{{prefs.whisper={{}};delete current.whisper;whisperTo();{on}}}"); await asyncio.sleep(.3)
-            for p in (u, x): p.events.clear()
-            await a.call_('key', {'whisper': True, 'down': True}); await (asyncio.sleep(1) if not on else until_(lambda: heard(u), 'whispered to ' + what)); near, far = await speak(a, (u, x), 'aims'); print(f'   {what}: {max(near):.0f} dB where it should, {max(far):.0f} dB where not')
-            assert (max(near) > -30) == bool(on) and max(far) < -80 and not heard(x), what; await a.call_('key', {'whisper': True, 'down': False}); await asyncio.sleep(.8)
+        await until_(lambda: x.g.evaluate("()=>mic.inOk&&mic.outOk"), 'devices open'); await until_(lambda: g.evaluate("([n,s])=>state.clients.find(c=>c.name===n).gids.includes(s)", [u.name, int(new)]), 'in the group')
+        await g.evaluate(f"()=>{{prefs.whisper={{}};delete current.whisper;aimGroup({new},true)}}"); await asyncio.sleep(.3); await go('a group, here', True)
+        await u.g.evaluate("c=>net({op:'join',channel:Number(c)})", ch); await at(ch); await asyncio.sleep(.3); await go('a group, in another channel', False)
+        # A page that asks for them all the same gets nothing: the engine looks for itself.
+        await a.call_('whisper_to', {'ids': [int(person(q, u.name)['clid'])]}); await go('another channel, the page left out', False)
+        await u.g.evaluate("()=>net({op:'join',channel:1})"); await at(1); await asyncio.sleep(.5); await go('back again', True)
     finally:
-        await a.call_('key', {'whisper': True, 'down': False}); await g.evaluate("()=>{delete current.whisper;whisperTo()}"); await u.g.evaluate("()=>{net({op:'commander',on:false});net({op:'join',channel:1})}")
+        await a.call_('key', {'whisper': True, 'down': False}); await g.evaluate("()=>{delete current.whisper;whisperTo()}"); await u.g.evaluate("()=>net({op:'join',channel:1})")
         if new: q(f'servergroupdel sgid={new} force=1')
         a.broken += x.broken + x.g.errs; await x.end()
 async def voice(q, a, u):

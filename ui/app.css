@@ -67,8 +67,7 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:5px;height:20px;ba
 #winbtns svg{width:12px;fill:none;stroke:currentColor;stroke-width:1.1}
 
 [data-view=hello] #app,[data-view=app] #hello{display:none}
-.box{background:linear-gradient(170deg,var(--cell2),var(--cell));border-radius:2px;animation:pop .6s var(--spring) backwards}
-@keyframes pop{from{opacity:0;scale:.94}}
+.box{background:linear-gradient(170deg,var(--cell2),var(--cell));border-radius:2px}
 #hello{display:grid;grid-template:"form wave" minmax(190px,1fr) "form support" auto "form saved" auto/minmax(340px,430px) minmax(0,1fr);gap:12px;padding:0 12px 12px;overflow:auto}
 #hello.none{grid-template:"form wave" minmax(190px,1fr) "form support" auto/minmax(340px,430px) minmax(0,1fr)}#hello.none #saved{display:none}
 #connect{grid-area:form;display:grid;align-content:center;gap:16px;padding:34px}
@@ -85,7 +84,7 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:5px;height:20px;ba
 .goal{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 16px;margin-bottom:-8px}.goal b{font-weight:550}.goal span{color:var(--dim)}.lamps{display:flex;gap:4px;height:22px}.lamps i{flex:1;background:var(--cell3)}.lamps i.y{background:var(--green)}
 .fans{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}.fans span{flex:none;display:flex;align-items:baseline;gap:8px;padding:6px 12px;background:var(--cell3)}.fans b{font-weight:550}.fans small{color:var(--dim)}
 #saved{grid-area:saved;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
-.srv{display:flex;background:var(--cell2);min-height:98px;transition:background .15s,scale .3s var(--spring);animation:pop .6s var(--spring) .14s backwards}.srv:hover{background:var(--cell3)}.srv:active{scale:.98}
+.srv{display:flex;background:var(--cell2);min-height:98px;transition:background .15s,scale .3s var(--spring)}.srv:hover{background:var(--cell3)}.srv:active{scale:.98}
 .srv button:first-child{flex:1;min-width:0;text-align:start;padding-block:16px;padding-inline:14px 0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 12px;align-content:center}.srv .badge{width:34px;height:34px;grid-row:span 2;align-self:center}.srv :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .srv :is(b,small){text-align:var(--al)}.srv b{font-size:18px;font-weight:550}.srv small{color:var(--dim)}
 .srv button:last-child{width:46px;color:var(--faint);z-index:1}.srv button:last-child:hover{color:var(--no)}
@@ -335,8 +334,8 @@ fieldset>h3{font-weight:600;font-size:16px}
 .check{display:grid;gap:6px}.check:empty{display:none}.res{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:44px;padding:8px 12px;background:var(--cell2);box-shadow:var(--rim)}.res>span{flex:1 1 170px;line-height:1.5}.res::before{content:"";flex:none;width:7px;height:7px;background:var(--faint,var(--dim))}.res.bad::before{background:#ff9d4d}.res.good::before{background:var(--green)}.res b{font-size:20px}
 #micText small button{all:unset!important;padding:1px 5px!important;margin:0 -5px!important;cursor:pointer!important;text-decoration:underline!important;text-underline-offset:3px!important}#micText small:has(button){overflow:visible!important}#micText small button:focus-visible{outline:2px solid currentColor!important;outline-offset:-2px!important}
 
-/* hidden until the first page stands still, see `appear` */
-body:not(.on){visibility:hidden;animation:appear 0s 2s forwards!important}@keyframes appear{to{visibility:visible}}
+/* hidden until the first page stands still, see `appear`; the long wait is only for a page that never gets there. At the start everything comes at once, nothing flies in. */
+body:not(.on){visibility:hidden;animation:appear 0s 12s forwards!important}@keyframes appear{to{visibility:visible}}
 
 /* whose line is bad */
 .who .weak{display:grid;flex:none;color:var(--amber)}.who .weak svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6}#pop p.weak,.tile .st .bad,.tile.on .st .bad{color:var(--amber)}

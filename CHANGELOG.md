@@ -5,6 +5,7 @@
 - What a group may do, with a few switches
 - The banner of the server stands above the channels, from a link or your own computer
 - Server safety with plain choices instead of numbers
+- A whisper reaches only people in your own channel, so two teams cannot cheat
 
 ## 0.27.0
 - “Nobody hears me”: shows where your voice gets stuck, and mends it

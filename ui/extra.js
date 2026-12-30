@@ -43,7 +43,9 @@ function drawSupport() {
     When the box would change its size under your eyes, it waits until the start page comes up again. */
 async function lookForSupport() {
   const s = await call('support').catch(() => null), sum = v => { const g = v?.goal; return JSON.stringify([g && [g.title, g.title_fa, g.raised, g.target], (v?.people || []).map(p => [p.name, p.amount])]); }, size = v => !!v?.goal + '' + !!v?.people?.length;
-  if (!s || sum(s) === sum(prefs.support)) return; const same = size(s) === size(prefs.support); prefs.support = s; save(); if (same || body.dataset.view !== 'hello' || $('dialog[open]')) drawSupport();
+  if (!s || sum(s) === sum(prefs.support)) return; const was = prefs.support, same = size(s) === size(was), seen = body.dataset.view === 'hello' && !$('dialog[open]'), box = $('#support'), h = box.offsetHeight; prefs.support = s; save(); if (!same && seen) return; drawSupport();
+  // One name more may need another line and push the servers down: then it waits, too.
+  if (seen && box.offsetHeight !== h) { prefs.support = was; drawSupport(); prefs.support = s; }
 }
 function visitSponsor() { call('open_link', { url: 'https://artechio.com' }); }
 

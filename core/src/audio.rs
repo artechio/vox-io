@@ -209,6 +209,8 @@ pub struct Shared {
     pub latch: AtomicBool,
     /// The key for whispering is down, and who hears it.
     pub whisper: AtomicBool, pub to: Mutex<Whom>,
+    /// Whom the user chose, and who is in our channel: only who is both gets into `to`. A whisper into another channel would let two teams cheat.
+    pub ears: Mutex<(Vec<u16>, HashSet<u16>)>,
     pub voice: Mutex<Voice>,
     pub voice_ver: AtomicU32,
     /// The id of the open microphone. The number goes up when it is opened or its level in Windows is changed.
@@ -252,6 +254,11 @@ pub struct Shared {
     pub sink: Mutex<Option<mpsc::Sender<OutPacket>>>,
 }
 impl Shared {
+    /// Whom the user wants to whisper to, wherever they are now.
+    pub fn wish(&self, ids: Vec<u16>) { self.ears.lock().unwrap().0 = ids; self.aim(); }
+    /// Who is in our channel.
+    pub fn near(&self, ids: HashSet<u16>) { { let mut e = self.ears.lock().unwrap(); if e.1 == ids { return; } e.1 = ids; } self.aim(); }
+    fn aim(&self) { let e = self.ears.lock().unwrap(); *self.to.lock().unwrap() = Whom::new(e.0.iter().copied().filter(|i| e.1.contains(i)).collect()); }
     fn tell(&self, n: &str, v: serde_json::Value) { if let Some(e) = self.emit.get() { e(n, v) } }
     pub fn device(&self) -> serde_json::Value { let s = self.stand.lock().unwrap(); json!({ "input": s[0], "output": s[1] }) }
     /// The page hears of it only when it changes.
@@ -260,7 +267,7 @@ impl Shared {
     pub fn relevel(&self) { if let Some(m) = &mut self.voice.lock().unwrap().me { m.dev.clear(); } self.voice_ver.fetch_add(1, Relaxed); self.mic.lock().unwrap().0 += 1; }
     pub fn new(cfg: AudioCfg) -> Arc<Self> {
         Arc::new(Self {
-            cfg: Mutex::new(cfg), cfg_ver: AtomicU32::new(1), gen: AtomicU32::new(0), muted: false.into(), deaf: false.into(), ptt: false.into(), keyed: 0.into(), dumb: 0.into(), trail: Default::default(), latch: false.into(), whisper: false.into(), to: Default::default(), voice: Default::default(), voice_ver: AtomicU32::new(1), mic: Default::default(), stand: Default::default(), job: Default::default(), replay: AtomicU32::new(0), who: AtomicU32::new(3), emit: Default::default(),
+            cfg: Mutex::new(cfg), cfg_ver: AtomicU32::new(1), gen: AtomicU32::new(0), muted: false.into(), deaf: false.into(), ptt: false.into(), keyed: 0.into(), dumb: 0.into(), trail: Default::default(), latch: false.into(), whisper: false.into(), to: Default::default(), ears: Default::default(), voice: Default::default(), voice_ver: AtomicU32::new(1), mic: Default::default(), stand: Default::default(), job: Default::default(), replay: AtomicU32::new(0), who: AtomicU32::new(3), emit: Default::default(),
             monitor: false.into(), tx: false.into(), out_ok: false.into(), in_ok: false.into(), mic_db: AtomicU32::new((-100f32).to_bits()), raw_peak: AtomicU32::new(0), top: AtomicU32::new(0), talk: AtomicU32::new(0), take: Default::default(), taking: false.into(), clip: AtomicU32::new(0), lost: AtomicU32::new(0), route: AtomicU32::new(0), echo_db: AtomicU32::new(0), echo_on: false.into(), echo_told: false.into(), full: AtomicU32::new(0),
             mix: Default::default(), far: Default::default(), game: Default::default(), face: Default::default(), sink: Mutex::new(None),
         })
@@ -544,19 +551,19 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
     }
 }
 
-/// Who hears a whisper: people, wherever they are, and everybody in some channels.
+/// Who hears a whisper: some of the people in our own channel, see `Shared::ears`. Never a whole channel, although the server would take one.
 #[derive(Clone, Default, PartialEq)]
-pub struct Whom { pub people: Vec<u16>, pub rooms: Vec<u64> }
+pub struct Whom { pub people: Vec<u16> }
 impl Whom {
     /// Every packet names them all and has to stay in one piece, beside the voice.
-    pub fn new(mut people: Vec<u16>, mut rooms: Vec<u64>) -> Self { people.truncate(60); rooms.truncate(10); people.sort_unstable(); rooms.sort_unstable(); Self { people, rooms } }
-    fn meets(&self, o: &Self) -> bool { self.people.iter().any(|p| o.people.contains(p)) || self.rooms.iter().any(|r| o.rooms.contains(r)) }
-    fn without(&self, o: &Self) -> Self { Self { people: self.people.iter().copied().filter(|p| !o.people.contains(p)).collect(), rooms: self.rooms.iter().copied().filter(|r| !o.rooms.contains(r)).collect() } }
-    fn nobody(&self) -> bool { self.people.is_empty() && self.rooms.is_empty() }
+    pub fn new(mut people: Vec<u16>) -> Self { people.truncate(60); people.sort_unstable(); Self { people } }
+    fn meets(&self, o: &Self) -> bool { self.people.iter().any(|p| o.people.contains(p)) }
+    fn without(&self, o: &Self) -> Self { Self { people: self.people.iter().copied().filter(|p| !o.people.contains(p)).collect() } }
+    fn nobody(&self) -> bool { self.people.is_empty() }
 }
 /// `to`: only for these. Nobody chosen means that nobody hears it, not everybody.
 fn packet(data: &[u8], codec: CodecType, to: &Option<Whom>) -> Option<OutPacket> {
-    Some(OutAudio::new(&match to { None => AudioData::C2S { id: 0, codec, data }, Some(v) if v.nobody() => return None, Some(v) => AudioData::C2SWhisper { id: 0, codec, channels: v.rooms.clone(), clients: v.people.clone(), data } }))
+    Some(OutAudio::new(&match to { None => AudioData::C2S { id: 0, codec, data }, Some(v) if v.nobody() => return None, Some(v) => AudioData::C2SWhisper { id: 0, codec, channels: vec![], clients: v.people.clone(), data } }))
 }
 fn send(sh: &Shared, data: &[u8], codec: CodecType, to: &Option<Whom>) {
     let Some(p) = packet(data, codec, to) else { return };
@@ -1130,31 +1137,38 @@ mod tests {
             std::thread::sleep(Duration::from_millis(100)); while let Ok(p) = orx.try_recv() { out.push((150, p)); }
             out.into_iter().map(|(n, p)| (n, p.header().packet_type() == PacketType::VoiceWhisper, p.content().to_vec())).collect::<Vec<_>>()
         };
-        let o = run(Whom::new(vec![5, 300], vec![])); let kinds: Vec<bool> = o.iter().map(|p| p.1).collect(); let a = kinds.iter().position(|k| *k).unwrap(); let b = kinds.iter().rposition(|k| *k).unwrap();
+        let o = run(Whom::new(vec![5, 300])); let kinds: Vec<bool> = o.iter().map(|p| p.1).collect(); let a = kinds.iter().position(|k| *k).unwrap(); let b = kinds.iter().rposition(|k| *k).unwrap();
         assert!(kinds[a..=b].iter().all(|k| *k) && (23..=26).contains(&(b - a)), "{kinds:?}");
         assert!(o[a..=b].iter().all(|p| p.2[3..9] == [0, 2, 0, 5, 1, 44])); // no channel, two people
         // Both ends are said, and the channel hears nothing right after it.
         assert_eq!((o[a - 1].2.len(), o[b].2.len()), (3, 9)); assert!(o.len() - b - 1 >= 7 && o.len() - b - 1 <= 16, "{}", o.len() - b - 1);
-        // A whole channel, and one person beside it.
-        let o = run(Whom::new(vec![5], vec![258])); assert!(o.iter().filter(|p| p.1).count() > 20 && o.iter().filter(|p| p.1).all(|p| p.2[3..15] == [1, 1, 0, 0, 0, 0, 0, 0, 1, 2, 0, 5]));
         // However many: the packet stays in one piece.
-        let p = packet(&[0; 280], CodecType::OpusMusic, &Some(Whom::new((0..500).collect(), (0..500).collect()))).unwrap(); assert!(p.content().len() < 487, "{}", p.content().len());
+        let p = packet(&[0; 280], CodecType::OpusMusic, &Some(Whom::new((0..500).collect()))).unwrap(); assert!(p.content().len() < 487, "{}", p.content().len());
         // Nobody chosen: nobody hears it.
         let o = run(Whom::default()); assert!(o.iter().all(|p| !p.1) && o.len() < 48, "{}", o.len());
     }
     #[test]
+    fn a_whisper_stays_in_the_channel() {
+        let sh = Shared::new(AudioCfg::default()); let to = |sh: &Shared| sh.to.lock().unwrap().people.clone();
+        sh.wish(vec![9, 5, 7]); assert!(to(&sh).is_empty(), "nobody is known to be here");
+        sh.near([5, 9, 3].into()); assert_eq!(to(&sh), [5, 9]);
+        sh.near([3, 7].into()); assert_eq!(to(&sh), [7]); // two went away, one came
+        sh.wish((0..500).collect()); assert_eq!(to(&sh), [3, 7]); // the limit counts those who are here
+        sh.near(HashSet::new()); assert!(to(&sh).is_empty());
+    }
+    #[test]
     fn a_whisper_follows_the_people_and_not_the_sounds() {
         use tsproto_packets::packets::PacketType;
-        let sh = Shared::new(AudioCfg { mode: "ptt".into(), noise: "off".into(), echo: false, agc: false, ..Default::default() }); *sh.to.lock().unwrap() = Whom::new(vec![5], vec![]); sh.whisper.store(true, Relaxed); sh.in_ok.store(true, Relaxed); // or silence stands in for the microphone while the test waits
+        let sh = Shared::new(AudioCfg { mode: "ptt".into(), noise: "off".into(), echo: false, agc: false, ..Default::default() }); *sh.to.lock().unwrap() = Whom::new(vec![5]); sh.whisper.store(true, Relaxed); sh.in_ok.store(true, Relaxed); // or silence stands in for the microphone while the test waits
         let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(64); let (otx, mut orx) = mpsc::channel(4096); *sh.sink.lock().unwrap() = Some(otx);
         { let s = sh.clone(); std::thread::spawn(move || mic_worker(s, rx)); }
         let mut go = |n: usize| { for _ in 0..n { let _ = tx.send(vec![0.1; FRAME]); std::thread::sleep(Duration::from_millis(3)); } std::thread::sleep(Duration::from_millis(80)); let mut v = vec![]; while let Ok(p) = orx.try_recv() { v.push((p.header().packet_type() == PacketType::VoiceWhisper, p.content().to_vec())); } v };
         assert!(go(20).iter().all(|p| p.0 && p.1[5..7] == [0, 5]));
-        *sh.to.lock().unwrap() = Whom::new(vec![9], vec![]); let v = go(20); assert!(v[0].1.len() == 7 && v[0].1[5..7] == [0, 5] && v.len() > 5 && v[1..].iter().all(|p| p.0 && p.1[5..7] == [0, 9]));
+        *sh.to.lock().unwrap() = Whom::new(vec![9]); let v = go(20); assert!(v[0].1.len() == 7 && v[0].1[5..7] == [0, 5] && v.len() > 5 && v[1..].iter().all(|p| p.0 && p.1[5..7] == [0, 9]));
         // One more, and one less: a clip goes on for whoever stays, only the one who left is told of an end.
         sh.mix.lock().unwrap().fx.push(Fx { id: "b".into(), data: Arc::new(vec![0.2; 48000 * 4]), local: 0, mic: 0, vol: 1.0 }); go(5);
-        *sh.to.lock().unwrap() = Whom::new(vec![9, 4], vec![]); let v = go(10); assert!(v.len() > 2 && v.iter().all(|p| p.0 && p.1.len() > 9 && p.1[3..9] == [0, 2, 0, 4, 0, 9]));
-        *sh.to.lock().unwrap() = Whom::new(vec![9], vec![]); let v = go(10); assert!(v[0].1.len() == 7 && v[0].1[5..7] == [0, 4] && v[1..].iter().all(|p| p.1.len() > 7 && p.1[5..7] == [0, 9]));
+        *sh.to.lock().unwrap() = Whom::new(vec![9, 4]); let v = go(10); assert!(v.len() > 2 && v.iter().all(|p| p.0 && p.1.len() > 9 && p.1[3..9] == [0, 2, 0, 4, 0, 9]));
+        *sh.to.lock().unwrap() = Whom::new(vec![9]); let v = go(10); assert!(v[0].1.len() == 7 && v[0].1[5..7] == [0, 4] && v[1..].iter().all(|p| p.1.len() > 7 && p.1[5..7] == [0, 9]));
         { let mut m = sh.mix.lock().unwrap(); assert!(m.fx.iter().any(|f| f.mic > 0 && f.mic < f.data.len())); m.fx.clear(); }
         // A clip begun in the whisper does not go on in the channel, and a talk key that is down does not take the pause away.
         sh.mix.lock().unwrap().fx.push(Fx { id: "a".into(), data: Arc::new(vec![0.2; 48000 * 4]), local: 0, mic: 0, vol: 1.0 }); go(10);

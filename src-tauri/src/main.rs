@@ -45,7 +45,7 @@ fn load_prefs(dir: &Path) -> Option<Value> { load(&dir.join("prefs.json"), |s| s
 fn afresh(eng: &Engine) {
     eng.disconnect();
     *eng.sh.sink.lock().unwrap() = None; // before the microphone opens again: the old line may still be saying goodbye
-    eng.set_mutes(false, false); eng.whisper_to(vec![], vec![]);
+    eng.set_mutes(false, false); eng.whisper_to(vec![]);
     for x in [&eng.sh.latch, &eng.sh.monitor, &eng.sh.ptt, &eng.sh.whisper] { x.store(false, Relaxed); }
     *eng.sh.job.lock().unwrap() = Job::None;
     let mut c = eng.sh.cfg.lock().unwrap().clone(); if !c.morph.is_empty() { c.morph.clear(); eng.set_cfg(c); }
@@ -361,9 +361,9 @@ fn set_keys(a: State<App>, keys: Vec<Key>) { *a.keys.lock().unwrap() = keys; a.e
 /// What others said last, once more, for your ears only.
 #[tauri::command]
 fn again(a: State<App>) -> bool { a.eng.again() }
-/// Who hears what is said while the key for whispering is down.
+/// Who hears what is said while the key for whispering is down, as long as they are in our channel.
 #[tauri::command]
-fn whisper_to(a: State<App>, ids: Vec<u16>, rooms: Vec<u64>) { a.eng.whisper_to(ids, rooms) }
+fn whisper_to(a: State<App>, ids: Vec<u16>) { a.eng.whisper_to(ids) }
 /// Who is on a server, without connecting to it.
 #[tauri::command]
 async fn who_is_on(address: String) -> Result<Vec<Value>, String> { voxio_core::query::who(&address).await.map_err(Into::into) }

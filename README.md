@@ -37,7 +37,7 @@ It cleans up voices, yours and theirs, and brings a soundboard, a music bot and 
 - **Music bot** plays files, web streams or the sound of a running program. For listeners on Vox I/O it gets quieter while somebody talks. Your channel can use `!skip`, and `!play` with songs from a folder you choose. YouTube, Spotify and SoundCloud links do not work: play them in their own program and let the bot pass on its sound.
 - **Invite links.** One click copies a link to your channel. Your friend opens it and is asked to join; without the app, the page offers the download.
 - **While you were away:** back after five minutes, you see who came, who left and who called you.
-- **Whisper** to one or two people, votes, random teams, and Steam invitations.
+- **Whisper** to some people in your channel, votes, random teams, and Steam invitations.
 - See which game your friends on Vox I/O are playing. You can hide yours.
 
 <table>
@@ -78,7 +78,7 @@ This is early software, and a small volunteer project.
 |---|---|
 | **Used on a real server** | Voice both ways, noise removal, studio voice |
 | **Built, but hardly tried outside our own tests** | One-click sound setup, removing the echo of others, “Whose fault is it?”, voices from different spots, voice changer, overlay, mini player, soundboard sounds from the web, music commands, the sound of a program, whisper, pictures in the chat, profile pictures, game names, friends online, invite links, “While you were away”, channel files, offline messages, admin tools |
-| **Not there yet** | Several servers at once, recording, whisper to whole groups, plugins |
+| **Not there yet** | Several servers at once, recording, plugins |
 
 If something does not work, **Settings → Report a bug** sends the log straight to us, without addresses and names. You see the text before it goes. You can also post it on GitHub, where everybody can read it.
 
