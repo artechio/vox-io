@@ -9,12 +9,12 @@ function ruleOf(c) { const r = { m: null, b: null }, t = RULE.exec(c?.rule || ''
 function ruleText(was, r) {
   const l = ['m', 'b'].filter(k => r[k]).map(k => k + (r[k].map(n => n.toString(36)).join('.') || '0')), t = l.length ? 'vox:' + l.join(',') : '', name = (was || '').replace(RULE, '').trim(), both = [name, t].filter(Boolean).join(' '); return both.length > RULE_LONG ? t : both;
 }
-/* What an admin allows one person, wherever they are: a group of the server with a name of ours, since only an admin gives those, everybody sees them and
+/* What an admin allows one person (`c`: is commander of a team, `BOSS` in core/src/net.rs), wherever they are: a group of the server with a name of ours, since only an admin gives those, everybody sees them and
    they stay with the person. It counts before the rule of a channel; whoever is in both may not. The names are the same in every language. */
-const OWN = { m: { no: 'Vox: no music bot', yes: 'Vox: music bot' }, b: { no: 'Vox: no soundboard', yes: 'Vox: soundboard' } }, OWN_ALL = Object.values(OWN).flatMap(Object.values);
+const OWN = { m: { no: 'Vox: no music bot', yes: 'Vox: music bot' }, b: { no: 'Vox: no soundboard', yes: 'Vox: soundboard' }, c: { yes: 'Vox: commander' } }, OWN_ALL = Object.values(OWN).flatMap(Object.values);
 const ownGroup = (k, w) => (state?.sgroups || []).filter(g => g.name === OWN[k][w]), notOwn = g => !OWN_ALL.includes(g.name);
 /** 'no', 'yes', or null: as the channel says. */
-const ownRule = (k, who) => ['no', 'yes'].find(w => ownGroup(k, w).some(g => who?.gids?.includes(g.id))) || null;
+const ownRule = (k, who) => Object.keys(OWN[k]).find(w => ownGroup(k, w).some(g => who?.gids?.includes(g.id))) || null;
 const may = (k, ch, who) => { const o = ownRule(k, who); if (o) return o === 'yes'; const l = ruleOf(state?.channels.find(c => c.id === ch))[k]; return !l || !!who?.gids?.some(g => l.includes(g)); };
 const mayHere = (k, ch = mine()?.channel) => !state || may(k, ch, mine());
 const noBots = () => toast(tr(ownRule('m', mine()) === 'no' ? 'به خواست مدیر، بات موزیک برای تو بسته‌ست' : 'به خواست مدیر، بات موزیک توی این کانال بسته‌ست'));
@@ -27,7 +27,7 @@ const ruled = new Map(); let sentOff = '', padsOk = true;
 /** The loudness for the engine: nothing where the rule silences somebody, whatever the user chose; that comes back with the rule gone. */
 const loudOf = (c, x) => ruled.has(c.id + ' ' + c.uid) ? 0 : x;
 function keepRules(first) {
-  if (first) ruled.clear(); if (!state || lost) return; const here = mine()?.channel, pads = mayHere('b'); if (!first && padsOk && !pads) call('fx_stop').then(pollFx); padsOk = pads; // a clip does not follow into a channel without them
+  if (first) ruled.clear(); if (!state || lost) return; keepStar(first); mend(first); const here = mine()?.channel, pads = mayHere('b'); if (!first && padsOk && !pads) call('fx_stop').then(pollFx); padsOk = pads; // a clip does not follow into a channel without them
   if (ruled.size) { const l = new Set(state.clients.map(c => c.id + ' ' + c.uid)); for (const k of ruled.keys()) if (!l.has(k)) ruled.delete(k); }
   if (music.state === 'on' && music.channel && !may('m', music.channel, mine())) { if (sentOff !== music.channel) { sentOff = music.channel; noBots(); call('bot_stop'); } } else sentOff = '';
   const free = state.clients.some(c => !c.bot && ownRule('m', c) === 'yes');
@@ -62,8 +62,19 @@ function allowOne(c, at) {
   // Drawn again when a change is through, also one begun in the menu of somebody else.
   const head = p.firstChild; ownPage = () => { if (head.isConnected && p.matches(':popover-open')) allowOne(c, at); };
 }
+/** A commander leads a team: a star beside the name, and a whisper to the commanders of the other channels. Only an admin makes one. */
+const bossRow = (c, close) => state?.admin && c.db && !c.bot && !isBot(c) ? el('button.text', { ic: 'star', onclick: async () => { close(); const on = !c.boss; await setOwn(c, 'c', on ? 'yes' : null); if (state?.clients.find(x => x.db === c.db && x.uid === c.uid)?.boss === on) toast(tr(on ? '{0} فرمانده شد' : '{0} دیگه فرمانده نیست', iso(c.name))); } }, tr(c.boss ? 'گرفتن فرماندهی' : 'فرمانده کردن')) : '';
+/** The star of the server itself, for those with another client: it goes with the group. Said once for each change, since a server may refuse it. */
+let starSaid = null;
+function keepStar(first) { const me = mine(); if (!me) return; if (first) starSaid = null; if (me.boss === me.star) starSaid = null; else if (starSaid !== me.boss) { starSaid = me.boss; net({ op: 'commander', on: me.boss }); } }
+/** A copy of the group of newcomers is made to be forgotten: whoever leaves the server is out of it. This makes it stay. */
+const keepGroup = (of, id, quiet = true) => desk({ do: 'permSet', of, id, perm: 'b_group_is_permanent', value: 1 }, quiet);
+/** Groups that 0.27.0 made are still such copies. The app of an admin puts them right, once for each connection; whoever is in one now then stays in it. */
+const mended = new Set();
+function mend(first) { if (first) mended.clear(); if (state.admin) for (const g of state.sgroups || []) if (g.kept === false && g.shut && OWN_ALL.includes(g.name) && !mended.has(g.id)) { mended.add(g.id); keepGroup('sgroup', g.id); } }
 async function setOwn(c, k, want) {
-  if (owning || !c.db) return; owning = true; const at = current, here = () => state && !lost && current === at, wait = async f => { for (let i = 0; i < 40 && here(); i++) { const x = f(); if (x) return x; await new Promise(r => setTimeout(r, 100)); } return null; };
+  // One after the other: an admin may name the leaders of two teams in a row.
+  if (!c.db) return; const at = current; while (owning) await new Promise(r => setTimeout(r, 100)); if (!state || lost || current !== at) return; owning = true; const here = () => state && !lost && current === at, wait = async f => { for (let i = 0; i < 40 && here(); i++) { const x = f(); if (x) return x; await new Promise(r => setTimeout(r, 100)); } return null; };
   // Whoever has left meanwhile is known by the groups last seen; the server takes the change for them all the same.
   const inn = w => { const x = state.clients.find(x => x.db === c.db && x.uid === c.uid) || c; return ownGroup(k, w).filter(g => x.gids?.includes(g.id)); };
   try {
@@ -71,12 +82,13 @@ async function setOwn(c, k, want) {
       // An empty group would take away what everybody may do, so it begins with the rights of a newcomer.
       const fresh = !ownGroup(k, want).length; if (fresh && !await desk({ do: 'groupNew', of: 'sgroup', name: OWN[k][want], ...(state.first?.s ? { like: state.first.s } : {}) })) return;
       const g = await wait(() => ownGroup(k, want)[0]), put = quiet => desk({ do: 'memberAdd', group: g.id, db: c.db }, quiet); if (!g) return;
+      if (!g.kept && !await keepGroup('sgroup', g.id, false)) { if (fresh && here()) await desk({ do: 'groupDrop', of: 'sgroup', id: g.id }, true); return; }
       // The group of newcomers is open, so anybody could leave a copy of it, or go into it. It is shut as firmly as this admin may and still get in.
-      const shut = async value => { for (const p of ['add', 'remove']) if (!here() || !await desk({ do: 'permSet', of: 'sgroup', id: g.id, perm: `i_group_needed_member_${p}_power`, value }, true)) return false; return true; };
+      const shut = async value => { for (const p of ['add', 'remove']) if (!here() || !await desk({ do: 'permSet', of: 'sgroup', id: g.id, perm: `i_group_needed_member_${p}_power`, value }, true)) return false; return k !== 'c' || !!await desk({ do: 'permSet', of: 'sgroup', id: g.id, perm: 'b_client_use_channel_commander', value: 1 }, true); };
       let done = false; if (g.shut) done = !!await put(); else { for (const v of [75, 50, 25, 10]) if (await shut(v) && await put(true)) { done = true; break; } if (!done && here()) { if (fresh) await desk({ do: 'groupDrop', of: 'sgroup', id: g.id }, true); toast(errText({ code: 'perm' })); } }
       if (!done) return;
     }
-    for (const w of ['no', 'yes']) if (w !== want && here()) for (const g of inn(w)) if (!await desk({ do: 'memberDrop', group: g.id, db: c.db })) return;
+    for (const w of Object.keys(OWN[k])) if (w !== want && here()) for (const g of inn(w)) if (!await desk({ do: 'memberDrop', group: g.id, db: c.db })) return;
     await wait(() => { const x = state.clients.find(x => x.db === c.db && x.uid === c.uid); return !x || ownRule(k, x) === want; });
   } finally { owning = false; }
 }

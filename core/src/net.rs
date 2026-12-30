@@ -173,8 +173,20 @@ impl Groups {
         self.at[k] = Some(std::time::Instant::now()); l.extend(ids);
     }
 }
+/// The group an admin puts the commander of a team into; the same name stands in `ui/allow.js`. The star everybody can give themselves where the server allows it, so it does not count here.
+const BOSS: &str = "Vox: commander";
+/// An admin is who has the role for it on a TeamSpeak server, Server Admin or that of ServerQuery (his rule; a moderator who may ban is none). Many servers give that group
+/// another name, so it is known by the right to change the server, `b_virtualserver_modify_name`, which no other role has by default. The server tells us by itself
+/// what we may, also after every change.
+const ADMIN: u32 = 52;
+fn is_boss(s: &data::Connection, c: &data::Client) -> bool { c.server_groups.iter().filter_map(|g| s.server_groups.get(g)).any(|g| g.group_type == GroupType::Regular && g.name == BOSS) }
+/// Whom a whisper of ours may reach: an admin everybody (None), a commander the other commanders and their own channel, anybody else their own channel.
+fn reach(s: &data::Connection, admin: bool) -> Option<std::collections::HashSet<u16>> {
+    if admin { return None; } let me = s.clients.get(&s.own_client); let boss = me.is_some_and(|c| is_boss(s, c));
+    Some(s.clients.values().filter(|c| c.id != s.own_client && (me.is_some_and(|m| m.channel == c.channel) || boss && is_boss(s, c))).map(|c| c.id.0).collect())
+}
 /// `sure`: the server had the time to say which channels we may look into.
-fn snapshot(con: &Connection, now: &Groups, sure: bool) -> Option<Value> {
+fn snapshot(con: &Connection, now: &Groups, sure: bool, admin: bool) -> Option<Value> {
     let s = con.get_state().ok()?; let here = s.clients.get(&s.own_client).map(|c| c.channel);
     let channels: Vec<Value> = ordered(&s.channels).into_iter().filter_map(|(id, depth)| {
         let c = s.channels.get(&id)?;
@@ -188,14 +200,14 @@ fn snapshot(con: &Connection, now: &Groups, sure: bool) -> Option<Value> {
         let g = game::read(&c.metadata);
         json!({ "id": c.id.0, "db": c.database_id.0, "name": c.name, "channel": c.channel.0.to_string(), "uid": c.uid.as_ref().map(|u| u.to_string()),
             "mic": !c.input_muted && c.input_hardware_enabled, "ears": !c.output_muted && c.output_hardware_enabled,
-            "away": c.away_message, "rec": c.is_recording, "groups": groups, "gids": c.server_groups.iter().map(|g| g.0).collect::<Vec<_>>(), "cg": c.channel_group.0, "desc": c.description, "country": c.country_code, "power": c.talk_power, "first": c.is_priority_speaker, "boss": c.is_channel_commander, "granted": c.talk_power_granted, "begs": c.talk_power_request.as_ref().map(|r| r.message.clone()), "vox": is_vox(c), "raw": game::is_raw(&c.metadata), "face": (!c.avatar_hash.is_empty()).then_some(&c.avatar_hash), "bot": c.metadata == "vox-io-bot", "game": g.as_ref().map(|g| &g.name), "app": g.as_ref().and_then(|g| g.app) })
+            "away": c.away_message, "rec": c.is_recording, "groups": groups, "gids": c.server_groups.iter().map(|g| g.0).collect::<Vec<_>>(), "cg": c.channel_group.0, "desc": c.description, "country": c.country_code, "power": c.talk_power, "first": c.is_priority_speaker, "boss": is_boss(s, c), "star": c.is_channel_commander, "granted": c.talk_power_granted, "begs": c.talk_power_request.as_ref().map(|r| r.message.clone()), "vox": is_vox(c), "raw": game::is_raw(&c.metadata), "face": (!c.avatar_hash.is_empty()).then_some(&c.avatar_hash), "bot": c.metadata == "vox-io-bot", "game": g.as_ref().map(|g| &g.name), "app": g.as_ref().and_then(|g| g.app) })
     }).collect();
     clients.sort_by_key(|c| c["name"].as_str().unwrap_or("").to_lowercase());
     let mut sg: Vec<_> = s.server_groups.values().filter(|g| g.group_type == GroupType::Regular && now.s.contains(&g.id.0)).collect();
     sg.sort_by_key(|g| (g.sort_id, g.id.0));
     let mut cg: Vec<_> = s.channel_groups.values().filter(|g| g.group_type == GroupType::Regular && now.c.contains(&g.id.0)).collect();
     cg.sort_by_key(|g| (g.sort_id, g.id.0));
-    Some(json!({ "sgroups": sg.iter().map(|g| json!({ "id": g.id.0, "name": g.name, "shut": g.needed_member_add_power > 0 && g.needed_member_remove_power.unwrap_or(0) > 0, "icon": real(g.icon.0).then_some(g.icon.0) })).collect::<Vec<_>>(), "cgroups": cg.iter().map(|g| json!({ "id": g.id.0, "name": g.name, "icon": real(g.icon.0).then_some(g.icon.0) })).collect::<Vec<_>>(), "mail": s.clients.get(&s.own_client).map_or(0, |c| c.unread_messages), "first": { "s": s.server.default_server_group.0, "c": s.server.default_channel_group.0 }, "banner": (!s.server.hostbanner_gfx_url.is_empty()).then(|| json!({ "gfx": s.server.hostbanner_gfx_url, "link": s.server.hostbanner_url, "every": s.server.hostbanner_gfx_interval.whole_seconds() })), "button": (!s.server.hostbutton_url.is_empty()).then(|| json!({ "text": s.server.hostbutton_tooltip, "link": s.server.hostbutton_url, "gfx": s.server.hostbutton_gfx_url })), "server": s.server.name, "me": s.own_client.0, "channels": channels, "clients": clients }))
+    Some(json!({ "sgroups": sg.iter().map(|g| json!({ "id": g.id.0, "name": g.name, "kept": g.is_permanent, "shut": g.needed_member_add_power > 0 && g.needed_member_remove_power.unwrap_or(0) > 0, "icon": real(g.icon.0).then_some(g.icon.0) })).collect::<Vec<_>>(), "cgroups": cg.iter().map(|g| json!({ "id": g.id.0, "name": g.name, "icon": real(g.icon.0).then_some(g.icon.0) })).collect::<Vec<_>>(), "mail": s.clients.get(&s.own_client).map_or(0, |c| c.unread_messages), "first": { "s": s.server.default_server_group.0, "c": s.server.default_channel_group.0 }, "banner": (!s.server.hostbanner_gfx_url.is_empty()).then(|| json!({ "gfx": s.server.hostbanner_gfx_url, "link": s.server.hostbanner_url, "every": s.server.hostbanner_gfx_interval.whole_seconds() })), "button": (!s.server.hostbutton_url.is_empty()).then(|| json!({ "text": s.server.hostbutton_tooltip, "link": s.server.hostbutton_url, "gfx": s.server.hostbutton_gfx_url })), "server": s.server.name, "me": s.own_client.0, "admin": admin, "channels": channels, "clients": clients }))
 }
 
 /// Counts voice in both directions, so the log can tell where it gets lost. No names, no addresses.
@@ -353,6 +365,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
     let mut pics = tokio::time::interval(Duration::from_millis(1000));
     // Channel commander, which a server forgets with the line: what the user wants, whether it is being said again, the question about it, and when to ask once more.
     let (mut boss, mut regain, mut crown, mut crowns) = (false, false, None, (0u32, 0u32));
+    let mut admin = false; // see `ADMIN`
     let mut peek = 0u8; // seconds until all channels are asked for again
     pics.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -435,7 +448,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                     up = false; faces.lost(); shots.lost(&emit); icons.lost(&emit); disk.lost(&emit); desk.lost(&emit); line.lost(&emit); sign.icon = None;
                     *sh.sink.lock().unwrap() = None;
                     // Everybody may come back under another number.
-                    sh.mix.lock().unwrap().leave(); soft.clear(); *sh.to.lock().unwrap() = Default::default();
+                    sh.mix.lock().unwrap().leave(); soft.clear(); sh.near(Some(Default::default())); admin = false;
                     emit("status", match why { TemporaryDisconnectReason::Serverstop(t) => json!({ "state": "reconnecting", "code": "Serverstop", "text": t }), _ => json!({ "state": "reconnecting" }) });
                 }
                 Some(Ok(StreamItem::MessageEvent(InMessage::PluginCommand(m)))) => for p in m.iter() {
@@ -447,6 +460,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                     if con.get_state().is_ok_and(|s| s.own_client == i.client_id) { line.up = i.client_to_server_packetloss_speech; }
                     emit("info", json!({ "id": i.client_id.0, "ping": i.ping.map(|d| d.as_seconds_f32() * 1000.0), "time": i.connected_time.map(|d| d.whole_seconds()), "idle": i.idle_time.whole_seconds(), "ip": i.ip.as_ref().map(|x| x.to_string()) }));
                 },
+                Some(Ok(StreamItem::MessageEvent(InMessage::ClientNeededPermissions(m)))) => for p in m.iter() { if p.permission_id.0 & 0x7fff == ADMIN { let now = p.permission_value.unwrap_or(0) > 0; if now != admin { admin = now; dirty = true; } } },
                 Some(Ok(StreamItem::MessageEvent(m))) => desk.hear(&m),
                 Some(Ok(_)) => {}
             },
@@ -462,6 +476,8 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 // Not connected yet: sent as soon as we are.
                 Some(NetCmd::Mutes | NetCmd::Game) if !up => {}
                 Some(NetCmd::Now) => con.reconnect_now(),
+                // It is being said again already, and more than once if need be.
+                Some(NetCmd::Commander { on: true }) if regain => {}
                 Some(c @ NetCmd::Commander { .. }) if regain => { regain = false; crown = None; crowns = (0, 0); if let Err(e) = on_cmd(&mut con, c, &sh, &emit) { tracing::warn!("commander: {e}"); } }
                 Some(c @ (NetCmd::Mutes | NetCmd::Away { .. })) => match { if let NetCmd::Away { on, text } = c { away = on.then(|| text.chars().take(AWAY_MAX).collect()); } say_mutes(&mut con, &sh, &away) } { Ok(h) => { asked = Some(h); refused = 0; let now = mutes(); if told.1 != now.1 { line.blame.clear(); } told = now; } Err(e) => { let (code, detail) = err_code(&e); emit("error", json!({ "code": code, "detail": detail })); } },
                 Some(NetCmd::Say { target, id, text, no: Some(no) }) => match say(&mut con, &target, id, &text) { Ok(h) => said.push((h, no)), Err(e) => { let (code, detail) = err_code(&e); if con.get_state().is_err() { unsaid(&emit, no, "offline", "") } else { unsaid(&emit, no, &code, &detail) } } },
@@ -496,10 +512,10 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         let (vox, plain) = (s.clients.values().filter(|c| is_vox(c)).map(|c| c.id).collect(), s.clients.values().filter(|c| hifi(c)).map(|c| c.id).collect());
                         let mut mix = sh.mix.lock().unwrap(); let c = &mut mix.clean; (c.vox, c.plain, c.raw) = (vox, plain, raw); c.ours = s.clients.values().filter(|c| c.metadata == "vox-io-bot").map(|c| c.id).collect(); c.sure();
                         c.first = s.clients.values().filter(|c| c.is_priority_speaker).map(|c| c.id).collect(); c.dim = dim(s.server.priority_speaker_dimm_modificator);
-                        let here = s.clients.get(&s.own_client).map(|c| c.channel); sh.near(s.clients.values().filter(|c| Some(c.channel) == here && c.id != s.own_client).map(|c| c.id.0).collect()); let sit = s.clients.values().filter(|c| Some(c.channel) == here && c.id != s.own_client && c.metadata != "vox-io-bot" && (is_vox(c) || !mix.clean.bots.contains(&c.id)) && matches!(c.client_type, ClientType::Normal)).map(|c| c.id).collect(); mix.seats.sit(sit);
+                        let here = s.clients.get(&s.own_client).map(|c| c.channel); sh.near(reach(s, admin)); let sit = s.clients.values().filter(|c| Some(c.channel) == here && c.id != s.own_client && c.metadata != "vox-io-bot" && (is_vox(c) || !mix.clean.bots.contains(&c.id)) && matches!(c.client_type, ClientType::Normal)).map(|c| c.id).collect(); mix.seats.sit(sit);
                     }
                     if let Ok(s) = con.get_state() { let l: Vec<u32> = s.channels.values().filter_map(|c| c.icon).chain(s.server_groups.values().map(|g| g.icon)).chain(s.channel_groups.values().map(|g| g.icon)).map(|i| i.0).collect(); icons.want(l, &emit); }
-                    if let Some(s) = snapshot(&con, &groups, seen) {
+                    if let Some(s) = snapshot(&con, &groups, seen, admin) {
                     let own = s["me"].as_u64();
                     if let Some(c) = s["clients"].as_array().and_then(|a| a.iter().find(|c| c["id"].as_u64() == own)) {
                         *me.lock().unwrap() = c["channel"].as_str().and_then(|c| c.parse().ok()).map(|c| (c, s["server"].as_str().unwrap_or("").to_string()));

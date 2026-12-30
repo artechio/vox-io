@@ -98,7 +98,7 @@ async function planShow(p) {
     if (!halted) for (const x of todoG) {
       if (!ok()) { halted = true; break; } step(); const name = nameOf(x), old = new Set(state.sgroups.map(g => g.id));
       // An empty group would take away what everybody may do, so it begins with the rights of a newcomer.
-      if (!await desk({ do: 'groupNew', of: 'sgroup', name, ...(state.first?.s ? { like: state.first.s } : {}) })) { halted = true; break; } const g = await born(() => state.sgroups.find(g => g.name === name && !old.has(g.id))); if (!g) { halted = true; break; } madeG.push(g.id); await rest(); await dress('sgroup', g.id, x);
+      if (!await desk({ do: 'groupNew', of: 'sgroup', name, ...(state.first?.s ? { like: state.first.s } : {}) })) { halted = true; break; } const g = await born(() => state.sgroups.find(g => g.name === name && !old.has(g.id))); if (!g) { halted = true; break; } madeG.push(g.id); await rest(); await keepGroup('sgroup', g.id); await rest(); await dress('sgroup', g.id, x);
     }
     busy = false; const rooms2 = made.filter(id => { const c = state?.channels.find(c => c.id === id); return c && !spacer(c.name); }).length, what = planSum(rooms2, madeG.length); if (!page.on()) { if (what) toast(tr('ساخته شد: {0}', what)); return; }
     const undo = sure(tr('پاک کردن هرچی ساخته شد'), async b => { b.disabled = true; await planUndo(at, made, madeG); if (!page.on()) return; if (made.length + madeG.length) b.disabled = false; else planPage(); });

@@ -37,7 +37,7 @@ It cleans up voices, yours and theirs, and brings a soundboard, a music bot and 
 - **Music bot** plays files, web streams or the sound of a running program. For listeners on Vox I/O it gets quieter while somebody talks. Your channel can use `!skip`, and `!play` with songs from a folder you choose. YouTube, Spotify and SoundCloud links do not work: play them in their own program and let the bot pass on its sound.
 - **Invite links.** One click copies a link to your channel. Your friend opens it and is asked to join; without the app, the page offers the download.
 - **While you were away:** back after five minutes, you see who came, who left and who called you.
-- **Whisper** to some people in your channel, votes, random teams, and Steam invitations.
+- **Whisper** to some people in your channel, and as the commander of a team to the other commanders; votes, random teams, and Steam invitations.
 - See which game your friends on Vox I/O are playing. You can hide yours.
 
 <table>

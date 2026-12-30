@@ -98,7 +98,8 @@ async function rights(of, id, title, back, channel, who) {
 function groupRows(of, show) {
   const server = of === 'sgroup', l = (server ? state.sgroups : state.cgroups) || [], back = () => { deskTab = server ? 'groups' : 'roles'; manage(); };
   const name = el('input', { required: true, maxLength: 30, dir: 'auto', placeholder: server ? tr('اسم گروه تازه') : tr('اسم نقش تازه') }), like = pickOf([['', tr('خالی')], ...l.map(g => [String(g.id), tr('مثل {0}', g.name)])], '', { ariaLabel: tr('مثل کدوم؟') });
-  const add = el('form.line.three', { onsubmit: async e => { e.preventDefault(); const n = name.value.trim(); if (n && await desk({ do: 'groupNew', of, name: n, ...(like.value ? { like: +like.value } : {}) })) later(show); } }, name, like, el('button.key', {}, tr('بسازش')));
+  const add = el('form.line.three', { onsubmit: async e => { e.preventDefault(); const n = name.value.trim(), all = () => (of === 'sgroup' ? state?.sgroups : state?.cgroups) || [], had = new Set(all().map(g => g.id)); if (!n || !await desk({ do: 'groupNew', of, name: n, ...(like.value ? { like: +like.value } : {}) })) return;
+    let g; for (let i = 0; i < 40 && state && !(g = all().find(g => g.name === n && !had.has(g.id))); i++) await new Promise(r => setTimeout(r, 100)); if (g) await keepGroup(of, g.id); later(show); } }, name, like, el('button.key', {}, tr('بسازش')));
   return [el('p.hint', {}, server ? tr('دسترسی‌های گروه سرور توی کل سرور کار می‌کنه.') : tr('با نقش، یه نفر فقط توی یه کانال دسترسی بیشتری می‌گیره، مثلاً مسئول اون کانال می‌شه. برای دادن نقش، روی کانال راست‌کلیک کن.')), add, ...l.map(g => {
     const first = state.first?.[server ? 's' : 'c'] === g.id;
     return el('.idn', {}, el('div', {}, el('b', { dir: 'auto' }, ico(g.icon), g.name), first ? el('small', {}, server ? tr('گروه پیش‌فرض تازه‌واردها') : tr('نقش پیش‌فرض همه')) : ''), el('.acts', {},
