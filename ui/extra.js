@@ -162,7 +162,7 @@ async function report() {
     e.preventDefault(); if (send.disabled) return;
     // Asked for once more: nearly every report is about how somebody sounds, and the log cannot say that.
     if (!voice.has() && !asked) { asked = true; voice.beg(); send.textContent = tr('بدون صدا بفرست'); return; }
-    send.disabled = true; const go = send; const ok = await call('report_send', { what: what.value.trim() || (voice.has() ? 'No words, only a voice sample' : 'No words, only the log'), text: log.value.trim(), voice: voice.has() }).catch(() => false); if (go.isConnected && d.open) d.close(); // it may take a while, and another question may stand there
+    send.disabled = true; const go = send; const ok = await call('report_send', { what: what.value.trim() || (voice.has() ? 'No words, only a voice sample' : 'No words, only the log'), text: log.value.trim() + (voice.has() ? `\n\nsample: ${voice.how()}` : ''), voice: voice.has() }).catch(() => false); if (go.isConnected && d.open) d.close(); // it may take a while, and another question may stand there
     toast(tr(ok ? 'فرستاده شد. ممنون!' : 'الان فرستاده نشد. نگهش می‌دارم و بعداً خودم دوباره می‌فرستم'));
   } }, el('h2', {}, tr('گزارش باگ')), voice, el('label.fl', {}, tr('چی شد؟ (اگه خواستی بنویس)'), what), el('label.fl', {}, tr('لاگ برنامه'), log),
     el('p.hint', {}, tr('فقط سازنده‌ی برنامه این گزارش رو می‌بینه. آدرس‌ها و اسم‌ها رو حذف کردیم، ولی خودت هم یه نگاه بنداز.')),
@@ -175,9 +175,11 @@ async function report() {
   }
   d.onclose = () => { d.classList.remove('own'); call('sample_drop').catch(() => {}); }; d.showModal(); voice.rec.focus();
 }
-/** A sample of the own microphone, for "I sound dull". Only by a press of the button, heard before it goes, and never part of a report that goes by itself. */
+/** The first seconds are silent, so that the noise of the room can be heard alone: that is what noise removal has to learn. Teaching it with somebody's voice needs
+    their yes, which stands with the sample; without it the sample is for their own trouble only.
+    A sample of the own microphone, for "I sound dull". Only by a press of the button, heard before it goes, and never part of a report that goes by itself. */
 function voiceBox(d) {
-  const SECS = 8, N = 40; let has = false, state = 'idle', clock, hush;
+  const SECS = 8, HUSH = 3, N = 40, may = el('input.sw', { type: 'checkbox' }); let has = false, state = 'idle', clock, hush;
   const say = el('span', { role: 'status' }), time = el('time', { ariaHidden: 'true' }), wave = el('.vwave', { dir: 'ltr', ariaHidden: 'true' }, Array.from({ length: N }, () => el('i'))), bars = [...wave.children];
   const main = el('button.vbtn', { type: 'button', onclick: () => state === 'done' ? hear() : record() }), text = (t, f) => el('button.text', { type: 'button', onclick: f }, t);
   const again = text(tr('دوباره ضبط کن'), () => record()), drop = text(tr('پاکش کن'), () => { has = false; call('sample_drop'); put('idle'); main.focus(); });
@@ -186,18 +188,19 @@ function voiceBox(d) {
   function put(s, t) {
     clearInterval(clock); clearTimeout(hush); state = box.dataset.s = s; const label = tr({ idle: 'ضبط کن', rec: 'داره ضبط می‌کنه', done: 'گوش بده', play: 'داره پخش می‌شه' }[s]);
     main.replaceChildren(s === 'rec' ? el('b') : svg(s === 'idle' ? I.mic : I.play)); main.ariaLabel = main.title = label; main.disabled = s === 'rec' || s === 'play'; again.hidden = drop.hidden = s !== 'done';
-    if (s === 'idle') clear(); time.textContent = tr('{0} ثانیه', fa(SECS)); say.textContent = t || tr({ idle: 'دکمه رو بزن و هشت ثانیه عادی حرف بزن', rec: 'عادی حرف بزن…', done: 'ضبط شد؛ همراه گزارش فرستاده می‌شه', play: 'صدات این شکلیه' }[s]);
+    if (s === 'idle') clear(); time.textContent = tr('{0} ثانیه', fa(SECS)); say.textContent = t || tr({ idle: 'دکمه رو بزن، سه ثانیه ساکت بمون و بعد عادی حرف بزن', rec: 'ساکت بمون…', done: 'ضبط شد؛ همراه گزارش فرستاده می‌شه', play: 'صدات این شکلیه' }[s]);
   }
   /** Every bar in its turn, over the eight seconds. */
-  const run = f => { const t0 = performance.now(); let done = 0; clock = setInterval(() => { const at = (performance.now() - t0) / 1000; while (done < N && done <= at / SECS * N) f(bars[done++]); time.textContent = tr('{0} ثانیه', fa(Math.max(1, Math.ceil(SECS - at)))); }, 60); };
+  const run = f => { const t0 = performance.now(); let done = 0, talk = false; clock = setInterval(() => { const at = (performance.now() - t0) / 1000; if (state === 'rec' && !talk && at >= HUSH) { talk = true; say.textContent = tr('حالا عادی حرف بزن…'); } while (done < N && done <= at / SECS * N) f(bars[done++]); time.textContent = tr('{0} ثانیه', fa(Math.max(1, Math.ceil(SECS - at)))); }, 60); };
   async function record() {
     box.classList.remove('beg'); has = false; clear(); put('rec'); go().disabled = true; run(b => { b.className = 'on'; b.style.setProperty('--v', lvl(mic.db)); });
     const p = await call('sample').catch(() => null); clearInterval(clock); if (!box.isConnected || !d.open) { call('sample_drop').catch(() => {}); return; }
     has = p != null; go().disabled = false; put(has ? 'done' : 'idle', !has ? tr('از میکروفون چیزی نیومد') : p < -45 ? tr('خیلی آرومه، ولی همین رو هم می‌شه فرستاد') : ''); if (has) go().textContent = tr('بفرست'); main.focus();
   }
   function hear() { call('sample_play'); put('play'); bars.forEach(b => { b.className = ''; }); run(b => { b.className = 'on'; }); hush = setTimeout(() => { if (box.isConnected && state === 'play') { bars.forEach(b => { b.className = 'on'; }); put('done'); main.focus(); } }, SECS * 1000 + 200); }
-  const box = el('.voicebox', {}, el('.vhead', {}, el('b', {}, tr('صدات رو برامون بفرست')), el('.acts', {}, again, drop)), el('.vrec', {}, main, el('div', {}, wave, el('.vsay', {}, say, time))), el('p.hint', {}, tr('اگه توی کانالی، بقیه هم می‌شنون چی می‌گی.')));
-  put('idle'); d.addEventListener('close', () => { clearInterval(clock); clearTimeout(hush); }, { once: true }); box.has = () => has; box.rec = main;
+  const box = el('.voicebox', {}, el('.vhead', {}, el('b', {}, tr('صدات رو برامون بفرست')), el('.acts', {}, again, drop)), el('.vrec', {}, main, el('div', {}, wave, el('.vsay', {}, say, time))), el('p.hint', {}, tr('اگه توی کانالی، بقیه هم می‌شنون چی می‌گی.')),
+    el('label.row', {}, el('span', {}, tr('استفاده از این صدا برای بهتر کردن حذف نویز'), el('small', {}, tr('فقط سازنده‌ی برنامه بهش دسترسی داره و جایی منتشر نمی‌شه.'))), may));
+  put('idle'); d.addEventListener('close', () => { clearInterval(clock); clearTimeout(hush); }, { once: true }); box.has = () => has; box.rec = main; box.how = () => `${HUSH} s of silence, then ${SECS - HUSH} s of talking; may teach the noise removal: ${may.checked ? 'yes' : 'no'}`;
   box.beg = () => { box.classList.add('beg'); say.textContent = tr('یه نمونه از صدات هم بفرست؛ بدون اون سخت می‌شه فهمید مشکل چیه.'); main.focus(); }; return box;
 }
 
