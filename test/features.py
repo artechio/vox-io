@@ -504,7 +504,7 @@ async def teams(b):
     await g.evaluate("()=>{home=null;teams()}"); lock = await g.evaluate("()=>state.channels.find(c=>c.locked).id"); await g.select_option('.teams select >> nth=1', lock); await g.evaluate('()=>{calls.length=0}'); await g.click('#dlg .go'); await g.wait_for_selector('#dlg input[type=password]'); await g.fill('#dlg input', 'pw'); await g.click('#dlg .go')
     await until(g, "h=>calls.some(c=>c[0]==='net'&&String(c[1].cmd.channel)===h&&c[1].cmd.password==='pw')", lock); assert await g.evaluate("()=>!$('#dlg').classList.contains('own')"); return g
 async def fits(b):
-    # nothing in the settings sticks out of its button or its box, in both languages, also in a small window
+    # nothing in the settings sticks out of its button or its box, in both languages, also in a small window; a button that is only words is judged by its words
     async def one(lang):
         g = await page(b, lang, 'artech'); await join(g); await g.click('#cfgBtn'); await g.wait_for_selector('#cfg[open]'); bad = []
         for w in (1120, 900):
@@ -514,7 +514,7 @@ async def fits(b):
                 for i in range(await g.evaluate("()=>Math.max(1,...[...document.querySelectorAll('#cfg .seg')].map(s=>s.children.length))")):
                     # every choice once as the chosen one: it is wider then
                     bad += [(lang, w, t, x) for x in await g.evaluate("""i=>{const o=[];for(const s of document.querySelectorAll('#cfg .seg'))[...s.children].forEach((e,k)=>e.ariaPressed=String(k===i%s.children.length));for(const a of document.getAnimations())a.finish();
-                      for(const e of document.querySelectorAll('#cfg fieldset :is(button,select,.seg)')){if(!e.offsetParent)continue;const b=e.getBoundingClientRect(),p=e.closest('fieldset').getBoundingClientRect(),r=document.createRange();r.selectNodeContents(e);const c=r.getBoundingClientRect();if(e.tagName==='BUTTON'&&(c.right>b.right+1||c.left<b.left-1)||b.right>p.right+1||b.left<p.left-1)o.push(e.textContent.slice(0,40))}return o}""", i)]
+                      for(const e of document.querySelectorAll('#cfg fieldset :is(button,select,.seg)')){if(!e.offsetParent)continue;const b=e.getBoundingClientRect(),p=e.closest('fieldset').getBoundingClientRect(),r=document.createRange();r.selectNodeContents(e);const c=r.getBoundingClientRect(),v=e.matches('.text')?c:b;if(e.tagName==='BUTTON'&&(c.right>b.right+1||c.left<b.left-1)||v.right>p.right+1||v.left<p.left-1)o.push(e.textContent.slice(0,40))}return o}""", i)]
         assert not bad, bad; return g
     await one('fa'); return await one('en')
 async def news(b):
