@@ -117,7 +117,7 @@ function roomTake(e, c, only) {
   e.ondrop = v => { if (held == null) return drop?.(v); v.preventDefault(); off(); const m = state.channels.find(x => x.id === held), to = m && wayTo(m, c, only || spot(e, c, v.clientY)); held = null; undrag(); if (to) putRoom(m, to); };
 }
 async function putRoom(c, to, undo = true) {
-  const at = current, was = { parent: c.parent ?? '0', after: c.order ?? '0' }; if (!await desk({ do: 'place', channel: Number(c.id), parent: Number(to.parent), after: Number(to.after) }) || !undo || current !== at) return;
+  const at = current, was = { parent: c.parent ?? '0', after: c.order ?? '0' }; if (!await desk({ do: 'place', channel: Number(c.id), parent: Number(to.parent), after: Number(to.after) }) || !undo || current !== at) return; foldSeek(c.id);
   toast(tr('«{0}» جابه‌جا شد', roomTitle(c)), [tr('برگردون'), () => { const now = current === at && state?.channels.find(x => x.id === c.id); if (now) putRoom(now, was, false); }]);
 }
 function leftLooks() { icons.clear(); onServer.clear(); held = null; bannerKey = ''; bannerImg = null; clearTimeout(bannerT); drawBanner(); drawHostBtn(); for (const no of [...iconWait.keys()]) onIconPut({ no, code: 'lost' }); }

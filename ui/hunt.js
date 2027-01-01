@@ -43,7 +43,7 @@ document.getElementById('rooms').addEventListener('keydown', e => {
   if (!hunting() || e.isComposing) { if (e.target === huntIn && e.key === 'Escape') huntIn.blur(); return; }
   if (e.key === 'Escape' && $('#pop').matches(':popover-open')) return; // the menu goes first
   const on = e.target.closest('#rooms > button'), l = huntRows(), i = l.indexOf(on);
-  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); huntEnd(on && (on.dataset.id ? `#rooms .who[data-id="${on.dataset.id}"]` : `#rooms .room[data-room="${on.dataset.room}"]`)); if (!on) huntIn.focus({ preventScroll: true }); }
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (on) unfold(on.dataset.room || state.clients.find(c => c.id === Number(on.dataset.id))?.channel); huntEnd(on && (on.dataset.id ? `#rooms .who[data-id="${on.dataset.id}"]` : `#rooms .room[data-room="${on.dataset.room}"]`)); if (!on || !document.activeElement.closest('#rooms')) huntIn.focus({ preventScroll: true }); }
   else if (e.target === huntIn && ['Enter', 'ArrowDown'].includes(e.key)) { e.preventDefault(); huntFirst()?.focus(); }
   else if (on && ['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); (l[i + (e.key === 'ArrowDown' ? 1 : -1)] || (i ? on : huntIn)).focus(); }
 });

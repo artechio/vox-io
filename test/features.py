@@ -453,7 +453,7 @@ async def way(b):
     await g.evaluate("()=>{leaving=false;fire('status',{state:'off',code:'KickServer',text:'bye'})}"); assert 'bye' in await g.evaluate(T) and not await g.evaluate("()=>$('#helloMsg').classList.contains('why')"); return g
 async def hunt(b):
     # somebody or some channel in the list of a big server
-    g = await page(b); await join(g); I = '#hunt input'; rows = "()=>[...$('#rooms').querySelectorAll(':scope>button')].map(b=>b.querySelector(':scope>span:not(.av)').textContent)"; marks = "()=>[...document.querySelectorAll('#rooms mark')].map(m=>m.textContent)"
+    g = await page(b); await join(g); I = '#hunt input'; rows = "()=>[...$('#rooms').querySelectorAll(':scope>button:not(.spacer)')].map(b=>b.querySelector(':scope>span:not(.av,.tw)').textContent)"; marks = "()=>[...document.querySelectorAll('#rooms mark')].map(m=>m.textContent)"
     async def q(t): await g.fill(I, t); return await g.evaluate(rows)
     full = await g.evaluate(rows); assert await q('arman') == ['کانتر', 'Arman_x'] and await g.evaluate(marks) == ['Arman'] and 'People: 1, channels: 0' in await g.inner_text('#hunt p')
     assert await q('رنك') == ['Dota 2', 'رنک پوش'] and await g.evaluate(marks) == ['رنک']; assert await q('بازی') == [] and await g.evaluate(marks) == ['بازی']
@@ -477,6 +477,36 @@ async def hunt(b):
     # a server with a thousand people stays quick, and the field stays in sight
     t = await g.evaluate("""()=>{const s=structuredClone(demoState);s.channels=[];for(let i=0;i<300;i++)s.channels.push({...demoState.channels[2],id:String(i+1),name:'Room '+i,order:String(i),parent:'0',depth:0,first:!i});s.clients=[{...demoState.clients[0],channel:'1'}];for(let i=0;i<1000;i++)s.clients.push({...demoState.clients[1],id:100+i,uid:'p'+i,name:'Player '+i,channel:String(1+i%300)});fire('status',{state:'on'});fire('state',s);$('#rooms').scrollTop=4000;const r=$('#rooms').getBoundingClientRect(),h=$('#hunt').getBoundingClientRect(),a=performance.now();huntIn.value='player 77';huntSet('player 77');return [Math.round(h.top-r.top),performance.now()-a,document.querySelectorAll('#rooms .who').length]}"""); print('   1000 people:', t); assert t[0] == 0 and t[1] < 400 and t[2] == 19
     await g.keyboard.press('Control+f'); a = await g.evaluate("()=>[document.activeElement.type,huntTop]"); await g.keyboard.press('Escape'); z = await g.evaluate("()=>[$('#rooms').scrollTop,huntIn.value]"); assert z == [4000, ''], [a, z, await g.evaluate("()=>state.channels.length")]; return g
+async def fold(b):
+    # a long list made short: folded channels and sections, no empty ones, bookmarks; each server keeps its own
+    g = await page(b, 'en', 'artech'); await join(g); rooms = "()=>[...document.querySelectorAll('#rooms > :is(.room,.spacer)')].map(e=>e.dataset.room).join()"; R = lambda: g.evaluate(rooms); menu = "()=>[...document.querySelectorAll('#pop button')].map(b=>b.textContent)"
+    big = """n=>{const s=structuredClone(demoState);for(let i=0;i<n;i++)s.channels.push({...s.channels[6],id:String(50+i),name:'Room '+i,order:String(i?49+i:8)});fire('state',s)}"""
+    assert await R() == '1,2,3,4,5,6,7,8' and await g.locator('#rooms .tw').count() == 2 # the heading and the channel with a channel inside
+    await g.click('#rooms .room[data-room="4"] .tw'); assert await R() == '1,2,3,4,6,7,8' and not await g.evaluate("()=>calls.some(c=>c[0]==='net'&&c[1].cmd.op==='join')") and await g.get_attribute('.room[data-room="4"]', 'aria-expanded') == 'false'
+    await g.evaluate("()=>{const s=structuredClone(demoState);s.clients.find(c=>c.id===11).channel='5';fire('state',s)}"); assert await g.inner_text('.room[data-room="4"] em.in') == '\u2066+1\u2069'
+    await g.focus('.room[data-room="4"]'); await g.keyboard.press('ArrowRight'); assert await R() == '1,2,3,4,5,6,7,8'; await g.keyboard.press('ArrowLeft'); assert await R() == '1,2,3,4,6,7,8' and await g.evaluate("()=>document.activeElement.dataset.room") == '4'
+    await g.evaluate("()=>setLang('fa')"); await g.keyboard.press('ArrowLeft'); assert await R() == '1,2,3,4,5,6,7,8'; await g.evaluate("()=>setLang('en')"); await g.click('.room[data-room="4"] .tw')
+    # a heading folds what stands below it, but never the channel you are in; the search finds all of it
+    await g.click('button.spacer'); assert await R() == '1,2,3' and await g.inner_text('button.spacer em') == '\u2066+2\u2069'; await g.fill('#hunt input', 'afk'); assert await R() == '7' and await g.locator('#rooms .tw').count() == 0; await g.fill('#hunt input', '')
+    await g.evaluate("()=>{const s=structuredClone(demoState);s.clients[0].channel='5';fire('state',s)}"); assert await R() == '1,2,4,5'; assert await g.evaluate("()=>prefs.servers[0].folds.join()===current.folds.join()&&!prefs.servers[1].folds")
+    await g.evaluate("()=>{foldAll(false);fire('state',structuredClone(demoState))}"); await g.evaluate("()=>foldAll(true)"); assert await R() == '1,2,3'; await g.evaluate("()=>foldAll(false)"); assert len(await R()) == 15
+    # a line right before the next heading belongs to that one
+    o = await g.evaluate("()=>{const o=state,c=(id,name)=>({...o.channels[0],id,name,depth:0,parent:'0'});state={...o,channels:[c('1','[*spacer]-'),c('2','[cspacer]A'),c('3','[*spacer]-'),c('4','x'),c('5','[*spacer]-'),c('6','[cspacer]B'),c('7','y')]};const r=[...owners()].join('|')+' '+[...foldable()];state=o;return r}"); assert o == '3,2|4,2|7,6 2,6', o
+    # no empty ones: what has nobody in it goes, what we cannot look into stays, and a line says how many are gone
+    await g.click('#lean'); assert await R() == '1,2,3,4,7' and await g.inner_text('.rest') == 'Empty channels hidden: 2' and await g.get_attribute('#lean', 'aria-pressed') == 'true'; await g.evaluate("()=>{const s=structuredClone(demoState);s.channels[7].dark=true;s.clients.find(c=>c.id===11).channel='5';fire('state',s)}"); assert await R() == '1,2,3,4,5,7,8' and await g.locator('.rest').count() == 0
+    assert not await g.evaluate("()=>$('#rooms > .room').draggable"); await g.evaluate("()=>fire('state',structuredClone(demoState))"); await g.click('.rest'); assert len(await R()) == 15 and not await g.evaluate("()=>prefs.servers[0].lean")
+    # lines typed out are lines; a folded heading is not dragged; what is dropped into something folded, or found in it, is shown; a button pressed between two servers does nothing
+    o = await g.evaluate("()=>{const o=state,c=(id,name)=>({...o.channels[0],id,name,depth:0,parent:'0'});state={...o,channels:[c('1','[cspacer]━━━━━━'),c('2','[cspacer]GAMES'),c('3','[cspacer]------'),c('4','x')]};const r=[...foldable()].join();state=o;return r}"); assert o == '2', o
+    await g.click('button.spacer'); assert await g.evaluate("()=>!$('button.spacer').draggable"); await g.evaluate("()=>foldSeek('7')"); assert len(await R()) == 15 and not await g.evaluate("()=>current.folds.length"); await g.evaluate("()=>foldAll(true)"); assert await R() == '1,2,3'
+    await g.fill('#hunt input', 'sara'); await g.keyboard.press('Enter'); await g.keyboard.press('Escape'); assert await g.evaluate("()=>document.activeElement.dataset.id") == '11' and '4' in await R(); await g.evaluate("()=>foldAll(false)")
+    assert await g.evaluate("()=>{const o=state;state=null;leanBtn.click();state=o;return !current.lean}")
+    # bookmarks: only where the list is long
+    await ctx(g, '.room[data-room="7"]'); m = await g.evaluate(menu); assert 'Bookmark' not in m, m; await g.keyboard.press('Escape'); await g.evaluate(big, 12); assert await g.evaluate("()=>!bigList()"); await g.evaluate(big, 14); assert await g.evaluate("()=>bigList()")
+    await ctx(g, '.room[data-room="7"]'); await g.locator('#pop button', has_text='Bookmark').click(); await g.evaluate("()=>bookmark(state.channels[2])"); m = await g.evaluate("()=>[[...document.querySelectorAll('#marks .pin')].map(b=>b.dataset.pin).join(),$('#marks h3').textContent,document.querySelectorAll('#marks .faces .av').length]"); assert m == ['7,3', 'Bookmarks', 4], m
+    await g.evaluate(big, 60); h = await g.evaluate("()=>{const q=$('#rooms'),y=()=>$('.room[data-room=\"90\"]').getBoundingClientRect().top;q.scrollTop=900;const a=y();bookmark(state.channels[0]);const b=y();bookmark(state.channels[0]);return [b-a,y()-a]}"); assert max(map(abs, h)) < 2, h; await g.evaluate("()=>{$('#rooms').scrollTop=0}")
+    await ctx(g, 'button.spacer'); assert 'Bookmark' not in await g.evaluate(menu); await g.keyboard.press('Escape'); await g.click('.pin[data-pin="7"]'); assert await g.evaluate("()=>net_().op==='join'&&net_().channel===7"); await g.evaluate("()=>{calls.length=0}"); await g.click('.pin[data-pin="3"]'); assert await g.evaluate("()=>!calls.some(c=>c[0]==='net')")
+    await g.fill('#hunt input', 'afk'); assert not await g.is_visible('#marks'); await g.fill('#hunt input', ''); assert await g.is_visible('#marks'); await ctx(g, '.pin[data-pin="7"]'); await g.locator('#pop button', has_text='Remove bookmark').click(); assert await g.locator('.pin').count() == 1
+    await g.evaluate("()=>fire('state',structuredClone(demoState))"); assert not await g.is_visible('#marks'); await g.evaluate(big, 14); assert await g.is_visible('#marks'); await g.click('.sv >> nth=1'); await g.wait_for_timeout(400); assert await g.locator('.pin').count() == 0 and not await g.evaluate("()=>current.marks||current.folds"); return g
 async def friends(b):
     # contacts who come online: from the start page without connecting, and on the server
     g = await b.new_page(); g.errs = []; g.on('pageerror', lambda e: g.errs.append(str(e)))
@@ -637,6 +667,7 @@ async def show(b):
     await join(g); await g.evaluate("()=>fire('net',{ping:40,loss:0})"); await until(g, ready); assert '1 of 3' in await g.inner_text('#tip'); await g.keyboard.press('Tab'); await g.keyboard.press('Tab'); assert await g.evaluate("()=>document.activeElement.matches('#tip .go')"); await g.keyboard.press('Escape'); await until(g, over)
     assert await g.evaluate("()=>showNext===null&&!prefs.seen.includes('blame')")
     online = await g.evaluate("()=>IDS.filter(k=>!GUIDES[k].off)")
+    await g.evaluate("()=>{for(let i=0;i<14;i++)demoState.channels.push({...demoState.channels[6],id:String(50+i),name:'Room '+i,order:String(i?49+i:8)});fire('state',structuredClone(demoState))}") # bookmarks want a long list
     for lang in ('en', 'fa'):
         for w in (1120, 720): await through(lang, w, online)
     assert not wrong, wrong; assert await g.evaluate("()=>IDS.every(k=>GUIDES[k].off||prefs.seen.includes(k))"); await g.evaluate("()=>{prefs.seen=[...IDS]}")
@@ -1371,5 +1402,5 @@ async def main():
             try: g = await f(b); return f'{f.__name__}: {"ok" if not g.errs else g.errs}'
             except Exception as e:
                 import traceback; t = traceback.extract_tb(e.__traceback__); l = [x for x in t if x.filename == __file__][-1]; return f'{f.__name__}: FAILED line {l.lineno} {str(e)[:300]}'
-        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, way, hunt, may, can, trouble, doctor, bell, keep, log, bring, again_bot, show, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, friends, whisper, chief, vote, teams, fits, news, default, blame, shots, music, stats, desk, ranks, watch, refusals, told, looks, packs, dj, plans, allow, store, invite, back, repairs, loose, reports) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
+        print('\n'.join(await asyncio.gather(*map(run, (f for f in (chat, way, hunt, fold, may, can, trouble, doctor, bell, keep, log, bring, again_bot, show, rail, rooms, admin, settings, logo, hear, voice, support, board, over, dock, mini, face, people, bright, studio, check, start, friends, whisper, chief, vote, teams, fits, news, default, blame, shots, music, stats, desk, ranks, watch, refusals, told, looks, packs, dj, plans, allow, store, invite, back, repairs, loose, reports) if not sys.argv[1:] or f.__name__ in sys.argv))))); await b.close()
 if __name__ == "__main__": asyncio.run(main())

@@ -2,6 +2,9 @@
 
 ## 0.28.1
 - Search for channels and people, above the list of channels
+- Bookmarks for channels on big servers
+- Fold subchannels and sections of the list
+- Hide empty channels with one button
 - When you can’t connect, the app says whether it’s your internet, the server, the address, the password or the app itself
 - While connecting, you see each step and can cancel
 - After a shout, the voices from your speakers no longer go back into the channel
