@@ -1,6 +1,7 @@
 # What is new
 
 ## 0.28.1
+- Quiet voices are made louder by themselves, and the volume goes much higher at 200%
 - Clips of the talk for the soundboard: take the last thirty seconds and cut them
 - A new look for the soundboard: the shape of each sound, and search
 - Search for channels and people, above the list of channels

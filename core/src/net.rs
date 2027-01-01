@@ -223,6 +223,7 @@ impl Voice {
         if self.told != Some(self.count()) {
             tracing::warn!("voice: {} sent, {} held back (muted or away), {} failed; {} received, {} unplayable; mic open {}, loudest {:.0} dB; speaker open {}; at the mic: peak {:.0} dB, {} clipped, {} losses; {} dropped before the network; echo removal {}, echo {:.0} dB against the voice; sending mode {}, key down {:.1} s, silent for {:.1} s of it",
                 self.sent, self.held, self.failed, self.got, self.bad, sh.in_ok.load(Relaxed), self.peak, sh.out_ok.load(Relaxed), 20.0 * f32::from_bits(sh.raw_peak.swap(0, Relaxed)).max(1e-5).log10(), sh.clip.load(Relaxed), sh.lost.load(Relaxed), sh.full.load(Relaxed), if sh.echo_on.load(Relaxed) { "in use" } else { "not in use" }, f32::from_bits(sh.echo_db.load(Relaxed)), sh.cfg.lock().unwrap().mode, sh.keyed.load(Relaxed) as f32 / 100.0, sh.dumb.load(Relaxed) as f32 / 100.0);
+            let l: Vec<String> = sh.mix.lock().unwrap().clean.level.values().filter_map(|l| l.told()).map(|(l, g)| format!("{l:.0}{g:+.0}")).collect(); if !l.is_empty() { tracing::warn!("others: their voices and what is added, in dB: {}; volume {:.2}", l.join(", "), sh.cfg.lock().unwrap().out_gain); }
             self.told = Some(self.count());
         }
         self.peak = -100.0;
@@ -655,7 +656,7 @@ fn on_cmd(con: &mut Connection, c: NetCmd, sh: &Shared, emit: &Emit) -> Result<(
         NetCmd::Icons { .. } | NetCmd::IconPut { .. } | NetCmd::File(..) | NetCmd::FileStop { .. } => {} // see `run`
         NetCmd::Mutes | NetCmd::Away { .. } => {} // see `say_mutes`
         NetCmd::Rename { name } => { let u = s.client_update().set_name(&name); u.send_with_result(con)?; }
-        NetCmd::Volume { id, volume } => { sh.mix.lock().unwrap().volumes.insert(ClientId(id), volume.clamp(0.0, 3.0)); }
+        NetCmd::Volume { id, volume } => { sh.mix.lock().unwrap().volumes.insert(ClientId(id), crate::louder::lift(volume)); }
         NetCmd::Board { id, on } => { let b = &mut sh.mix.lock().unwrap().clean.board_off; if on { b.remove(&ClientId(id)); } else { b.insert(ClientId(id)); } }
         NetCmd::Undo { id, on } => sh.mix.lock().unwrap().clean.undo_echo(ClientId(id), on),
         NetCmd::Bright { id, on } => sh.mix.lock().unwrap().clean.brighten(ClientId(id), on),

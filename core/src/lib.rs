@@ -25,6 +25,7 @@ pub mod plans;
 pub mod query;
 pub mod report; pub mod troubles;
 pub mod seats;
+pub mod louder;
 pub mod shots;
 pub mod sounds;
 pub mod support;
@@ -79,7 +80,7 @@ fn on_thread<F: std::future::Future<Output = ()>>(name: &str, f: impl FnOnce() -
     });
 }
 
-fn hear(sh: &Shared, c: &AudioCfg) { let mut x = sh.mix.lock().unwrap(); x.seats.on = c.place; let m = &mut x.clean; m.on = c.clean_in; m.undo = c.undo_in; m.no_music = !c.hear_music; m.no_fx = !c.hear_fx; m.duck = c.duck; }
+fn hear(sh: &Shared, c: &AudioCfg) { let mut x = sh.mix.lock().unwrap(); x.seats.on = c.place; let m = &mut x.clean; m.on = c.clean_in; m.even = c.even_in; if !m.even { m.level.clear(); } m.undo = c.undo_in; m.no_music = !c.hear_music; m.no_fx = !c.hear_fx; m.duck = c.duck; }
 /// Whoever is not on a server any more: no pad goes on for the next one, and nothing others said is heard again.
 fn hush(sh: &Shared) { sh.mix.lock().unwrap().fx.retain(|f| f.id.starts_with('~') && f.id != audio::AGAIN); }
 /// A pad from its file, as loud as all the others.
@@ -223,7 +224,7 @@ impl Engine {
     }
     /// What others said last, once more; again while it plays stops it. False when there is nothing.
     pub fn again(&self) -> bool {
-        let g = self.sh.cfg.lock().unwrap().out_gain; let mut m = self.sh.mix.lock().unwrap(); let n = m.fx.len(); m.fx.retain(|f| f.id != audio::AGAIN); if m.fx.len() != n { return true; }
+        let g = louder::lift(self.sh.cfg.lock().unwrap().out_gain); let mut m = self.sh.mix.lock().unwrap(); let n = m.fx.len(); m.fx.retain(|f| f.id != audio::AGAIN); if m.fx.len() != n { return true; }
         let y = m.past.take(); if y.is_empty() { return false; } let d: Vec<f32> = y.iter().flat_map(|v| [v * g; 2]).collect(); let n = d.len();
         m.fx.push(Fx { id: audio::AGAIN.into(), data: Arc::new(d), local: 0, mic: n, vol: 1.0 }); true
     }

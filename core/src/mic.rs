@@ -48,6 +48,8 @@ impl Before {
 type Mic = (cpal::Device, String);
 fn chosen(want: &Option<String>) -> Option<Mic> { let d = pick(want, true).ok()?; let id = d.id().ok()?.id().to_string(); Some((d, id)) }
 /// On a thread of its own, because of what COM remembers about threads.
+/// Windows turns every other program down while one of them has a call open. Ours is a call itself and asks to be left alone.
+pub fn undimmed(id: &str) { let id = id.strip_prefix("wasapi:").unwrap_or(id).to_string(); std::thread::spawn(move || if let Err(e) = windows::undimmed(&id) { tracing::warn!("calls: Windows may turn us down during other calls: {e}"); }); }
 fn aside<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> { std::thread::spawn(f).join().ok() }
 /// What would be set for this finding.
 fn wanted(state: &str, peak: f32, w: &Look) -> (Vec<f32>, f32) {
@@ -178,6 +180,11 @@ mod windows {
         }, _ => None }
     }
     /// Bluetooth: its microphone turns the whole headset into a telephone.
+    /// The session is the one of the whole program, which the stream that was just opened belongs to.
+    pub fn undimmed(id: &str) -> std::result::Result<(), String> {
+        let d = device(id).ok_or("no such device")?;
+        unsafe { let m: IAudioSessionManager2 = d.Activate(CLSCTX_ALL, None).map_err(|e| e.to_string())?; m.GetAudioSessionControl(None, 0).and_then(|c| c.cast::<IAudioSessionControl2>()).and_then(|c| c.SetDuckingPreference(true)).map_err(|e| e.to_string()) }
+    }
     pub fn wireless(id: &str) -> bool {
         const BUS: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0), pid: 24 };
         device(id).and_then(|d| unsafe { d.OpenPropertyStore(STGM_READ).ok()?.GetValue(&BUS).ok() }).and_then(|v| BSTR::try_from(&v).ok()).is_some_and(|b| b.to_string().to_uppercase().starts_with("BTH"))
@@ -191,7 +198,7 @@ mod windows {
     }
 }
 #[cfg(not(windows))]
-mod windows { pub fn wireless(_: &str) -> bool { false } pub fn look(_: &str) -> Option<super::Look> { None } pub fn set(b: &super::Before) -> bool { let _ = (&b.id, &b.boosts, b.level, b.muted); false } }
+mod windows { pub fn undimmed(_: &str) -> Result<(), String> { Ok(()) } pub fn wireless(_: &str) -> bool { false } pub fn look(_: &str) -> Option<super::Look> { None } pub fn set(b: &super::Before) -> bool { let _ = (&b.id, &b.boosts, b.level, b.muted); false } }
 
 #[cfg(test)]
 mod tests {

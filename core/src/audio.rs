@@ -53,6 +53,8 @@ pub struct AudioCfg {
     pub commands: bool,
     /// Remove noise from people whose client did not do it.
     pub clean_in: bool,
+    /// Everybody equally loud, for these ears only.
+    pub even_in: bool,
     /// Remove the echo of people from whom one comes back.
     pub undo_in: bool,
     /// Music bots and the soundboards of others, for these ears only.
@@ -69,7 +71,7 @@ pub struct AudioCfg {
 }
 impl Default for AudioCfg {
     fn default() -> Self {
-        Self { input: None, output: None, noise: "strong".into(), echo: true, agc: true, mode: "voice".into(), threshold: -48.0, mic_gain: 1.0, out_gain: 1.0, fx_local: 0.6, only_me: false, commands: false, clean_in: true, undo_in: true, hear_music: true, hear_fx: true, duck: true, studio: false, morph: String::new(), place: false }
+        Self { input: None, output: None, noise: "strong".into(), echo: true, agc: true, mode: "voice".into(), threshold: -48.0, mic_gain: 1.0, out_gain: 1.0, fx_local: 0.6, only_me: false, commands: false, clean_in: true, even_in: true, undo_in: true, hear_music: true, hear_fx: true, duck: true, studio: false, morph: String::new(), place: false }
     }
 }
 
@@ -90,6 +92,7 @@ pub struct Mix {
     pub soft: HashSet<ClientId>,
     /// How far everybody is turned down while that is heard once more.
     turn: f32,
+    roof: crate::louder::Roof,
 }
 
 impl Mix {
@@ -155,6 +158,10 @@ pub struct Clean {
     own: Own,
     /// Dull voices the user wants clear.
     bright: HashMap<ClientId, Clear>,
+    /// How loud everybody is, to make them equal.
+    pub even: bool,
+    pub level: HashMap<ClientId, crate::louder::Level>,
+    roof: HashMap<ClientId, crate::louder::Roof>,
 }
 impl Clean {
     /// Music from a bot stays as it was sent, whatever is switched on: no noise or echo removal, nothing cleared up.
@@ -173,7 +180,7 @@ impl Clean {
     }
     /// Speech in a channel of music quality may have come in before that was known.
     pub fn sure(&mut self) { let (p, v) = (&self.plain, &self.vox); self.bots.retain(|i| !p.contains(i) && !v.contains(i)); }
-    pub fn forget(&mut self, id: &ClientId) { self.bots.remove(id); self.ours.remove(id); self.heard.remove(id); self.plain.remove(id); self.board_off.remove(id); self.pick.remove(id); self.vox.remove(id); self.raw.remove(id); self.first.remove(id); self.undo_pick.remove(id); self.music.remove(id); self.den.remove(id); self.back.remove(id); self.bright.remove(id); }
+    pub fn forget(&mut self, id: &ClientId) { self.bots.remove(id); self.ours.remove(id); self.heard.remove(id); self.plain.remove(id); self.board_off.remove(id); self.pick.remove(id); self.vox.remove(id); self.raw.remove(id); self.first.remove(id); self.undo_pick.remove(id); self.music.remove(id); self.den.remove(id); self.back.remove(id); self.bright.remove(id); self.level.remove(id); self.roof.remove(id); }
     pub fn brighten(&mut self, id: ClientId, on: bool) { if on { self.bright.entry(id).or_default(); } else { self.bright.remove(&id); } }
     pub fn undo_echo(&mut self, id: ClientId, on: Option<bool>) { match on { Some(v) => { self.undo_pick.insert(id, v); } None => { self.undo_pick.remove(&id); } } self.back.remove(&id); }
     /// Is anybody's echo looked for at all?
@@ -182,7 +189,7 @@ impl Clean {
     fn undoes(&self, id: &ClientId) -> bool { !self.robot(id) && self.undo_pick.get(id).copied().unwrap_or(self.undo && !self.music.contains(id)) }
     /// People from whom an echo comes, and whether it was heard just now.
     pub fn echoes(&self) -> Vec<(ClientId, bool)> { let mut v: Vec<_> = self.back.iter().filter(|(_, b)| b.1 < 6000 && b.0.found()).map(|(k, b)| (*k, b.0.fresh(&self.own))).collect(); v.sort_by_key(|k| k.0.0); v }
-    pub fn clear(&mut self) { *self = Self { on: self.on, no_music: self.no_music, no_fx: self.no_fx, undo: self.undo, duck: self.duck, ..Default::default() }; }
+    pub fn clear(&mut self) { *self = Self { on: self.on, even: self.even, no_music: self.no_music, no_fx: self.no_fx, undo: self.undo, duck: self.duck, ..Default::default() }; }
     fn ducks(&mut self, talk: bool) { self.music_dip.step(self.duck, talk); }
     /// 10 ms of 48 kHz stereo, in place.
     fn run(&mut self, id: &ClientId, x: &mut [f32]) {
@@ -589,12 +596,16 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
         let (seats, mut said, mut spoke) = (&mut m.seats, [0f32; FRAME], false); let (soft, mut aloud, mut talked) = (&m.soft, [0f32; FRAME], false);
         let mut talk = false; let mut lead = false; let (bots, rest) = (clean.music_dip.gain(DUCK), clean.first_dip.gain(clean.dim));
         let gone = m.handler.fill_buffer_with_proc(out, |id, x| {
+            if clean.even { clean.level.entry(*id).or_default().sides(x); }
             if undo && x.len() == FRAME * 2 {
                 if clean.undoes(id) { let careful = clean.undo_pick.get(id) != Some(&true); let b = clean.back.entry(*id).or_insert_with(|| (Back::new(careful), 0)); b.1 = 0; b.0.run(&clean.own, x); }
                 for (a, c) in all.iter_mut().zip(x.chunks_exact(2)) { *a += (c[0] + c[1]) * 0.5; }
             }
             clean.run(id, x);
             if !clean.robot(id) && !clean.music.contains(id) { if let Some(c) = clean.bright.get_mut(id) { c.run(x); } }
+            if clean.even && !clean.robot(id) && !clean.is_bot(id) { let voice = !clean.music.contains(id); clean.level.entry(*id).or_default().run(x, voice); }
+            // As loud as it will be behind both sliders.
+            let by = vols.get(id).copied().unwrap_or(1.0) * gain.max(1.0); if by > 0.0 { clean.roof.entry(*id).or_default().run(x, crate::louder::Roof::TOP / by); }
             let l = (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt();
             let e = levels.entry(*id).or_insert(0.0);
             *e = e.max(l);
@@ -625,6 +636,7 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
             if !deaf || own { let k = s.vol * if own { 1.0 } else { fx_local }; for i in 0..n { out[i] += s.data[s.local + i] * k; } }
             s.local += n;
         }
+        m.roof.run(out, crate::louder::Roof::TOP);
         {
             // The user's own voice is not in it, or the canceller would remove exactly that while they listen to themselves.
             let mut far = sh.far.lock().unwrap();
@@ -716,7 +728,7 @@ fn open_out<T: SizedSample + FromSample<f32> + Send + 'static>(d: &cpal::Device,
     let (mut gain, mut fxl, mut ver) = (1.0, 0.6, 0);
     let s = d.build_output_stream(c, move |out: &mut [T], _| {
         let v = sh.cfg_ver.load(Relaxed);
-        if v != ver { if let Ok(c) = sh.cfg.try_lock() { gain = c.out_gain; fxl = c.fx_local; ver = v; } }
+        if v != ver { if let Ok(c) = sh.cfg.try_lock() { gain = crate::louder::lift(c.out_gain); fxl = c.fx_local; ver = v; } }
         let frames = out.len() / ch;
         while q.len() < frames * 2 { mix_block(&sh, &mut block, gain, fxl); rs.push(&block, &mut q); }
         for (i, f) in out.chunks_exact_mut(ch).enumerate() {
@@ -777,11 +789,12 @@ fn start_in(d: &cpal::Device, tx: &SyncSender<Vec<f32>>, bad: &Arc<AtomicBool>, 
 /// The stream, and whether it plays into headphones.
 fn start_out(d: &cpal::Device, bad: &Arc<AtomicBool>, sh: &Arc<Shared>) -> Result<(cpal::Stream, bool)> {
     let ears = d.description().is_ok_and(|d| matches!(d.device_type(), cpal::DeviceType::Headphones | cpal::DeviceType::Headset)); let c = d.default_output_config()?; tell("speaker", d, &c);
-    Ok((match c.sample_format() {
+    let s = match c.sample_format() {
         SampleFormat::F32 => open_out::<f32>(d, c.config(), sh.clone(), bad.clone())?,
         SampleFormat::I16 => open_out::<i16>(d, c.config(), sh.clone(), bad.clone())?,
         SampleFormat::I32 => open_out::<i32>(d, c.config(), sh.clone(), bad.clone())?,
-        f => return Err(anyhow!("format {f}")) }, ears))
+        f => return Err(anyhow!("format {f}")) };
+    if let Ok(i) = d.id() { crate::mic::undimmed(&i.to_string()); } Ok((s, ears))
 }
 
 /// Tells when an open microphone has delivered nothing for about six seconds: nobody else watches that. Counted in looks and not by the clock,
