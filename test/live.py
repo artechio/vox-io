@@ -475,6 +475,26 @@ async def lost(q, a, u):
     [q(f"servergroupdel sgid={x['sgid']} force=1") for x in q('servergrouplist') if x['name'] == 'Vox: commander' and x['type'] == '1']
     await a.g.evaluate("()=>net({op:'commander',on:false})")
 
+async def noway(q, a, u):
+    """No way in: what is really wrong is said, by the real engine, and the way there is shown. This machine may have no internet, so that is said where it comes first."""
+    g = u.g; await g.evaluate("()=>{window.ways=[];const d=goOn;goOn=(...x)=>{ways.push(x[0]||0);return d(...x)}}"); host = AT.split(':')[0]; say = lambda: g.inner_text('#helloMsg'); own = (await g.evaluate("()=>current.nickname"))
+    async def go(at, name=own, **k): await g.evaluate("([a,n,k])=>{ways.length=0;leaving=false;join({address:a,nickname:n,password:'',...k})}", [at, name, k])
+    async def fails(what, *words, t=20):
+        s = time.time(); await until_(lambda: g.evaluate("()=>!way"), what, t); m = await say(); print(f'   {what}: {time.time() - s:.1f} s', repr(m), await g.evaluate("()=>ways.join('')")); assert any(w in m for w in words), m
+    await u.leave(); was = await g.evaluate("()=>structuredClone(prefs.servers)")
+    await go(f'{host}:9'); await until_(lambda: g.evaluate("()=>way?.step===1"), 'asked'); await fails('a wrong port', 'port', 'TeamSpeak doesn'); assert '3' in await g.evaluate("()=>ways.join('')")
+    await go('nobody.invalid'); await fails('no such name', 'be found', 'look up addresses', 'internet', t=60)
+    await go('203.0.113.7'); await fails('silence', 'internet', 'the server')
+    await go('a:b:c:99999999'); await fails('nonsense', 'written correctly')
+    q('serveredit virtualserver_password=secret')
+    try:
+        await go(AT); await fails('no password', 'has a password'); await go(AT, password='wrong'); await fails('a wrong password', 'Wrong server password'); await go(AT, password='secret'); await until_(lambda: g.evaluate("()=>!!state&&!!mine()"), 'in', 20); w = await g.evaluate("()=>ways.join('')"); print('   the way in:', w); assert not await g.evaluate("()=>way") and '3' not in w
+    finally: q('serveredit virtualserver_password=')
+    await u.leave(); await go(AT, name=a.name); await until_(lambda: g.evaluate("()=>!way"), 'an answer', 20); print('   a name that is taken:', repr(await say())); await u.leave()
+    # leaving while the server is asked
+    for step in (1,): await go('203.0.113.7'); await until_(lambda: g.evaluate("s=>way?.step===s", step), f'step {step}', 20); t = time.time(); await g.click('#helloMsg button'); await until_(lambda: g.evaluate("()=>!way"), 'given up', 8); print(f'   given up at step {step}: {time.time() - t:.1f} s'); assert await say() == ''
+    await g.evaluate("l=>{prefs.servers=l}", was); await u.join()
+
 async def told(q, a, u):
     """What the server and its programs say: kicks and bans with a reason, its message, a private word, rooms that are closed or full, who has priority."""
     await asyncio.sleep(8); g, h = a.g, u.g; note = lambda x, k='server': x.g.evaluate("k=>(chats.get(k)||[]).slice(-6).map(m=>m.text+(m.ev?.end||'')).join(' / ').replace(/[\\u2068\\u2069]/g,'')", k); who = lambda: g.evaluate("n=>state.clients.find(c=>c.name===n)?.id", u.name); ch = chan(q, 'Quiet')['cid']; q('bandelall')
@@ -506,7 +526,7 @@ async def stopped(q, a, u):
     finally: q('serverstart sid=1'); q('use sid=1')
     for x in (a, u): await until_(lambda: x.g.evaluate("()=>!lost&&!!state"), 'back', 60)
 
-ALL = (channels, drag, groups, roles, watch, chief, pictures, banner, can, layouts, shared, may, allowed, person_rule, files, letters, rules, faces, talking, aims, voice, doctor, bot, friends, told, stopped, lost)
+ALL = (noway, channels, drag, groups, roles, watch, chief, pictures, banner, can, layouts, shared, may, allowed, person_rule, files, letters, rules, faces, talking, aims, voice, doctor, bot, friends, told, stopped, lost)
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files']); q = Query(); q('bandelall'); q('serveredit virtualserver_antiflood_points_needed_ip_block=100000'); a, u = await One().start(b, 'Boss'), await One().start(b, 'Guest'); await a.join(); await u.join()

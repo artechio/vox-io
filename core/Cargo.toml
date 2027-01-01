@@ -7,6 +7,7 @@ license = "GPL-3.0-or-later"
 tsclientlib = { path = "../vendor/tsclientlib/tsclientlib" }
 tsproto-packets = { path = "../vendor/tsclientlib/utils/tsproto-packets" }
 tsproto-types = { path = "../vendor/tsclientlib/utils/tsproto-types" }
+tsproto = { path = "../vendor/tsclientlib/tsproto" }
 audiopus = "0.3.0-rc.0"
 cpal = "0.18"
 sonora = "0.3"

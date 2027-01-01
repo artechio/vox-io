@@ -76,7 +76,12 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:5px;height:20px;ba
 #connect label input{color:var(--text);font-size:15px;height:47px;border-color:#0000}
 #connect input[dir=ltr]{text-align:left}
 #connect .go{margin-top:6px;padding:17px;font-size:16px}
-#helloMsg{min-height:1.6em;color:var(--no)}#helloMsg.ok{color:var(--dim)}
+#helloMsg{min-height:1.6em;color:var(--no)}#helloMsg:is(.ok,.why){display:grid;gap:8px;color:var(--dim);line-height:1.6}#helloMsg :is(b,small,span){text-align:var(--al)}#helloMsg b{color:var(--text);font-weight:600;overflow-wrap:anywhere}
+#helloMsg:is(.ok,.why)~#ownBtn{display:none}#helloMsg.why b{color:var(--no);font-size:16px}#helloMsg .acts{display:flex;flex-wrap:wrap;gap:4px 8px;padding:0}#helloMsg .text{justify-self:start;margin-inline-start:-12px}#helloMsg .acts .text+.text{margin:0}
+/* The three parts of the way in. The one we are in has a light running through it, and only as long as we wait. */
+.way{display:flex;gap:6px}.way i{flex:1;height:4px;border-radius:2px;background:var(--cell3);overflow:hidden;position:relative}.way .y{background:var(--text)}.way .now::after,.way.seek::after{content:"";position:absolute;inset:0;width:45%;border-radius:2px;background:var(--text);animation:way 1.1s ease-in-out infinite alternate}
+.way.seek{position:relative;height:4px;border-radius:2px;background:var(--cell3);overflow:hidden}.way.seek i{display:none}@keyframes way{from{left:-10%}to{left:65%}}@media(prefers-reduced-motion:reduce){.way :is(.now,.seek)::after,.way.seek::after{animation:none;left:0;width:100%;opacity:.5}}
+#stage{position:relative}#wait{position:absolute;inset:0;z-index:2;display:grid;grid-template-columns:minmax(0,260px);place-content:center;justify-items:center;gap:12px;padding:16px;text-align:center;color:var(--dim);background:var(--bg,#000)}#wait[hidden]{display:none}#wait b{color:var(--text);font-size:20px;font-weight:600}#wait .way{width:100%}
 #wave{grid-area:wave;overflow:hidden;animation-delay:.07s;background:var(--hatch),linear-gradient(170deg,var(--cell2),var(--cell))}#wave h2{position:absolute;top:22px;inset-inline-start:26px;font-size:16px;color:var(--dim)}
 #hero{position:absolute;inset:0;width:100%;height:100%}
 #support{grid-area:support;min-width:0;display:grid;gap:16px;padding:22px 26px;animation-delay:.1s}#support .top{display:flex;align-items:center;justify-content:space-between;gap:16px}#support .go{flex:none;padding:12px 20px}

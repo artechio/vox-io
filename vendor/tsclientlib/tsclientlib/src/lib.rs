@@ -149,6 +149,21 @@ pub enum Error {
 	ServerUidMismatch(UidBuf),
 }
 
+/// How far an attempt to connect has come, for whoever waits for it.
+#[derive(Debug, Default)]
+pub struct Progress {
+	step: std::sync::atomic::AtomicU8,
+	address: std::sync::Mutex<Option<SocketAddr>>,
+}
+
+impl Progress {
+	/// 0: the address is looked up, 1: the server is asked, 2: it has answered. Never goes back.
+	pub fn step(&self) -> u8 { self.step.load(std::sync::atomic::Ordering::Relaxed) }
+	/// The first address that was found.
+	pub fn address(&self) -> Option<SocketAddr> { *self.address.lock().unwrap() }
+	fn at(&self, step: u8) { self.step.fetch_max(step, std::sync::atomic::Ordering::Relaxed); }
+}
+
 /// The reason for a temporary disconnect.
 #[derive(Clone, Debug)]
 pub enum TemporaryDisconnectReason {
@@ -418,6 +433,7 @@ impl Connection {
 			input_muted: false,
 			output_muted: false,
 			metadata: "vox-io",
+			progress: Default::default(),
 			input_hardware_enabled: true,
 			output_hardware_enabled: true,
 			away: None,
@@ -570,7 +586,10 @@ impl Connection {
 
 		// Create a connection
 		debug!(address = %addr, "Connecting");
+		options.progress.address.lock().unwrap().get_or_insert(addr);
+		options.progress.at(1);
 		client.connect().await.map_err(Error::Connect)?;
+		options.progress.at(2);
 
 		if let Some(server_uid) = &options.server {
 			let params = if let Some(r) = &client.params {
@@ -2168,6 +2187,7 @@ pub struct ConnectOptions {
 	output_hardware_enabled: bool,
 	away: Option<Cow<'static, str>>,
 	metadata: &'static str,
+	progress: std::sync::Arc<Progress>,
 	log_commands: bool,
 	log_packets: bool,
 	log_udp_packets: bool,
@@ -2180,6 +2200,9 @@ impl ConnectOptions {
 		self.channel_password =
 			self.asked.as_ref().filter(|a| a.0 == channel).and_then(|a| a.1.clone());
 	}
+
+	/// Tells how far connecting has come.
+	pub fn progress(&self) -> std::sync::Arc<Progress> { self.progress.clone() }
 
 	/// What other clients can read about this one.
 	pub fn metadata(mut self, metadata: &'static str) -> Self { self.metadata = metadata; self }

@@ -34,6 +34,7 @@ pub mod machine;
 pub mod mic;
 pub mod tune;
 pub mod web;
+pub mod why;
 pub mod voicecmd;
 pub mod voiceid;
 

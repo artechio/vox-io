@@ -59,7 +59,7 @@ function openInvite(link, again) {
     if (!old) join({ address: v.address, nickname: name, password }); else { if (name) { old.nickname = name; save(); } join(password ? { ...old, password } : old); }
     going = { at, channel: v.channel, key, old: old && password ? old : null, password, link };
   } }, el('h2', { dir: 'auto' }, tr('بریم به {0}؟', iso(title))), el('p.hint.where', {}, v.room && (v.server || old?.title) ? el('span', { dir: 'auto' }, v.server || old.title) : '', el('span', { dir: 'ltr' }, v.address)),
-  again ? el('p.why', { role: 'alert' }, errText(again)) : '',
+  again ? el('p.why', { role: 'alert' }, whyText(again, { title: old?.title, password: again.password || old?.password })) : '',
   old && !taken ? '' : f('nickname', tr('اسمت'), { required: true, minLength: 3, maxLength: 30, value: again?.name || prefs.nickname, placeholder: tr('بقیه این رو می‌بینن'), spellcheck: false }),
   !here && (retry || v.wants.includes('s') && !old?.password && !again?.password) ? f('password', tr('رمز سرور'), { type: 'password' }) : '', v.wants.includes('r') && !known ? f('key', tr('رمز {0}', v.room || tr('یه کانال دیگه')), { type: 'password' }) : '',
   !here && state ? el('p.hint', {}, tr('از {0} میای بیرون.', iso(state.server))) : '', el('.acts', {}, el('button.go', {}, tr('وارد شو')), el('button.text', { type: 'button', onclick: () => d.close() }, tr('بی‌خیال')))));
@@ -76,7 +76,7 @@ function landed() { if (!going?.old || placeOf(current?.address) !== going.at) r
 /** With the first state: on to the channel. True while there is still a way to go. */
 function onward() { const g = going; going = null; if (!g?.channel || placeOf(current?.address) !== g.at || mine()?.channel === g.channel) return false; void walkIn(g.channel, g.key); return state.channels.some(c => c.id === g.channel); }
 /** The server turned us away: what another try can change brings the question back, so nothing has to be typed again. */
-function turnedAway(code) { const g = going; going = null; if (g?.link && /^(ServerInvalidPassword|ClientNicknameInuse|ServerMaxclientsReached|Timeout)$/.test(code || '')) openInvite(g.link, { code, name: current?.nickname, password: g.password, key: g.key }); }
+function turnedAway(code) { const g = going; going = null; if (g?.link && /^(ServerInvalidPassword|ClientNicknameInuse|ServerMaxclientsReached|Timeout|Silent|Closed|WrongPort|HalfWay|NoNetwork|NoInternet|NoDns|NoUdp|NotFound|Filtered|SilentHome|NoNick)$/.test(code || '')) openInvite(g.link, { code, name: current?.nickname, password: g.password, key: g.key }); }
 /** A link the app was opened with, or got while it was running. */
 async function takeInvite() { const l = await call('take_invite').catch(() => ''); if (l) openInvite(l); return !!l; }
 /** Links in the chat: ours never leave the app. */

@@ -41,7 +41,7 @@ const avatar = (c, url) => dye(url ? el('span.av.pic', { ariaHidden: 'true' }, e
 const mmss = s => fa(`${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
 
 const ERR = {
-  Timeout: 'سرور جواب نداد. آدرس و پورت رو چک کن', NotFound: 'این آدرس پیدا نشد', ServerInvalidPassword: 'رمز سرور اشتباهه', ChannelInvalidPassword: 'رمز کانال اشتباهه',
+  Timeout: 'سرور جواب نداد. آدرس و پورت رو چک کن', NotFound: 'این آدرس پیدا نشد', BadAddress: 'این آدرس درست نیست', ServerInvalidPassword: 'رمز سرور اشتباهه', ChannelInvalidPassword: 'رمز کانال اشتباهه',
   ServerMaxclientsReached: 'سرور پره', ChannelMaxclientsReached: 'این کانال پره', ChannelMaxfamilyReached: 'این کانال پره', ClientNicknameInuse: 'این اسم رو یکی دیگه برداشته',
   ClientIsFlooding: 'زیادی تند رفتی. چند ثانیه صبر کن', ClientVersionOutdated: 'سرور این نسخه رو قبول نمی‌کنه', IdentityLevel: 'سطح امنیت سرور خیلی بالاست', ChannelAlreadyIn: '',
   ClientTooManyClonesConnected: 'سرور فکر می‌کنه از قبل وصلی. اگه جای دیگه‌ای وصلی، اون‌جا قطعش کن؛ وگرنه یه دقیقه صبر کن', ClientProtocolLimitReached: 'سرور پره', ServerIsNotRunning: 'سرور خاموشه', ConnectFailedBanned: 'از سرور بن شدی',
@@ -151,14 +151,13 @@ function wipe() {
 function join(s) {
   going = refused = null; // an invite sets it again
   if (body.dataset.view === 'app') { if (state) note('server', tr('اتصال قطع شد'), 'plug'); wipe(); $('#rooms').replaceChildren(srvHead); for (const q of ['#roomName', '#roomTopic']) $(q).textContent = ''; $('#net').textContent = tr('داره وصل می‌شه…'); }
-  current = s; drawDraft(); drawServers(); drawDock(); hello(tr('داره وصل می‌شه…'), true); call('connect', { req: { address: s.address, nickname: s.nickname, password: s.password || '', channel: '' }, id: s.identity || null }).catch(e => hello(String(e))); }
-function hello(t, ok) { $('#helloMsg').textContent = t || ''; $('#helloMsg').className = ok ? 'ok' : ''; $('#goBtn').disabled = !!ok; drawMini(); }
+  current = s; drawDraft(); drawServers(); drawDock(); way = null; goOn(); call('connect', { req: { address: s.address, nickname: s.nickname, password: s.password || '', channel: '' }, id: s.identity || null }).catch(e => onStatus({ state: 'off', code: 'Other', detail: String(e) })); }
 /** A server that did not let us in is saved nowhere. What was typed about it, in whatever window, goes back into the form, and the password that was not at fault waits behind it. */
 let refused = null;
 function giveBack(code) {
   const s = current, f = $('#connect'); if (!s || s.gone || prefs.servers.includes(s)) return; const wrong = code === 'ServerInvalidPassword';
   refused = wrong ? { ...s, password: '' } : s; f.address.value = s.address; f.nickname.value = s.nickname; if (wrong) f.password.value = '';
-  const bad = wrong ? f.password : /^(ClientNicknameInuse|ParameterInvalidSize)$/.test(code) ? f.nickname : null; if (bad) { bad.focus(); bad.select(); }
+  const bad = wrong ? f.password : /^(ClientNicknameInuse|ParameterInvalidSize)$/.test(code) ? f.nickname : /^(NotFound|BadAddress|WrongPort)$/.test(code) ? f.address : null; if (bad) { bad.focus(); bad.select(); }
 }
 $('#connect').onsubmit = async e => {
   e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
@@ -167,16 +166,17 @@ $('#connect').onsubmit = async e => {
 };
 function onStatus(s) {
   tally(); lost = s.state === 'reconnecting';
-  if (s.state === 'on') {
+  if (s.state === 'connecting') { if (way) goOn(s.step, s.hint); }
+  else if (s.state === 'on') {
     hello(''); body.dataset.view = 'app'; landed();
     if (current && !current.gone && !prefs.servers.includes(current)) { prefs.servers = [...prefs.servers.filter(x => spotOf(x.address) !== spotOf(current.address)), current]; if (current.password && !current.password.startsWith('dpapi:')) current.password = ''; }
     if (current?.password && !current.password.startsWith('dpapi:')) current.password = '';
     save(); $('#net').textContent = ''; drawServers(); ring('on', tr('وصل شدی'));
   } else if (s.state === 'reconnecting') { toSig = botQuiet = ''; ruled.clear(); aimTell?.(true); moving = wanted = dragged = null; $('#pop').hidePopover(); /* its numbers mean somebody else afterwards */ mark('cut'); unseen.clear(); const down = s.code === 'Serverstop', t = down ? tr('سرور خاموش شد. وقتی دوباره روشن بشه، خودکار وصل می‌شی') : tr('اتصال قطع شد؛ داره دوباره وصل می‌شه…'); ring('off', tr(down ? 'سرور خاموش شد' : 'اتصال قطع شد')); note('server', (down ? t : tr('اتصال قطع شد؛ دوباره وصل می‌شه')) + because(s), 'plug'); $('#net').replaceChildren(t, ' ', el('button.text', { type: 'button', onclick: () => net({ op: 'now' }) }, tr('الان وصل شو'))); talk = {}; paint(); keepUids(); peers.clear(); }
-  else if (s.state === 'identity') { const t = tr('سرور سطح امنیت {0} می‌خواد؛ چند دقیقه طول می‌کشه…', fa(s.level)); hello(t, true); $('#helloMsg').append(' ', el('button.text', { type: 'button', onclick: () => $('#leave').click() }, tr('بی‌خیال'))); $('#net').textContent = t; }
+  else if (s.state === 'identity') { goOn(1, '', s.level); $('#net').textContent = wayWords(); }
   else if (s.state === 'off') { if (state) { note('server', tr('اتصال قطع شد'), 'plug'); if (!leaving) ring('off', tr('اتصال قطع شد')); }
     body.dataset.view = 'hello'; wipe(); drawServers(); drawSupport(); setTimeout(lookAround, 3000);
-    hello(leaving || !s.code || s.code === 'None' ? '' : errText(s.code === 'ParameterInvalidSize' ? { code: 'ShortName' } : s) + (s.by ? ` (${iso(nameFor(s.byUid, s.by))})` : '') + (s.code === 'KickServerBan' && s.secs != null ? tr('، ') + banLength(s.secs) : '') + because(s)); if (!leaving && s.code && s.code !== 'None') giveBack(s.code); leaving = false; turnedAway(s.code);
+    if (!leaving && s.code && s.code !== 'None' && (way || WHY[s.code])) noWay(s); else hello(leaving || !s.code || s.code === 'None' ? '' : errText(s.code === 'ParameterInvalidSize' ? { code: 'ShortName' } : s) + (s.by ? ` (${iso(nameFor(s.byUid, s.by))})` : '') + (s.code === 'KickServerBan' && s.secs != null ? tr('، ') + banLength(s.secs) : '') + because(s)); if (!leaving && s.code && s.code !== 'None') giveBack(s.code); leaving = false; turnedAway(s.code);
   }
   drawMini(); overlay();
 }
@@ -916,6 +916,7 @@ function redraw() {
   musicSig = ''; for (const q of ['#mic', '#ears', '#micText']) delete $(q).dataset.t;
   for (const e of cells.values()) e.remove(); cells.clear(); $('#lines').replaceChildren(); guides.m = null;
   drawSaved(); drawSupport(); drawServers(); drawPads(); drawMusic(); drawDock(); drawChat(); if (state) { drawRooms(); drawTiles(false); } wake(500);
+  if (way) { for (const q of ['#wait', '#helloMsg']) $(q).replaceChildren(); drawWay(); }
 }
 function setLang(l) {
   const was = [BOT, EN[BOT]].includes(prefs.botName); lang = prefs.lang = l; root.lang = l; root.dir = l === 'fa' ? 'rtl' : 'ltr';

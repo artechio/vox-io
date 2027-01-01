@@ -1,5 +1,5 @@
 //! One server connection: state snapshots, chat, moving around, voice in and out.
-use crate::{audio::Shared, blame::Blame, desk::{self, Desk}, face::Faces, files::{self, Files}, game, icons::{real, Icons}, shots::{self, Job, Shots}, Emit};
+use crate::{audio::Shared, blame::Blame, desk::{self, Desk}, face::Faces, files::{self, Files}, game, icons::{real, Icons}, shots::{self, Job, Shots}, why, Emit};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -99,9 +99,10 @@ pub fn err_code(e: &Error) -> (String, String) {
         Error::ConnectTs(t) => format!("{t:?}"),
         Error::CommandError(c) => format!("{:?}", c.error),
         Error::ConnectFailed { errors, .. } => {
-            return errors.iter().map(err_code).find(|c| c.0 != "Timeout").unwrap_or(("Timeout".into(), e.to_string()));
+            // Nothing was even tried: the name leads nowhere.
+            return errors.iter().map(err_code).find(|c| c.0 != "Timeout").unwrap_or((if errors.is_empty() { "NotFound" } else { "Timeout" }.into(), e.to_string()));
         }
-        Error::ResolveAddress(_) => "NotFound".into(),
+        Error::ResolveAddress(_) => "BadAddress".into(),
         Error::Connect(_) | Error::ConnectionFailed(_) | Error::InitserverTimeout | Error::InitserverWait(_) => "Timeout".into(),
         Error::IdentityLevel(_) | Error::IdentityLevelIncreaseFailedThread => "IdentityLevel".into(),
         _ => "Other".into(),
@@ -321,7 +322,7 @@ fn gone(code: tsclientlib::TsError) -> bool { use tsclientlib::TsError as E; mat
 pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut rx: mpsc::UnboundedReceiver<NetCmd>, me: Arc<std::sync::Mutex<Option<(u64, String)>>>, gen: u32) {
     // Whatever an old connection still has to say must not reach the screen of the next one.
     let emit: Emit = { let (e, s) = (emit, sh.clone()); Arc::new(move |n, v| if s.gen.load(Relaxed) == gen { e(n, v) }) };
-    emit("status", json!({ "state": "connecting" }));
+    emit("status", json!({ "state": "connecting", "step": 0 }));
     let mutes = || (sh.muted.load(Relaxed), sh.deaf.load(Relaxed));
     // What the server last heard from us. The local copy of the server is not asked: it can be stale.
     let mut told = mutes();
@@ -331,7 +332,8 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
     // Seconds until it is said again: 1, 2, 4 … 32.
     let mut wait = 0u32;
     let mut voice = Voice { peak: -100.0, ..Default::default() };
-    let mut con = match options(&req, id).input_muted(told.0).output_muted(told.1).connect() {
+    let opts = options(&req, id).input_muted(told.0).output_muted(told.1); let way = opts.progress();
+    let mut con = match opts.connect() {
         Ok(c) => c,
         Err(e) => { let (code, detail) = err_code(&e); emit("status", json!({ "state": "off", "code": code, "detail": detail })); return; }
     };
@@ -339,6 +341,9 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
     // When we came in: those who are there already are no news.
     let mut came = std::time::Instant::now();
     let mut up = false;
+    // The way in, until we are in for the first time: how far it was told, what is known about the network of the user, and when to look at that because it takes long.
+    let (mut been, mut step, mut netw) = (false, 0u8, None::<why::Net>);
+    let (wtx, mut wrx) = mpsc::unbounded_channel(); let mut slow = Box::pin(tokio::time::sleep(SLOW)); let mut looked = false;
     let mut dirty = false;
     // Whether we know by now which channels are closed to our eyes, and what the server had to say to everybody.
     let (mut seen, mut hosted) = (false, (0u8, String::new()));
@@ -372,7 +377,16 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
         tokio::select! {
             ev = next(&mut con) => match ev {
                 None => break,
-                Some(Err(e)) => { let (code, detail) = err_code(&e); bye = Some(json!({ "state": "off", "code": code, "detail": detail })); break; }
+                Some(Err(e)) => {
+                    let (mut code, detail) = err_code(&e);
+                    // Silence has many reasons. While they are looked for, leaving must still work.
+                    if !been && matches!(code.as_str(), "Timeout" | "NotFound" | "Other") {
+                        emit("status", json!({ "state": "connecting", "step": 3 }));
+                        let found = why::find(why::Tried::new(&req.address, way.address(), way.step() > 1, &e), netw); tokio::pin!(found);
+                        let w = loop { tokio::select! { w = &mut found => break Some(w), c = rx.recv() => if matches!(c, None | Some(NetCmd::Quit)) { break None; } } };
+                        match w { Some(w) => if code != "Other" || w == "Strange" { code = w.into(); }, None => break }
+                    }
+                    bye = Some(json!({ "state": "off", "code": code, "detail": detail })); break; }
                 Some(Ok(StreamItem::Audio(p))) => {
                     let (from, empty, quietly) = match p.data().data() { AudioData::S2C { from, data, .. } => (ClientId(*from), data.len() <= 1, false), AudioData::S2CWhisper { from, data, .. } => (ClientId(*from), data.len() <= 1, true), _ => continue };
                     // Whispered packets are counted on their own, so the queue of the other kind cannot go on with them.
@@ -400,7 +414,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                             let now = (desk::how(host.1), host.0);
                             if now.0 > 0 && !now.1.is_empty() && hosted != now { emit("host", json!({ "mode": now.0, "text": now.1 })); hosted = now; }
                         }
-                        tracing::warn!("the line is up"); emit("status", json!({ "state": "on" }));
+                        been = true; tracing::warn!("the line is up"); emit("status", json!({ "state": "on" }));
                         // The button may have been pressed while we were connecting.
                         refused = 0; asked = None; if told != mutes() { if let Ok(h) = say_mutes(&mut con, &sh, &away) { asked = Some(h); told = mutes(); } }
                         regain = boss; crowns = (0, 0); crown = if boss { commander(&mut con, true).ok() } else { None };
@@ -440,8 +454,8 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 } }
                 Some(Ok(StreamItem::MessageResult(h, r))) if said.iter().any(|s| s.0 == h) => { let i = said.iter().position(|s| s.0 == h).unwrap(); let no = said.remove(i).1; if let Err(e) = r { unsaid(&emit, no, &format!("{:?}", e.error), &e.to_string()); } }
                 Some(Ok(StreamItem::MessageResult(h, r))) => if desk.answer(&con, h, r.as_ref().err().map(|e| format!("{:?}", e.error)), r.as_ref().err().and_then(|e| e.missing_permission).map(|p| p.0), &emit) || line.answer(h, r.is_err()) || shots.told(h, r.as_ref().err().map(|e| format!("{:?}", e.error)).as_deref(), &mut con, &emit) {} else if let Err(e) = r { let code = format!("{:?}", e.error); if shots.answer(h, &code, &mut con, &emit) || icons.answer(h, &code, &mut con, &emit) || disk.answer(h, &code, &mut con, &emit) {} else if sign.msg == Some(h) { sign.failed(e.error, &emit, &req.address) } else if !faces.answer(h, &format!("{:?}", e.error), &emit) { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string(), "lack": e.missing_permission.map(|p| p.0) })) } },
-                Some(Ok(StreamItem::IdentityLevelIncreasing(l))) => emit("status", json!({ "state": "identity", "level": l })),
-                Some(Ok(StreamItem::IdentityLevelIncreased)) => emit("status", json!({ "state": "connecting" })),
+                Some(Ok(StreamItem::IdentityLevelIncreasing(l))) => { step = way.step(); emit("status", json!({ "state": "identity", "level": l })); }
+                Some(Ok(StreamItem::IdentityLevelIncreased)) => emit("status", json!({ "state": "connecting", "step": step })),
                 Some(Ok(StreamItem::DisconnectedTemporarily(why))) => {
                     tracing::warn!("the line is gone after {} s", came.elapsed().as_secs());
                     for (_, no) in said.drain(..) { unsaid(&emit, no, "offline", ""); }
@@ -502,7 +516,10 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
             Some(d) = drx.recv() => disk.done(d, &mut con, &emit),
             _ = pics.tick() => if up { if crowns.1 > 0 { crowns.1 -= 1; if crowns.1 == 0 && regain { crown = commander(&mut con, true).ok(); } } if peek > 0 { peek -= 1; if peek == 0 { if let Ok(sub) = con.get_state().map(|s| s.server.set_subscribed(true)) { let _ = sub.send(&mut con); } } } icons.tick(&mut con, &emit); disk.tick(&mut con, &emit); if asked.is_none() && refused > 0 { wait = wait.saturating_sub(1); if wait == 0 { if let Ok(h) = say_mutes(&mut con, &sh, &away) { asked = Some(h); told = mutes(); } } } desk.look(&con, &emit); sign.look(&mut con, &emit, &req.address); shots.tick(&mut con, &emit); let mine = sh.face.lock().unwrap().clone(); faces.tick(&mut con, &mine, &emit) },
             _ = log.tick() => voice.report(&sh),
+            _ = &mut slow, if !been && !looked => { looked = true; let w = wtx.clone(); tokio::spawn(async move { let _ = w.send(why::network().await); }); }
+            Some(n) = wrx.recv() => { netw = Some(n); if !been && way.step() < 2 && !way.address().is_some_and(|a| why::at_home(a.ip())) { if let Some(w) = n.off() { emit("status", json!({ "state": "connecting", "step": step, "hint": w })); } } }
             _ = tick.tick() => {
+                if !been && way.step() != step { step = way.step(); emit("status", json!({ "state": "connecting", "step": step })); }
                 voice.peak = voice.peak.max(f32::from_bits(sh.mic_db.load(Relaxed)));
                 if up && !seen && came.elapsed() > SETTLED { seen = true; dirty = true; }
                 if dirty && up { voice.room(&con); if !regain { boss = con.get_state().ok().and_then(|s| s.clients.get(&s.own_client)).is_some_and(|c| c.is_channel_commander); }
@@ -541,6 +558,8 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
     emit("status", bye.unwrap_or(json!({ "state": "off" })));
 }
 
+/// Connecting that takes this long makes us look whether the network is there at all.
+const SLOW: Duration = Duration::from_secs(2);
 /// Whoever turns up this soon after us was there before.
 const SETTLED: Duration = Duration::from_secs(2);
 /// Where somebody comes from who comes into view, or goes to who leaves it: 0 is outside of the server, any other number a channel we cannot
