@@ -58,7 +58,10 @@ fn boot(a: State<App>, window: tauri::WebviewWindow) -> Value {
     json!({ "prefs": prefs, "version": env!("CARGO_PKG_VERSION"), "songs": a.eng.kept.songs(), "audio": *a.eng.sh.cfg.lock().unwrap() })
 }
 #[tauri::command]
-async fn save_prefs(a: State<'_, App>, prefs: Value) -> Result<(), String> { let _turn = a.turn.lock().await; save(a.dir.join("prefs.json"), &serde_json::to_string_pretty(&prefs).unwrap_or_default()) }
+async fn save_prefs(a: State<'_, App>, prefs: Value) -> Result<(), String> { voxio_core::web::follow(prefs["proxy"] != false); let _turn = a.turn.lock().await; save(a.dir.join("prefs.json"), &serde_json::to_string_pretty(&prefs).unwrap_or_default()) }
+/// The proxy of Windows, for the settings.
+#[tauri::command(async)]
+fn proxy_now() -> String { voxio_core::web::now() }
 /// Conversations, one file for each server, locked with the account of Windows. The name of the file does not tell the address.
 fn chat_file(a: &App, address: &str) -> PathBuf { a.dir.join("chats").join(voxio_core::face::md5(address.trim().to_lowercase().as_bytes()) + ".dat") }
 #[tauri::command(async)]
@@ -622,7 +625,7 @@ fn main() {
             fs::create_dir_all(&dir)?;
             let _ = fs::remove_file(dir.join("update.exe")); // left by the update that just ran
             // Only with settings that can be read: broken ones must not cost the user the sounds.
-            let prefs = load_prefs(&dir);
+            let prefs = load_prefs(&dir); voxio_core::web::follow(!prefs.as_ref().is_some_and(|p| p["proxy"] == false));
             if let Some(v) = &prefs { if let Some(l) = v["pads"].as_array() { find::sweep(&dir.join("sounds"), &l.iter().filter_map(|p| p["path"].as_str()).collect::<Vec<_>>()); } }
             // Warnings of this run only; it never holds passwords or chat. That of the run before is kept in memory.
             let end = dir.join("fell.txt"); let last = troubles::Run { log: fs::read_to_string(dir.join("log.txt")).unwrap_or_default(), fell: fs::read_to_string(&end).unwrap_or_default() };
@@ -666,7 +669,7 @@ fn main() {
             let h = w.app_handle();
             if h.state::<App>().hide.load(Relaxed) && tray::there(h) { let _ = w.hide(); } else { leave(h); }
         })
-        .invoke_handler(guard(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_state, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, mic_trace, mic_allow, set_audio, protect, connect, disconnect, net, mutes, monitor, reveal, take_invite, fx, enter_sound, fx_stop, fx_playing, fx_shape, sound_find, sound_try, sound_keep, sound_drop,
+        .invoke_handler(guard(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_state, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, mic_trace, mic_allow, set_audio, protect, connect, disconnect, net, mutes, monitor, reveal, take_invite, fx, enter_sound, fx_stop, proxy_now, fx_playing, fx_shape, sound_find, sound_try, sound_keep, sound_drop,
             chats_load, chats_save, chats_forget, bot_start, bot_stop, bot_forget, bot, pick, pick_folder, save_picture, file_send, file_save, banner, icon_sets, icon_pack, plans, plan_from, plan_code, set_keys, again, talk_take, talk_play, talk_hush, talk_keep, talk_drop, talk_gone, whisper_to, who_is_on, open_link, win,
             voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, support, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, trouble, trouble_send, trouble_off, report_send, sample, sample_play, sample_drop, page_error, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray]))
         .run(tauri::generate_context!())

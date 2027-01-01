@@ -252,7 +252,7 @@ async function openSettings() {
     voice: ['صدای من', () => [[cmdGroup(vs, sw)], [morphGroup(test), enterGroup(), voiceGroup(vs, sw)]]],
     notify: ['اعلان‌ها', () => [[noteList()], [noteMode(), backGroup(own), lookGroup(own), group(tr('اعلان ویندوز'), field(tr('نشون بده'), own(prefs.notify, 'win')), el('p.hint', {}, tr('وقتی توی یه برنامه‌ی دیگه باشی، اعلان با متن پیام گوشه‌ی صفحه میاد.')), el('div', {}, btn(tr('امتحانش کن'), () => winNote('Vox I/O', tr('اعلان‌ها این شکلی میان.'), null))))]]],
     look: ['ظاهر و زبان', () => [[themeGroup()], [group(tr('زبان'), seg(lang, [['en', 'English'], ['fa', 'فارسی']], v => { setLang(v); again(); })), group(tr('جای سرورها'), seg(prefs.rail, [['left', tr('چپ')], ['right', tr('راست')]], v => { prefs.rail = root.dataset.rail = v; save(); drawTiles(false); })), group(tr('بنر سرور'), field(tr('نشون بده'), own(prefs, 'banner', () => { drawBanner(); drawHostBtn(); })), el('p.hint', {}, tr('این عکس رو مدیر سرور گذاشته و از سایت خودش میاد.'))), shutGroup()]]],
-    safe: ['هویت و امنیت', () => [[faceGroup(btn), identityGroup(btn)], [secretGroup(own, btn)]]],
+    safe: ['هویت و امنیت', () => [[faceGroup(btn), identityGroup(btn)], [secretGroup(own, btn), proxyGroup(own)]]],
     over: ['روی بازی', () => overTab(own)],
     keys: ['کلید و بازی', () => [[group(tr('کلیدها'), ...Object.entries(VK).map(([k, t]) => el('.f', {}, el('span', {}, tr(t)), el('div', {}, keyBtn(k)))), el('p.hint', {}, tr('کلیدها توی بازی هم کار می‌کنن. برای پاک کردن هر کلید، Backspace رو بزن.')))],
       [group(tr('بازی'), field(tr('نشون بده'), own(prefs, 'game', on => call('show_game', { on }))), el('p.hint', {}, tr('اسم بازیت رو کسایی می‌بینن که Vox I/O دارن.')))]]],
@@ -291,6 +291,11 @@ function identityGroup(btn) {
   draw(); return box;
 }
 const notGone = () => toast(tr('یه فایل پاک نشد. چند لحظه دیگه دوباره امتحان کن'));
+/** The web goes through the proxy of Windows, voices never do. What Windows has now is looked up whenever the page opens. */
+function proxyGroup(own) {
+  const now = el('p.hint', { role: 'status' }); call('proxy_now').then(p => { now.textContent = !p ? tr('الان پراکسی ویندوز خاموشه.') : p === '?' ? tr('این نوع پراکسی ویندوز پشتیبانی نمی‌شه. یه پراکسی HTTP لازمه.') : tr('پراکسی ویندوز: {0}', iso(p)); }, () => {});
+  return group(tr('اینترنت'), field(tr('استفاده از پراکسی ویندوز'), own(prefs, 'proxy')), now, el('p.hint', {}, tr('برای آپدیت، پیدا کردن صدا، آیکن‌ها، بنر سرور و فرستادن گزارش. صدای تماس و اتصال به سرور از پراکسی رد نمی‌شه.')));
+}
 function secretGroup(own, btn) {
   const wipeAll = (q, f) => async () => { if (await ask(q, { confirm: true, ok: tr('پاک کن') })) { for (const s of prefs.servers) f(s); save(); drawSaved(); drawServers(); toast(tr('پاک شد')); } };
   return group(tr('رمزها و سابقه'), field(tr('ذخیره‌ی رمز کانال‌ها'), own(prefs, 'keepRooms', on => { if (!on) { for (const s of prefs.servers) delete s.rooms; save(); } })), field(tr('ذخیره‌ی چت‌ها'), own(prefs, 'keepChat', on => { if (on) { if (state) loadChats(); } else { past = null; forgetChats().catch(notGone); } })), el('p.hint', {}, tr('رمزها و چت‌ها فقط روی همین کامپیوترن و با حساب ویندوزت قفل می‌شن.')),

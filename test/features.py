@@ -88,6 +88,9 @@ async def settings(b):
     await g.evaluate("()=>{window.offline=false;window.demoUpdate='0.20.0'}"); await up.click(); assert await until(g, "()=>$('#cfg .about button:first-of-type').textContent==='Update to 0.20.0'") and await g.locator('#update').is_visible(); await up.click(); assert '0.20.0' in await g.inner_text('#dlg'); await g.click('#dlg .text'); await g.keyboard.press('Escape')
     await g.click('#cfgBtn')
     for k in ('voice', 'notify', 'look', 'safe', 'keys', 'sound'): await g.click(f'#cfg [data-tab={k}] >> nth=0'); assert await g.locator('#cfg fieldset').count() > 0
+    # the proxy of Windows: on at first, what Windows has is shown, off is kept
+    await g.click('#cfg [data-tab=safe] >> nth=0'); px = g.locator('#cfg .f', has_text='Use the Windows proxy').locator('.sw'); assert await px.is_checked() and await until(g, "()=>$('#cfg').textContent.includes('127.0.0.1:10809')"); await px.click(); assert await g.evaluate("()=>prefs.proxy===false")
+    await g.evaluate("()=>{window.demoProxy='?'}"); await g.click('#cfg [data-tab=safe] >> nth=0'); assert await until(g, "()=>$('#cfg').textContent.includes('not supported')") and not await px.is_checked(); await px.click(); assert await g.evaluate("()=>prefs.proxy")
     await g.click('#cfg [data-tab=notify] >> nth=0'); n = "()=>calls.filter(c=>c[0]==='notify').length"; a = await g.evaluate(n); await g.locator('.note-row .sw').nth(5).click(); await g.evaluate(f"()=>({PM})(2,'x','y')"); assert await g.evaluate(n) == a
     await g.locator('.note-row .sw').nth(5).click(); await g.evaluate(f"()=>({PM})(2,'x','y')"); assert await g.evaluate(n) == a + 1 and await g.evaluate("()=>last('notify').name") == 'pm'
     # turning everybody off and on is heard, and one's own step into another channel

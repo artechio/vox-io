@@ -11,6 +11,7 @@
 - While connecting, you see each step and can cancel
 - After a shout, the voices from your speakers no longer go back into the channel
 - Leaving and coming back quickly no longer leaves your old connection on the server
+- A switch for the proxy of Windows in the settings
 - The “Strict” choice in server safety no longer shuts people out for connecting a few times
 
 ## 0.28.0

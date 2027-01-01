@@ -1,11 +1,19 @@
 //! Everything the app reads from the web. Browsers follow the proxy in the settings of Windows, which many tools against blocked sites set,
 //! so the app does as well: first that way, then the plain one.
-use std::time::Duration;
+use std::{sync::atomic::{AtomicBool, Ordering::Relaxed}, time::Duration};
+
+/// Whether the proxy of Windows is used at all: a switch in the settings.
+static USE: AtomicBool = AtomicBool::new(true);
+pub fn follow(on: bool) { USE.store(on, Relaxed) }
+fn way() -> Option<String> { if USE.load(Relaxed) { system().and_then(|s| pick(&s)) } else { None } }
+/// For the settings: the proxy Windows has now, nothing, or `?` for a kind we cannot use (SOCKS alone, a script).
+pub fn now() -> String { told(system(), script()) }
+fn told(s: Option<String>, script: bool) -> String { match s { Some(s) => pick(&s).map_or_else(|| if s.trim().is_empty() { String::new() } else { "?".into() }, |p| { let p = p.trim_start_matches("http://"); p.rsplit('@').next().unwrap_or(p).into() }), None if script => "?".into(), None => String::new() } }
 
 /// `whole`: the most the entire answer may take. Without it only silence counts, for large files.
-pub fn get(url: &str, agent: &str, accept: &str, whole: Option<Duration>) -> Result<ureq::Response, ureq::Error> { through(system().and_then(|s| pick(&s)).as_deref(), url, agent, accept, whole, None) }
+pub fn get(url: &str, agent: &str, accept: &str, whole: Option<Duration>) -> Result<ureq::Response, ureq::Error> { through(way().as_deref(), url, agent, accept, whole, None) }
 /// Hands over a text, the same two ways.
-pub fn post(url: &str, agent: &str, body: &str) -> Result<(), ureq::Error> { through(system().and_then(|s| pick(&s)).as_deref(), url, agent, "*/*", Some(Duration::from_secs(if body.len() > 200_000 { 150 } else { 30 })), Some(body)).map(|_| ()) }
+pub fn post(url: &str, agent: &str, body: &str) -> Result<(), ureq::Error> { through(way().as_deref(), url, agent, "*/*", Some(Duration::from_secs(if body.len() > 200_000 { 150 } else { 30 })), Some(body)).map(|_| ()) }
 
 fn through(proxy: Option<&str>, url: &str, agent: &str, accept: &str, whole: Option<Duration>, body: Option<&str>) -> Result<ureq::Response, ureq::Error> {
     let ask = |b: ureq::AgentBuilder| {
@@ -22,7 +30,7 @@ fn through(proxy: Option<&str>, url: &str, agent: &str, accept: &str, whole: Opt
             ok => return ok,
         }
     }
-    match ask(ureq::AgentBuilder::new().try_proxy_from_env(true)) { Err(e @ ureq::Error::Transport(_)) => Err(said.unwrap_or(e)), r => r }
+    match ask(ureq::AgentBuilder::new().try_proxy_from_env(USE.load(Relaxed))) { Err(e @ ureq::Error::Transport(_)) => Err(said.unwrap_or(e)), r => r }
 }
 
 /// The banner of a server. Whoever runs the server chose the address, so it must not lead into the house of the user: the plain way goes only to
@@ -31,7 +39,7 @@ fn through(proxy: Option<&str>, url: &str, agent: &str, accept: &str, whole: Opt
 pub fn banner(url: &str) -> Result<String, String> {
     const MAX: u64 = 3 << 20; use std::io::Read;
     if url.len() > 1000 || !crate::decode::is_url(url) { return Err("not a link".into()); }
-    let by = system().and_then(|s| pick(&s)).and_then(|p| ureq::Proxy::new(p).ok()).filter(|_| named(url)).and_then(|p| ureq::AgentBuilder::new().proxy(p).https_only(true).redirects(3).timeout_connect(Duration::from_secs(8)).timeout(Duration::from_secs(20)).build().get(url).set("User-Agent", "VoxIO").set("Accept", "image/*").call().ok());
+    let by = way().and_then(|p| ureq::Proxy::new(p).ok()).filter(|_| named(url)).and_then(|p| ureq::AgentBuilder::new().proxy(p).https_only(true).redirects(3).timeout_connect(Duration::from_secs(8)).timeout(Duration::from_secs(20)).build().get(url).set("User-Agent", "VoxIO").set("Accept", "image/*").call().ok());
     let r = match by { Some(r) => r, None => ureq::AgentBuilder::new().resolver(crate::decode::outside).redirects(3).timeout_connect(Duration::from_secs(8)).timeout(Duration::from_secs(20)).build().get(url).set("User-Agent", "VoxIO").set("Accept", "image/*").call().map_err(|e| match e { ureq::Error::Status(n, _) => n.to_string(), e => e.kind().to_string() })? };
     let mut b = vec![]; r.into_reader().take(MAX + 1).read_to_end(&mut b).map_err(|e| e.to_string())?; if b.len() as u64 > MAX { return Err("too large".into()); }
     crate::net::picture(&b).ok_or_else(|| "not a picture".into())
@@ -55,8 +63,12 @@ fn system() -> Option<String> {
     if unsafe { RegGetValueW(HKEY_CURRENT_USER, key, w!("ProxyEnable"), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&raw mut on).cast(), &mut n) } != 0 || on == 0 { return None; }
     crate::machine::text(HKEY_CURRENT_USER, key, w!("ProxyServer"))
 }
+#[cfg(windows)]
+fn script() -> bool { use windows_sys::{core::w, Win32::System::Registry::HKEY_CURRENT_USER}; crate::machine::text(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"), w!("AutoConfigURL")).is_some_and(|s| !s.trim().is_empty()) }
 #[cfg(not(windows))]
 fn system() -> Option<String> { None }
+#[cfg(not(windows))]
+fn script() -> bool { false }
 
 #[cfg(test)]
 mod tests {
@@ -65,6 +77,10 @@ mod tests {
     #[test]
     fn the_proxy_of_windows_is_understood() {
         for (s, p) in [("127.0.0.1:10809", Some("http://127.0.0.1:10809")), ("http=a:1;https=b:2;socks=c:3", Some("http://b:2")), ("http=a:1;socks=c:3", Some("http://a:1")), ("http://a:1/", Some("http://a:1")), ("HTTPS=https://b:2", Some("http://b:2")), ("socks=c:3", None), ("", None)] { assert_eq!(pick(s).as_deref(), p, "{s}"); }
+    }
+    #[test]
+    fn the_settings_say_which_proxy_there_is() {
+        for (s, pac, t) in [(Some("127.0.0.1:10809"), false, "127.0.0.1:10809"), (Some("http://me:secret@a.b:1"), true, "a.b:1"), (Some("socks=c:3"), false, "?"), (Some(" "), false, ""), (None, true, "?"), (None, false, "")] { assert_eq!(told(s.map(Into::into), pac), t, "{s:?}"); }
     }
     #[test]
     fn a_banner_does_not_lead_into_the_house() {
