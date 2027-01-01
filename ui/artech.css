@@ -171,7 +171,7 @@
   #support{padding:24px 28px;gap:18px}#support strong{font-family:VoxDisplay,"Segoe UI",sans-serif;letter-spacing:-.035em;font-weight:500;font-size:30px}.lamps{height:26px}.lamps i{border-radius:9px;background:#1c2a25}.lamps i.y{background:#00c49a}.fans span{border-radius:99px;background:#121a17}
   .srv{transition:background-color .2s}.srv:hover{background:var(--cell2)}.srv:active{scale:none}.srv b{font-weight:500}
 }
-@media(max-width:1110px){[data-theme=artech]{#pFx .phead{flex-wrap:wrap;justify-content:flex-start;gap:4px 0}#pFx .phead h2{flex:1 0 100%}#pFx .phead .text:nth-of-type(1){margin-inline-start:-12px}#pads{grid-template-columns:repeat(2,minmax(0,1fr))}}}
+@media(max-width:1110px){[data-theme=artech]{#pads{grid-template-columns:repeat(2,minmax(0,1fr))}}}
 @media(max-width:860px){[data-theme=artech]{#bar:has(#update:not([hidden])) #net{display:none}#cfg>.foot{min-width:0}#cfg .foot .sponsor{white-space:normal;max-width:100%}}}
 @media(max-height:640px){[data-theme=artech]{#cfg .tabs{padding:8px 12px}#cfg .tabs button{min-height:34px;flex:none}#cfg>.foot{gap:2px;padding-bottom:8px}.about .text{padding:2px 0}.about .text:not(:nth-of-type(1)){display:none}}}
 @keyframes blink{0%{opacity:0}25%{opacity:1}55%{opacity:0}80%,100%{opacity:1}}

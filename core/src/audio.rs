@@ -85,13 +85,16 @@ pub struct Mix {
     pub clean: Clean,
     pub seats: crate::seats::Seats,
     pub past: crate::again::Past,
+    /// The talk of this channel, for a clip; and who whispers to us just now, which is never part of it.
+    pub reel: crate::reel::Reel,
+    pub soft: HashSet<ClientId>,
     /// How far everybody is turned down while that is heard once more.
     turn: f32,
 }
 
 impl Mix {
     /// Everybody may come back under another number.
-    pub fn leave(&mut self) { self.handler.reset(); self.volumes.clear(); self.levels.clear(); self.clean.clear(); self.seats.clear(); }
+    pub fn leave(&mut self) { self.handler.reset(); self.volumes.clear(); self.levels.clear(); self.clean.clear(); self.seats.clear(); self.reel.room(None); self.soft.clear(); }
 }
 
 /// Some go down while somebody else talks.
@@ -526,6 +529,7 @@ pub fn mic_worker(sh: Arc<Shared>, rx: Receiver<Vec<f32>>) {
                     }
                 }
                 if m.clean.listens() { if !whisper && (open || (any && !muted)) { m.clean.own.say(&f); } else { m.clean.own.say(&[0.0; FRAME]); } }
+                m.reel.say((!whisper && (open || (any && !muted))).then_some(&f));
                 let out_ok = sh.out_ok.load(Relaxed);
                 m.fx.retain(|s| s.mic < s.data.len() || (out_ok && s.local < s.data.len()));
                 any
@@ -582,7 +586,7 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
         for l in levels.values_mut() { *l *= 0.9; }
         let undo = clean.listens(); if !undo { clean.back.clear(); } let mut all = [0f32; FRAME];
         if undo { clean.own.tick(); }
-        let (seats, mut said, mut spoke) = (&mut m.seats, [0f32; FRAME], false);
+        let (seats, mut said, mut spoke) = (&mut m.seats, [0f32; FRAME], false); let (soft, mut aloud, mut talked) = (&m.soft, [0f32; FRAME], false);
         let mut talk = false; let mut lead = false; let (bots, rest) = (clean.music_dip.gain(DUCK), clean.first_dip.gain(clean.dim));
         let gone = m.handler.fill_buffer_with_proc(out, |id, x| {
             if undo && x.len() == FRAME * 2 {
@@ -600,6 +604,7 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
             if x.len() == FRAME * 2 && !clean.is_bot(id) {
                 let v = if clean.hushed(id) { 0.0 } else { vols.get(id).copied().unwrap_or(1.0) }; spoke |= l * v > 0.004;
                 for (a, c) in said.iter_mut().zip(x.chunks_exact(2)) { *a += (c[0] + c[1]) * 0.5 * v; }
+                if !soft.contains(id) { talked |= l * v > 0.004; for (a, c) in aloud.iter_mut().zip(x.chunks_exact(2)) { *a += (c[0] + c[1]) * 0.5 * v; } }
                 seats.place(id, x);
             }
             if !first { slide(x, rest); }
@@ -608,8 +613,8 @@ pub fn mix_block(sh: &Shared, out: &mut [f32], gain: f32, fx_local: f32) {
         // Whoever has been silent for a minute is forgotten, unless what was learned is needed again.
         if undo { let (own, pick) = (&clean.own, &clean.undo_pick); clean.back.retain(|id, b| { b.0.rest(own, &all); b.1 = b.1.saturating_add(1); b.1 < 6000 || b.0.found() || pick.get(id) == Some(&true) }); }
         for id in gone { levels.remove(&id); clean.den.remove(&id); clean.music.remove(&id); clean.heard.remove(&id); }
-        if deaf { out.fill(0.0); said = [0.0; FRAME]; }
-        m.past.push(&said, spoke && !deaf);
+        if deaf { out.fill(0.0); said = [0.0; FRAME]; aloud = said; }
+        m.past.push(&said, spoke && !deaf); m.reel.push(&aloud, talked && !deaf);
         let (was, down) = (m.turn, m.fx.iter().any(|f| f.id == AGAIN)); m.turn = if down { (was + 0.1).min(1.0) } else { (was - 0.03).max(0.0) };
         if was > 0.0 || m.turn > 0.0 { let n = out.len() as f32; for (i, v) in out.iter_mut().enumerate() { *v *= 1.0 - 0.7 * (was + (m.turn - was) * i as f32 / n); } }
         for v in out.iter_mut() { *v *= gain; }

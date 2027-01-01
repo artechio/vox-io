@@ -1,6 +1,7 @@
 # What is new
 
 ## 0.28.1
+- Clips of the talk for the soundboard: take the last thirty seconds and cut them
 - Search for channels and people, above the list of channels
 - Bookmarks for channels on big servers
 - Fold subchannels and sections of the list

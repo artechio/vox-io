@@ -40,7 +40,7 @@ class One:
         s.p = await asyncio.create_subprocess_exec(str(R / 'target/debug/examples/live'), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=s.err, limit=1 << 26, env={**os.environ, **(dict(PULSE_SERVER='unix:' + SOUND, PULSE_SINK=name + '_out', PULSE_SOURCE=name + '_in.monitor') if SOUND else {})})
         s.g = g = await page(b, lang, 'artech', json.dumps([{'address': AT, 'nickname': name, 'title': 'Test'}])); await g.context.expose_binding('live', lambda _, c, a: s.call(c, a))
         # Everything about the server goes to the engine; the rest stays with the stand-in.
-        await g.evaluate("""()=>{const own=window.__TAURI__.core.invoke,real=new Set(['connect','disconnect','net','mutes','set_audio','whisper_to','file_send','file_save','again','bot_start','bot_stop','bot','who_is_on','fx','fx_stop','set_face','mic_trace']);
+        await g.evaluate("""()=>{const own=window.__TAURI__.core.invoke,real=new Set(['connect','disconnect','net','mutes','set_audio','whisper_to','file_send','file_save','again','talk_take','talk_play','talk_hush','talk_keep','talk_drop','talk_gone','bot_start','bot_stop','bot','who_is_on','fx','fx_stop','set_face','mic_trace']);
           window.__TAURI__.core.invoke=async(c,a)=>{if(!real.has(c))return own(c,a);calls.push([c,a]);const r=await live(c,a||{});if(r?.refused!==undefined)throw r.refused;return r}}""")
         asyncio.create_task(s.read()); return s
     async def read(s):
@@ -403,6 +403,13 @@ async def talking(q, a, u):
         for p, n in ((u, '2'), (x, '2')): await p.g.evaluate("t=>net({op:'say',target:'channel',text:t})", n)
         for p in (a, u, x): await until_(lambda: p.g.evaluate("()=>[...document.querySelectorAll('.vote em')].map(e=>e.textContent).join()==='0,2'"), 'counted by ' + p.name)
         assert await x.call_('again', {}) is True
+        await a.g.evaluate("()=>{clipTalk()}"); await until_(lambda: a.g.evaluate("()=>$('#dlg').open&&!!$('.cutbox')"), 'the window to cut'); await until_(lambda: x.g.evaluate("()=>chats.get('channel').some(m=>m.text?.includes('took a clip'))"), 'the others are told'); await a.g.keyboard.press('Escape')
+        # a clip of the talk: both voices are in it, a whisper is not
+        for p in (a, u, x): await p.g.evaluate("()=>{prefs.audio.mode='voice';prefs.audio.threshold=-48;call('set_audio',{cfg:prefs.audio})}")
+        other = await u.g.evaluate("()=>mine().channel"); take = lambda p: p.call_('talk_take', {}); await asyncio.sleep(1); before = ((await take(x)) or {}).get('secs', 0); await speak(a, (u,), 'clip-a'); await speak(u, (a,), 'clip-u')
+        t = await take(x); m = await take(a); print(f'   clip: {t["secs"] - before:.1f} s for the third, {m["secs"]:.1f} s for one who talks'); assert t['secs'] - before > 8 and m['secs'] > 8
+        f = await a.call_('talk_keep', {'id': m['id'], 'from': 0, 'to': 30}); assert max(loud(f)) > -30, 'silent file'; os.remove(f)
+        await a.g.evaluate("i=>{prefs.whisper={[i]:true};whisperTo()}", uid); await asyncio.sleep(.5); was = [(await take(p))['secs'] for p in (a, u)]; await a.call_('key', {'whisper': True, 'down': True}); await speak(a, (u,), 'clip-w'); now = [(await take(p))['secs'] for p in (a, u)]; print('   whispered meanwhile:', was, now); assert all(n - w < 2.2 for n, w in zip(now, was)), 'a whisper is in the clip'
     finally: await a.call_('key', {'whisper': True, 'down': False}); await a.g.evaluate("()=>{prefs.whisper={};whisperTo()}"); a.broken += x.broken + x.g.errs; await x.end()
 async def aims(q, a, u):
     """How far a whisper goes, with real sound: an admin into any channel, a commander to the other commanders, anybody else only in their own channel."""

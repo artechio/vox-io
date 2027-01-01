@@ -24,7 +24,7 @@ pub enum NetCmd {
     Join { channel: u64, #[serde(default)] password: String },
     /// The line is gone: try again at once, without waiting for the next turn.
     Now,
-    /// With a number the page hears when it did not get through ("said").
+    /// With a number the page hears whether it got through ("through") or not ("said").
     Say { target: String, #[serde(default)] id: u16, text: String, #[serde(default)] no: Option<u32> },
     Poke { id: u16, text: String },
     Away { on: bool, #[serde(default)] text: String },
@@ -390,7 +390,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 Some(Ok(StreamItem::Audio(p))) => {
                     let (from, empty, quietly) = match p.data().data() { AudioData::S2C { from, data, .. } => (ClientId(*from), data.len() <= 1, false), AudioData::S2CWhisper { from, data, .. } => (ClientId(*from), data.len() <= 1, true), _ => continue };
                     // Whispered packets are counted on their own, so the queue of the other kind cannot go on with them.
-                    if quietly != soft.contains(&from) { if empty { continue; } sh.mix.lock().unwrap().handler.get_mut_queues().remove(&from); line.blame.forget(from); if quietly { soft.insert(from); } else { soft.remove(&from); } }
+                    if quietly != soft.contains(&from) { if empty { continue; } { let mut m = sh.mix.lock().unwrap(); m.handler.get_mut_queues().remove(&from); if quietly { m.soft.insert(from); } else { m.soft.remove(&from); } } line.blame.forget(from); if quietly { soft.insert(from); } else { soft.remove(&from); } }
                     if voice.got == 0 { tracing::warn!("first voice packet received"); }
                     voice.got += 1;
                     let music = p.data().data().codec() == CodecType::OpusMusic;
@@ -452,7 +452,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                     Err(e) => { regain = false; dirty = true; emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string() })); }
                     Ok(_) => { regain = false; dirty = true; }
                 } }
-                Some(Ok(StreamItem::MessageResult(h, r))) if said.iter().any(|s| s.0 == h) => { let i = said.iter().position(|s| s.0 == h).unwrap(); let no = said.remove(i).1; if let Err(e) = r { unsaid(&emit, no, &format!("{:?}", e.error), &e.to_string()); } }
+                Some(Ok(StreamItem::MessageResult(h, r))) if said.iter().any(|s| s.0 == h) => { let i = said.iter().position(|s| s.0 == h).unwrap(); let no = said.remove(i).1; if let Err(e) = r { unsaid(&emit, no, &format!("{:?}", e.error), &e.to_string()); } else { emit("through", json!(no)); } }
                 Some(Ok(StreamItem::MessageResult(h, r))) => if desk.answer(&con, h, r.as_ref().err().map(|e| format!("{:?}", e.error)), r.as_ref().err().and_then(|e| e.missing_permission).map(|p| p.0), &emit) || line.answer(h, r.is_err()) || shots.told(h, r.as_ref().err().map(|e| format!("{:?}", e.error)).as_deref(), &mut con, &emit) {} else if let Err(e) = r { let code = format!("{:?}", e.error); if shots.answer(h, &code, &mut con, &emit) || icons.answer(h, &code, &mut con, &emit) || disk.answer(h, &code, &mut con, &emit) {} else if sign.msg == Some(h) { sign.failed(e.error, &emit, &req.address) } else if !faces.answer(h, &format!("{:?}", e.error), &emit) { emit("error", json!({ "code": format!("{:?}", e.error), "detail": e.to_string(), "lack": e.missing_permission.map(|p| p.0) })) } },
                 Some(Ok(StreamItem::IdentityLevelIncreasing(l))) => { step = way.step(); emit("status", json!({ "state": "identity", "level": l })); }
                 Some(Ok(StreamItem::IdentityLevelIncreased)) => emit("status", json!({ "state": "connecting", "step": step })),
@@ -486,7 +486,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                 }
             },
             c = rx.recv() => match c {
-                None | Some(NetCmd::Quit) => { if sh.gen.load(Relaxed) == gen { *sh.sink.lock().unwrap() = None; emit("status", json!({ "state": "off" })); } voice.report(&sh); if up { disk.leave(&mut con); } disk.lost(&emit); say_goodbye(&mut con).await; return; }
+                None | Some(NetCmd::Quit) => { if sh.gen.load(Relaxed) == gen { *sh.sink.lock().unwrap() = None; { let mut m = sh.mix.lock().unwrap(); m.reel.room(None); m.past = Default::default(); } emit("status", json!({ "state": "off" })); } voice.report(&sh); if up { disk.leave(&mut con); } disk.lost(&emit); say_goodbye(&mut con).await; return; }
                 // Not connected yet: sent as soon as we are.
                 Some(NetCmd::Mutes | NetCmd::Game) if !up => {}
                 Some(NetCmd::Now) => con.reconnect_now(),
@@ -529,7 +529,7 @@ pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut
                         let (vox, plain) = (s.clients.values().filter(|c| is_vox(c)).map(|c| c.id).collect(), s.clients.values().filter(|c| hifi(c)).map(|c| c.id).collect());
                         let mut mix = sh.mix.lock().unwrap(); let c = &mut mix.clean; (c.vox, c.plain, c.raw) = (vox, plain, raw); c.ours = s.clients.values().filter(|c| c.metadata == "vox-io-bot").map(|c| c.id).collect(); c.sure();
                         c.first = s.clients.values().filter(|c| c.is_priority_speaker).map(|c| c.id).collect(); c.dim = dim(s.server.priority_speaker_dimm_modificator);
-                        let here = s.clients.get(&s.own_client).map(|c| c.channel); sh.near(reach(s, admin)); let sit = s.clients.values().filter(|c| Some(c.channel) == here && c.id != s.own_client && c.metadata != "vox-io-bot" && (is_vox(c) || !mix.clean.bots.contains(&c.id)) && matches!(c.client_type, ClientType::Normal)).map(|c| c.id).collect(); mix.seats.sit(sit);
+                        let here = s.clients.get(&s.own_client).map(|c| c.channel); mix.reel.room(here.map(|c| c.0)); sh.near(reach(s, admin)); let sit = s.clients.values().filter(|c| Some(c.channel) == here && c.id != s.own_client && c.metadata != "vox-io-bot" && (is_vox(c) || !mix.clean.bots.contains(&c.id)) && matches!(c.client_type, ClientType::Normal)).map(|c| c.id).collect(); mix.seats.sit(sit);
                     }
                     if let Ok(s) = con.get_state() { let l: Vec<u32> = s.channels.values().filter_map(|c| c.icon).chain(s.server_groups.values().map(|g| g.icon)).chain(s.channel_groups.values().map(|g| g.icon)).map(|i| i.0).collect(); icons.want(l, &emit); }
                     if let Some(s) = snapshot(&con, &groups, seen, admin) {

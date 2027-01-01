@@ -1,4 +1,5 @@
 pub mod again;
+pub mod reel;
 pub mod back;
 pub mod blame;
 pub mod board;
@@ -66,6 +67,8 @@ pub struct Engine {
     before: Mutex<Vec<mic::Before>>,
     /// How the voice sounded before the settings were found, and with which ones.
     first: Mutex<(tune::Take, AudioCfg)>, sample: Mutex<Vec<f32>>,
+    /// Talks that wait to be cut, the newest last.
+    talks: Mutex<Vec<(u32, Vec<i16>)>>,
 }
 
 fn on_thread<F: std::future::Future<Output = ()>>(name: &str, f: impl FnOnce() -> F + Send + 'static) {
@@ -119,7 +122,7 @@ impl Engine {
                 }
             });
         }
-        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Default::default(), kept: Arc::new(kept), last: Default::default(), here: Default::default(), clips: Default::default(), loading: Default::default(), mic, tries: Default::default(), before: Default::default(), first: Default::default(), sample: Default::default() })
+        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Default::default(), kept: Arc::new(kept), last: Default::default(), here: Default::default(), clips: Default::default(), talks: Default::default(), loading: Default::default(), mic, tries: Default::default(), before: Default::default(), first: Default::default(), sample: Default::default() })
     }
 
     /// The last "mic" event, for a page that came too late to hear it, and in `device` the last one of that name.
@@ -213,6 +216,25 @@ impl Engine {
         let y = m.past.take(); if y.is_empty() { return false; } let d: Vec<f32> = y.iter().flat_map(|v| [v * g; 2]).collect(); let n = d.len();
         m.fx.push(Fx { id: audio::AGAIN.into(), data: Arc::new(d), local: 0, mic: n, vol: 1.0 }); true
     }
+    /// Puts the last half minute of the channel aside, to cut a clip out of it. Nothing when nobody has talked.
+    pub fn talk_take(&self) -> Value {
+        let x = self.sh.mix.lock().unwrap().reel.take(); if x.len() < 24000 { return Value::Null; }
+        let (id, v) = (self.file_no(), json!({ "secs": reel::secs(&x), "bars": reel::bars(&x) })); let mut l = self.talks.lock().unwrap(); l.push((id, x)); if l.len() > 8 { l.remove(0); } /* the page keeps five and says which one goes */ let mut v = v; v["id"] = json!(id); v
+    }
+    fn talk_cut(&self, id: u32, from: f32, to: f32) -> Vec<f32> { self.talks.lock().unwrap().iter().find(|t| t.0 == id).map(|t| reel::cut(&t.1, from, to)).unwrap_or_default() }
+    /// For your ears only, as loud as it will be on the board.
+    pub fn talk_play(&self, id: u32, from: f32, to: f32) -> bool {
+        let mut d: Vec<f32> = self.talk_cut(id, from, to).iter().flat_map(|v| [*v; 2]).collect(); even::even(&mut d); let n = d.len();
+        // Given up while it was made ready: then it must not begin any more.
+        let l = self.talks.lock().unwrap(); let mut m = self.sh.mix.lock().unwrap(); m.fx.retain(|f| !f.id.starts_with("~c")); if n == 0 || !l.iter().any(|t| t.0 == id) { return false; }
+        m.fx.push(Fx { id: format!("~c{id}"), data: Arc::new(d), local: 0, mic: n, vol: 0.6 }); true
+    }
+    pub fn talk_hush(&self) { self.sh.mix.lock().unwrap().fx.retain(|f| !f.id.starts_with("~c")); }
+    pub fn talk_keep(&self, id: u32, from: f32, to: f32, dir: &std::path::Path) -> Result<String, String> {
+        let y = self.talk_cut(id, from, to); if y.is_empty() { return Err("gone".into()); }
+        reel::keep(&y, dir).map(|p| p.to_string_lossy().into_owned()).map_err(|e| { tracing::warn!("clip: {e}"); e.to_string() })
+    }
+    pub fn talk_drop(&self, id: u32) { self.talks.lock().unwrap().retain(|t| t.0 != id); let id = format!("~c{id}"); self.sh.mix.lock().unwrap().fx.retain(|f| f.id != id); }
     pub fn whisper_to(&self, ids: Vec<u16>, rooms: Vec<u64>) { self.sh.wish(ids, rooms); }
     /// Every transfer of a file has its own number, also over several connections.
     pub fn file_no(&self) -> u32 { static NO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1); NO.fetch_add(1, Relaxed) }

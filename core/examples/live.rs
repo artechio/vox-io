@@ -27,6 +27,8 @@ fn main() {
             "mic_quiet" => json!(e.mic_quiet(a["strict"] != false)), "sample" => e.sample(a["strict"] != false),
             "fx_stop" => { e.fx_stop(); json!(null) }
             "again" => json!(e.again()),
+            "talk_take" => e.talk_take(), "talk_hush" => { e.talk_hush(); json!(null) } "talk_drop" => { e.talk_drop(a["id"].as_u64().unwrap_or(0) as u32); json!(null) }
+            "talk_play" | "talk_keep" => { let (id, f, t) = (a["id"].as_u64().unwrap_or(0) as u32, a["from"].as_f64().unwrap_or(0.0) as f32, a["to"].as_f64().unwrap_or(0.0) as f32); if v["c"] == "talk_play" { json!(e.talk_play(id, f, t)) } else { told(e.talk_keep(id, f, t, &std::env::temp_dir().join("voxio-clips"))) } }
             "bot_start" => told(e.bot_start(s("name"), s("identity"), 0.5, a["password"].as_str().map(Into::into))),
             "bot_stop" => { e.bot_stop(); json!(null) }
             "bot" => { match serde_json::from_value(a["cmd"].clone()) { Ok(c) => e.bot(c), Err(x) => say("broken", json!(x.to_string())) } json!(null) }
