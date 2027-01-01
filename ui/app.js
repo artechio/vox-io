@@ -27,7 +27,7 @@ const I = {
   guard: ['M10 2.500l6 2.200v4.800c0 4-2.600 6.700-6 8-3.400-1.300-6-4-6-8V4.700z', 'M7.500 9.800l1.900 1.900 3.300-3.600'], key: ['M7 9.500a3.500 3.500 0 1 0 0 7a3.500 3.500 0 0 0 0-7z', 'M9.500 10.500l7-7M13.700 6.300l2.300 2.300'], moon: 'M16.500 11.800A7 7 0 1 1 8.200 3.500a5.600 5.600 0 0 0 8.300 8.300z', sun: ['M10 7a3 3 0 1 0 0 6a3 3 0 0 0 0-6z', 'M10 2.500v1.500M10 16v1.500M2.500 10H4M16 10h1.500M4.700 4.700l1 1M14.300 14.300l1 1M15.300 4.700l-1 1M5.700 14.300l-1 1'],
   vote: 'M4.500 16.500v-6M10 16.500v-13M15.500 16.500v-9', team: ['M6 4.500a2.200 2.200 0 1 0 0 4.400a2.200 2.200 0 0 0 0-4.400zM14 4.500a2.200 2.200 0 1 0 0 4.400a2.200 2.200 0 0 0 0-4.400z', 'M2.500 15.500c0-2.300 1.400-3.700 3.500-3.700s3.500 1.400 3.500 3.700M10.500 15.500c0-2.300 1.400-3.700 3.500-3.700s3.500 1.400 3.500 3.700'], user: ['M10 3.500a3 3 0 1 0 0 6a3 3 0 0 0 0-6z', 'M4 16.500c0-2.800 2.400-4.300 6-4.300s6 1.500 6 4.300'], again: ['M4.200 11a6 6 0 1 0 1.500-5.200', 'M5.500 2.500v3.500H9'],
   flag: 'M5 17.500V3.500h10.500l-2.200 3.500 2.200 3.500H5', eye: ['M2.500 10s2.800-4.700 7.500-4.700 7.500 4.700 7.500 4.700-2.800 4.700-7.500 4.700S2.500 10 2.500 10z', 'M10 8a2 2 0 1 0 0 4a2 2 0 0 0 0-4z'], look: ['M10 3a7 7 0 1 0 0 14a7 7 0 0 0 0-14z', 'M10 3v14M10 6.500h5.800M10 10h7M10 13.500h5.800'], keys: ['M2.500 5.500h15v9h-15z', 'M5.500 8.500h.8M8.700 8.500h.8M11.900 8.500h.8M14.500 8.500h.3M7 11.500h6'], layer: ['M10 3l7 3.500-7 3.500-7-3.500z', 'M3 10l7 3.500 7-3.500', 'M3 13.500l7 3.500 7-3.500'],
-  wave: 'M3 8.500v3M6.500 5.500v9M10 3v14M13.500 6.500v7M17 8.500v3', clock: ['M10 3a7 7 0 1 0 0 14a7 7 0 0 0 0-14z', 'M10 6v4l2.700 1.800'], find: ['M9 3.500a5.500 5.500 0 1 0 0 11a5.500 5.500 0 0 0 0-11z', 'M13 13l4 4'], tag: ['M3.500 3.500h6.500l6.500 6.500-6.500 6.500L3.500 10z', 'M6.800 6.300v1'], list: ['M7 5.500h9.500M7 10h9.500M7 14.500h9.500', 'M3.300 5.500h1M3.300 10h1M3.300 14.500h1'], hush: ['M3 8v4h3l4 3.500V4.500L6 8z', 'M13.500 8a3 3 0 0 1 0 4'],
+  wave: 'M3 8.500v3M6.500 5.500v9M10 3v14M13.500 6.500v7M17 8.500v3', clock: ['M10 3a7 7 0 1 0 0 14a7 7 0 0 0 0-14z', 'M10 6v4l2.700 1.800'], back: 'M12 4.500L6.500 10l5.500 5.500', globe: ['M10 3a7 7 0 1 0 0 14a7 7 0 0 0 0-14z', 'M3 10h14M10 3c-4.500 4-4.500 10 0 14M10 3c4.500 4 4.500 10 0 14'], dice: ['M5.500 3.500h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z', 'M7.200 7.200v.01M12.800 7.200v.01M10 10v.01M7.200 12.800v.01M12.800 12.800v.01'], scissors: ['M5.500 3.500a2 2 0 1 0 0 4a2 2 0 0 0 0-4zM5.500 12.500a2 2 0 1 0 0 4a2 2 0 0 0 0-4z', 'M7.200 6.700L16.500 14M7.200 13.300L16.500 6'], find: ['M9 3.500a5.500 5.500 0 1 0 0 11a5.500 5.500 0 0 0 0-11z', 'M13 13l4 4'], tag: ['M3.500 3.500h6.500l6.500 6.500-6.500 6.500L3.500 10z', 'M6.800 6.300v1'], list: ['M7 5.500h9.500M7 10h9.500M7 14.500h9.500', 'M3.300 5.500h1M3.300 10h1M3.300 14.500h1'], hush: ['M3 8v4h3l4 3.500V4.500L6 8z', 'M13.500 8a3 3 0 0 1 0 4'],
 };
 let lang = 'fa';
 /** Persian is the key, English is looked up. {0} {1} are filled in after the lookup. */
@@ -508,7 +508,7 @@ function drawChat() {
   if (!l.length) box.replaceChildren(el('p.empty', {}, tr('هنوز کسی چیزی ننوشته.')));
   drawn = { tab, lang };
   if (!same) atEnd = true; if (atEnd && box.clientHeight) box.scrollTop = box.scrollHeight;
-  shotTray(); $('#more').hidden = tab !== 'channel'; $('#find input').placeholder = tr('یه اسم یا لینک بنویس'); $('#sayIn').placeholder = tab === 'channel' ? tr('پیام به افراد کانال') : tab === 'server' ? tr('پیام به کل سرور') : tr('پیام به {0}', chatName(tab));
+  shotTray(); $('#more').hidden = tab !== 'channel'; $('#sayIn').placeholder = tab === 'channel' ? tr('پیام به افراد کانال') : tab === 'server' ? tr('پیام به کل سرور') : tr('پیام به {0}', chatName(tab));
 }
 function openChat(k) { begin(k); tab = k; panel('chat', true); $('#sayIn').focus(); }
 /** A talk with a person, never with a number alone: that one may belong to somebody else by now, or after the line is back. Whoever is not here gets a number nobody has, until `reunite` finds them. */
@@ -584,23 +584,54 @@ let playing = [];
 const kindOf = p => p.kind || PADS.find(d => d.path === p.path)?.kind || 'mine', kindName = k => Object.hasOwn(KINDS, k) ? tr(KINDS[k]) : k.replace(/^=/, ''); // a group of the user named like one of our keys is kept as =key
 /** Ours first, also while they are empty, so one sees where a sound can go; then those of the user. */
 const kinds = () => { const has = new Set(prefs.pads.map(kindOf)); return [...Object.keys(KINDS).filter(k => has.has(k) || (k !== 'mine' && k !== 'own')), ...[...has].filter(k => !Object.hasOwn(KINDS, k)).sort((a, b) => a.localeCompare(b))]; };
-/** The last button beside the groups: sounds from myinstants.com. No group can be called this. */
+/** Sounds from myinstants.com, in place of the groups. No group can be called this. */
 const FIND = '\0', builtin = p => !!p.path?.startsWith('builtin:'), ready = p => builtin(p) || (p.id in LINKS && kindOf(p) === 'own'); // ready: came with the app
 /** The first sounds, for the tile beside the call: what the user brought comes before what came with the app. */
 const firstPads = () => [...prefs.pads].sort((a, b) => ready(a) - ready(b)).slice(0, 6);
 let kind = '', into = '', found = { q: null, page: 0, list: [], more: false, busy: false, bad: false }, findT, findNo = 0; const loading = new Set();
+/** What is on screen: one group, or whatever fits the words in the search. What was brought by hand stands in its group, the groups in their order. A word of signs only, like 😂, is looked for as it is. */
+const typed = () => kind === FIND ? [] : $('#find input').value.trim().split(/\s+/).filter(Boolean).map(raw => ({ raw, s: flat(raw).s }));
+const shown = () => { const w = typed(); return kinds().filter(k => !kind || k === kind).flatMap(k => prefs.pads.filter(p => kindOf(p) === k)).filter(p => { const n = padName(p), s = flat(n).s; return w.every(x => x.s ? s.includes(x.s) : n.includes(x.raw)); }); };
+/** The shape of a sound, and how far it has played. */
+const shapeOf = p => SHAPES[builtin(p) ? p.path.slice(7) : p.src?.split('/').pop().replace(/\.mp3$/, '')] || p.shape;
+const reeds14 = (s, n) => [...(s || '22222222222222')].slice(0, n).map((c, i) => { const h = 1 + c * 1.1; return `M${1.5 + i * 5} ${12 - h}V${12 + h}`; }).join('');
+function shapeSvg(p) { const s = svg([reeds14(shapeOf(p), 14), '']); s.setAttribute('viewBox', '0 0 68 24'); s.classList.add('shape'); return s; }
+const playedTo = (b, far) => { const p = prefs.pads.find(p => p.id === b.dataset.id); if (p) b.querySelector('.shape').lastChild.setAttribute('d', far == null ? '' : reeds14(shapeOf(p), Math.ceil(far * 14))); };
+/** Sounds of the user have no shape yet: looked at once, one after the other, while the soundboard is open. */
+const shapeless = new Set(); let shaping = false;
+async function findShapes() {
+  if (shaping) return; shaping = true; let p, some = false;
+  while (body.dataset.panel === 'fx' && (p = prefs.pads.find(p => p.path && !shapeOf(p) && !shapeless.has(p.path)))) {
+    const s = await call('fx_shape', { path: p.path }).catch(() => ''); if (!/^\d{14}$/.test(s)) { shapeless.add(p.path); continue; }
+    p.shape = s; some = true; for (const b of $('#pads').querySelectorAll('.pad')) if (b.dataset.id === p.id) b.querySelector('.shape').replaceWith(shapeSvg(p));
+  }
+  shaping = false; if (some) save();
+}
 function drawPads() {
   if (state) drawTiles();
-  const ks = kinds(); if (kind !== FIND && !ks.includes(kind)) kind = '';
-  const pick = k => { const had = $('#kinds').contains(document.activeElement); if (k !== FIND) into = k; kind = k; drawPads(); if (k && k !== FIND) stock(k); $('#pads').scrollTop = 0; if (had) $('#kinds [aria-pressed=true]').focus(); };
-  $('#kinds').hidden = false; $('#find').hidden = kind !== FIND; $('#fxLuck').hidden = kind === FIND || prefs.pads.filter(p => !kind || kindOf(p) === kind).length < 2;
-  $('#kinds').replaceChildren(...['', ...ks, FIND].map(k => el('button' + (k === FIND ? '.find' : ''), { ariaPressed: String(k === kind), dir: 'auto', onclick: () => { pick(k); if (k === FIND) { $('#find input').focus(); if (found.q == null) look(''); } } }, k === FIND ? tr('پیدا کن') : k ? kindName(k) : tr('همه'))));
-  if (kind === FIND) return drawFound();
-  const here = ks.filter(k => (!kind || k === kind) && prefs.pads.some(p => kindOf(p) === k));
-  const one = p => { const b = el('button.pad' + (playing.includes(p.id) ? '.on' : ''), { onclick: () => hit(p), oncontextmenu: e => { e.preventDefault(); padMenu(p, b); }, title: tr('راست‌کلیک: تنظیم این صدا'), ariaBusy: loading.has(p.src) ? 'true' : null }, el('span' + (/\S{9}/.test(padName(p)) ? '.long' : ''), { dir: 'auto' }, padName(p)), el('kbd', {}, keyName(p.key))); b.dataset.id = p.id; return b; };
-  $('#pads').replaceChildren(...here.flatMap(k => [...(kind || here.length < 2 ? [] : [el('h3', { dir: 'auto' }, kindName(k))]), ...prefs.pads.filter(p => kindOf(p) === k).map(one)]),
-    ...(here.length ? [] : [el('p.empty', {}, tr(kind ? 'این دسته هنوز خالیه.' : 'هنوز صدایی نداری.'), el('button.text', { onclick: () => $('#kinds .find').click() }, tr('پیدا کن')))]));
+  const ks = kinds(), web = kind === FIND, n = k => prefs.pads.filter(p => !k || kindOf(p) === k).length; if (!web && !ks.includes(kind)) kind = '';
+  const q = $('#find input').value.trim(), l = web ? [] : shown(), row = $('#kinds'), had = row.contains(document.activeElement);
+  const pick = k => { into = kind = k; drawPads(); if (k) stock(k); $('#pads').scrollTop = 0; };
+  row.hidden = web; $('#shelf').hidden = $('#fxBack').hidden = !web; $('#fxTalk').hidden = web; $('#fxLuck').hidden = web || l.length < 2;
+  $('#pFx h2').textContent = tr(web ? 'پیدا کردن صدا' : 'ساندبورد'); const say = tr(web ? 'یه اسم یا لینک بنویس' : 'جستجوی صدا'); $('#find input').placeholder = say; $('#find input').ariaLabel = say;
+  // Groups with something in them come first. An empty one stays, so one sees where a sound can go.
+  row.replaceChildren(...['', ...ks.filter(n), ...ks.filter(k => !n(k))].map(k => el('button' + (k && !n(k) ? '.none' : ''), { ariaPressed: String(k === kind), dir: 'auto', onclick: () => pick(k) }, el('span', {}, k ? kindName(k) : tr('همه')), n(k) ? el('small', {}, fa(n(k))) : '')));
+  if (!web && (row.kind !== kind || had)) { row.kind = kind; const b = row.querySelector('[aria-pressed=true]'); b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); if (had) b.focus({ preventScroll: true }); }
+  if (web) return drawFound();
+  const one = p => { const b = el('button.pad' + (playing.includes(p.id) ? '.on' : ''), { onclick: () => hit(p), oncontextmenu: e => { e.preventDefault(); padMenu(p, b); }, title: tr('راست‌کلیک: تنظیم این صدا'), ariaBusy: loading.has(p.src) ? 'true' : null }, shapeSvg(p), el('span' + (/\S{10}/.test(padName(p)) ? '.long' : ''), { dir: 'auto' }, padName(p)), p.key ? el('kbd', {}, keyName(p.key)) : ''); b.dataset.id = p.id; return b; };
+  $('#pads').replaceChildren(...l.map(one),
+    ...(l.length ? [] : [el('p.empty', {}, tr(q ? 'صدایی با این اسم نداری.' : kind ? 'این دسته هنوز خالیه.' : 'هنوز صدایی نداری.'), q ? '' : el('button.text', { onclick: () => toWeb() }, tr('پیدا کردن توی وب')))]),
+    q ? el('button.web', { onclick: () => toWeb(q) }, svg(I.globe), el('span', {}, tr('پیدا کردن «{0}» توی وب', iso(q)))) : '');
+  findShapes();
 }
+let seeking = false; // the search looks in all groups when it begins, and leads back to the one before when it is over
+/** To the sounds of the web, with what was typed, and back to the group that was open before. */
+function toWeb(q = '') {
+  const f = $('#find input'); kind = FIND; f.value = q || (found.q && found.q[0] !== '#' ? found.q : ''); drawPads(); $('#pads').scrollTop = 0; f.focus(); if (q ? q !== found.q : found.q == null) look(q);
+}
+function offWeb() { clearTimeout(findT); $('#find input').value = ''; seeking = false; kind = into; drawPads(); if (kind) stock(kind); $('#pads').scrollTop = 0; }
+/** All sounds, whatever was searched for before. */
+function allPads() { into = ''; offWeb(); }
 const SHELF = { '': 'پرطرفدار', '#memes': 'میم', '#reactions': 'واکنش', '#games': 'بازی', '#movies': 'فیلم', '#anime & manga': 'انیمه', '#viral': 'وایرال', '#sound effects': 'افکت', '#sports': 'ورزش' };
 function drawFound() {
   const on = $('#shelf [aria-pressed=true]') === document.activeElement;
@@ -636,10 +667,15 @@ async function take(f, b, to) {
   catch { toast(tr('«{0}» دانلود نشد', f.name)); }
   taking.delete(f.url); drawPads();
 }
-$('#find').onsubmit = e => { e.preventDefault(); clearTimeout(findT); look($('#find input').value.trim()); };
-$('#find input').oninput = e => { clearTimeout(findT); findT = setTimeout(() => { const q = e.target.value.trim(); if (q !== found.q && !(!q && found.q?.[0] === '#')) look(q); }, 600); };
+$('#find').prepend(svg(I.find)); for (const [b, ic] of [['#fxBack', 'back'], ['#fxLuck', 'dice'], ['#fxTalk', 'scissors'], ['#fxAdd', 'plus']]) $(b).append(svg(I[ic])); $('#fxLocal').before(svg(I.ear)); $('#pFx .foot').prepend($('#pFx .foot svg'));
+$('#fxBack').onclick = () => { offWeb(); $('#find input').focus(); };
+// The groups stand in one line: the wheel moves it sideways.
+for (const r of ['#kinds', '#shelf']) $(r).addEventListener('wheel', e => { const r = e.currentTarget; if (e.deltaX || e.ctrlKey || r.scrollWidth <= r.clientWidth) return; e.preventDefault(); r.scrollLeft += getComputedStyle(r).direction === 'rtl' ? -e.deltaY : e.deltaY; }, { passive: false });
+$('#find').onsubmit = e => { e.preventDefault(); clearTimeout(findT); const q = $('#find input').value.trim(); if (kind === FIND) look(q); else if (q) { const b = $('#pads .pad'); if (b) b.focus(); else toWeb(q); } };
+$('#find input').onkeydown = e => { if (e.key !== 'Escape' || e.isComposing) return; if (kind === FIND) offWeb(); else if (e.target.value) { e.target.value = ''; e.target.oninput(e); } else return; e.preventDefault(); e.stopPropagation(); };
+$('#find input').oninput = e => { clearTimeout(findT); if (kind !== FIND) { const q = !!e.target.value.trim(); if (!q) kind = into; else if (!seeking) kind = ''; seeking = q; drawPads(); if (!q && kind) stock(kind); $('#pads').scrollTop = 0; return; } findT = setTimeout(() => { const q = e.target.value.trim(); if (q !== found.q && !(!q && found.q?.[0] === '#')) look(q); }, 600); };
 $('#fxTalk').onclick = clipTalk;
-$('#fxLuck').onclick = () => { const l = prefs.pads.filter(p => (!kind || kindOf(p) === kind) && !playing.includes(p.id)); if (l.length) hit(l[Math.floor(Math.random() * l.length)]); };
+$('#fxLuck').onclick = () => { const l = shown().filter(p => !playing.includes(p.id)); if (l.length) hit(l[Math.floor(Math.random() * l.length)]); };
 const pressed = new Set();
 async function hit(p) {
   if (!mayHere('b')) return noPads();
@@ -658,7 +694,7 @@ async function fetchPad(p) {
   const busy = v => { loading[v ? 'add' : 'delete'](p.src); for (const b of document.querySelectorAll('#pads .pad,.fxw button')) if (b.dataset.id === p.id) b.ariaBusy = v; };
   busy('true'); try { p.path = await call('sound_keep', { url: p.src }); save(); } catch { /* the caller says so */ } busy(null); return !!p.path;
 }
-let fxT; async function pollFx() { clearTimeout(fxT); const n = (await call('fx_playing')).filter(x => x !== '~'); if (n.join() !== playing.join()) { playing = n; if (state) drawTiles(); for (const b of $('#pads').querySelectorAll('.pad,.hit')) b.classList.toggle('on', n.includes(b.dataset.id)); } if (n.length) fxT = setTimeout(pollFx, 150); }
+let fxT; async function pollFx() { clearTimeout(fxT); const l = (await call('fx_playing')).filter(x => x[0] !== '~'), n = l.map(x => x[0]), far = new Map(l); if (n.join() !== playing.join()) { playing = n; if (state) drawTiles(); for (const b of $('#pads').querySelectorAll('.pad,.hit')) b.classList.toggle('on', n.includes(b.dataset.id)); } for (const b of $('#pads').querySelectorAll('.pad.on,.pad:has(.shape path:last-child[d^=M])')) playedTo(b, far.get(b.dataset.id)); if (n.length) fxT = setTimeout(pollFx, 150); }
 /** Every group a sound can be put into, and a new one: its key, or nothing if the user thought better of it. */
 const groups = () => [...new Set([...Object.keys(KINDS), ...kinds()])];
 async function newGroup() { const n = (await ask(tr('اسم دسته'), { ok: tr('بساز') }))?.trim(); return n && (groups().find(k => kindName(k) === n) || (Object.hasOwn(KINDS, n) || n[0] === '=' ? '=' + n : n)); }
@@ -668,7 +704,7 @@ function padMenu(p, at) {
   const m = $('#pop'), close = () => m.hidePopover();
   m.replaceChildren(el('h2', { dir: 'auto' }, padName(p)), el('label.row', {}, tr('بلندی'), el('input', { type: 'range', min: 0, max: 1.5, step: .05, value: p.volume, oninput: e => { p.volume = +e.target.value; save(); } })),
     el('button.text', { ic: 'pen', onclick: async () => { close(); const n = await ask(tr('اسم صدا'), { value: padName(p) }); if (n?.trim()) { p.name = n.trim(); save(); drawPads(); } } }, tr('تغییر اسم')),
-    el('label.row', {}, tr('دسته'), el('select', { onkeydown: e => { if (/^Arrow(Up|Down)$/.test(e.key) && !e.target.matches(':open')) { e.preventDefault(); e.target.showPicker(); } }, onchange: async e => { const v = e.target.value; close(); const to = v || await newGroup(); if (!to) return; p.kind = to; if (kind) kind = p.kind; save(); drawPads(); } },
+    el('label.row', {}, tr('دسته'), el('select', { onkeydown: e => { if (/^Arrow(Up|Down)$/.test(e.key) && !e.target.matches(':open')) { e.preventDefault(); e.target.showPicker(); } }, onchange: async e => { const v = e.target.value; close(); const to = v || await newGroup(); if (!to) return; p.kind = to; if (kind) into = kind = p.kind; save(); drawPads(); } },
       ...groups().map(k => el('option', { value: k, selected: k === kindOf(p) }, kindName(k))), el('option', { value: '' }, tr('دسته‌ی تازه…')))),
     el('button.text', { ic: 'keys', onclick: async e => { const b = e.currentTarget; if (b.rec) return; b.rec = true; b.textContent = tr('کلیدش رو بزن…'); const k = await grab(b); if (k !== undefined) p.key = k; sameKey(k); save(); pushKeys(); drawPads(); close(); } }, p.key ? tr('کلید: {0}', keyName(p.key)) : tr('کلید میانبر')),
     el('button.text', { ic: 'come', onclick: () => { close(); prefs.enter = prefs.enter === p.id ? '' : p.id; if (prefs.enter) bring(p); save(); drawPads(); if (prefs.enter) toast(tr('از این به بعد با «{0}» وارد می‌شی', padName(p))); } }, prefs.enter === p.id ? tr('حذف از صدای ورودم') : tr('انتخاب به‌عنوان صدای ورودم')),
@@ -676,9 +712,14 @@ function padMenu(p, at) {
   place(m, at);
 }
 /** Files go to the group on screen; where there is none, it is asked for first. */
-$('#fxAdd').onclick = e => kind && kind !== FIND && kind !== 'own' ? addFiles(kind) : whichGroup(e.currentTarget, addFiles);
+$('#fxAdd').onclick = e => {
+  const b = e.currentTarget, m = $('#pop'); m.replaceChildren(el('h2', {}, tr('افزودن صدا')),
+    el('button.text', { ic: 'plus', onclick: () => { m.hidePopover(); if (kind && kind !== FIND && kind !== 'own') addFiles(kind); else whichGroup(b, addFiles); } }, tr('فایل از کامپیوتر…')),
+    el('button.text', { ic: 'globe', onclick: () => { m.hidePopover(); if (kind === FIND) $('#find input').focus(); else toWeb(typed().length ? $('#find input').value.trim() : ''); } }, tr('پیدا کردن توی وب')));
+  place(m, b); m.querySelector('button').focus();
+};
 async function addFiles(to) {
-  const files = await call('pick'); if (!files.length) return; kind = to;
+  const files = await call('pick'); if (!files.length) return; $('#find input').value = ''; seeking = false; into = kind = to;
   for (const path of files) prefs.pads.push({ id: crypto.randomUUID(), kind: to, name: path.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''), path, volume: .8 });
   save(); drawPads();
 }
@@ -807,7 +848,7 @@ $('#leave').onclick = () => { leaving = true; call('disconnect'); };
 function panel(p, force) {
   const same = body.dataset.panel === p && !body.classList.contains('noside'); body.classList.toggle('noside', same && !force); body.dataset.panel = p; prefs.panel = same && !force ? '' : p; save();
   for (const b of document.querySelectorAll('#panels [data-panel]')) b.ariaPressed = String(b.dataset.panel === p && !body.classList.contains('noside'));
-  drawChat(); drawPeople(); if (state) drawTiles();
+  drawChat(); drawPeople(); if (p === 'fx') findShapes(); if (state) drawTiles();
 }
 for (const b of document.querySelectorAll('#panels [data-panel]')) b.onclick = () => panel(b.dataset.panel);
 for (const b of document.querySelectorAll('[data-win]')) b.onclick = () => call('win', { act: b.dataset.win });

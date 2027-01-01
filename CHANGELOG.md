@@ -2,6 +2,7 @@
 
 ## 0.28.1
 - Clips of the talk for the soundboard: take the last thirty seconds and cut them
+- A new look for the soundboard: the shape of each sound, and search
 - Search for channels and people, above the list of channels
 - Bookmarks for channels on big servers
 - Fold subchannels and sections of the list
@@ -9,6 +10,7 @@
 - When you can’t connect, the app says whether it’s your internet, the server, the address, the password or the app itself
 - While connecting, you see each step and can cancel
 - After a shout, the voices from your speakers no longer go back into the channel
+- Leaving and coming back quickly no longer leaves your old connection on the server
 - The “Strict” choice in server safety no longer shuts people out for connecting a few times
 
 ## 0.28.0

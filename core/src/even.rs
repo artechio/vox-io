@@ -47,9 +47,21 @@ pub fn even(x: &mut [f32]) {
     }
 }
 
+/// The shape of a clip for its pad: fourteen digits, how loud it is from left to right.
+pub fn shape(x: &[f32]) -> String {
+    const N: usize = 14; if x.is_empty() { return String::new(); } let n = x.len().div_ceil(N);
+    let v: Vec<f32> = (0..N).map(|i| { let c = &x[(i * n).min(x.len())..((i + 1) * n).min(x.len())]; (c.iter().map(|v| v * v).sum::<f32>() / c.len().max(1) as f32).sqrt() }).collect();
+    let top = v.iter().copied().fold(1e-6, f32::max); v.iter().map(|v| char::from(b'0' + ((v / top).sqrt() * 9.0).round() as u8)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shape_of_a_clip() {
+        let x: Vec<f32> = (0..28000).map(|i| if i < 14000 { 0.5 } else { 0.0 }).collect(); assert_eq!(shape(&x), "99999990000000");
+        assert_eq!(shape(&[]), ""); assert_eq!(shape(&[0.0; 5]), "00000000000000"); assert_eq!(shape(&[0.3; 3]).len(), 14);
+    }
     fn tone(f: f32, secs: f32, v: impl Fn(f32) -> f32) -> Vec<f32> { (0..(secs * 48000.0) as usize).flat_map(|i| { let t = i as f32 / 48000.0; let s = (std::f32::consts::TAU * f * t).sin() * v(t); [s, s] }).collect() }
     fn after(mut x: Vec<f32>) -> Vec<f32> { even(&mut x); assert!(x.iter().all(|v| v.is_finite() && v.abs() < 0.96)); hear(&x) }
     fn top(h: &[f32]) -> f32 { h.iter().copied().fold(0.0, f32::max) }

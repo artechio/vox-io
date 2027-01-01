@@ -286,7 +286,9 @@ fn enter_sound(a: State<App>, path: String, volume: f32, test: bool) -> Result<(
 #[tauri::command]
 fn fx_stop(a: State<App>) { a.eng.fx_stop() }
 #[tauri::command]
-fn fx_playing(a: State<App>) -> Vec<String> { a.eng.fx_playing() }
+fn fx_playing(a: State<App>) -> Vec<(String, f32)> { a.eng.fx_playing() }
+#[tauri::command(async)]
+fn fx_shape(a: State<App>, path: String) -> Result<String, String> { a.eng.fx_shape(&path) }
 /// Sounds from the web: a page of them, one to listen to, one to keep, one that is not wanted any more.
 #[tauri::command(async)]
 fn sound_find(q: String, page: u32) -> Result<Vec<find::Found>, String> { find::search(&q, page.max(1)).map_err(|e| { tracing::warn!("sound search: {e}"); find::why(&e).into() }) }
@@ -438,8 +440,8 @@ impl Lines {
     /// Right after the engine was made, from the `Emit` that only it got. Ours ends here, so it does not count.
     fn new(way: Emit) -> Self { Self { way: Arc::downgrade(&way), own: Arc::strong_count(&way) - 1 } }
     fn open(&self) -> bool { self.way.strong_count() > self.own }
-    /// A login that is under way takes up to 3 s, the goodbye after it up to 2.
-    fn wait(&self) { let t = Instant::now(); while self.open() && t.elapsed() < Duration::from_millis(5300) { std::thread::sleep(Duration::from_millis(50)); } }
+    /// A login that is under way and the goodbye after it: on a slow line that takes some seconds, and who goes earlier leaves a ghost. The window is hidden by then.
+    fn wait(&self) { let t = Instant::now(); while self.open() && t.elapsed() < Duration::from_secs(9) { std::thread::sleep(Duration::from_millis(50)); } }
 }
 /// Says goodbye properly, otherwise a ghost of us stays on the server for a while. Then `end`. The window is gone meanwhile.
 fn part(app: &tauri::AppHandle, end: impl FnOnce(&tauri::AppHandle) + Send + 'static) {
@@ -664,7 +666,7 @@ fn main() {
             let h = w.app_handle();
             if h.state::<App>().hide.load(Relaxed) && tray::there(h) { let _ = w.hide(); } else { leave(h); }
         })
-        .invoke_handler(guard(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_state, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, mic_trace, mic_allow, set_audio, protect, connect, disconnect, net, mutes, monitor, reveal, take_invite, fx, enter_sound, fx_stop, fx_playing, sound_find, sound_try, sound_keep, sound_drop,
+        .invoke_handler(guard(tauri::generate_handler![boot, save_prefs, devices, mic_quiet, mic_state, mic_check, mic_tune, mic_play, mic_fix, mic_undo, mic_windows, mic_trace, mic_allow, set_audio, protect, connect, disconnect, net, mutes, monitor, reveal, take_invite, fx, enter_sound, fx_stop, fx_playing, fx_shape, sound_find, sound_try, sound_keep, sound_drop,
             chats_load, chats_save, chats_forget, bot_start, bot_stop, bot_forget, bot, pick, pick_folder, save_picture, file_send, file_save, banner, icon_sets, icon_pack, plans, plan_from, plan_code, set_keys, again, talk_take, talk_play, talk_hush, talk_keep, talk_drop, talk_gone, whisper_to, who_is_on, open_link, win,
             voice_job, voice_state, voice_forget, voice_play, latch, chirp, open_log, support, update_check, update_install, show_game, set_face, identity, identity_import, identity_export, read_log, trouble, trouble_send, trouble_off, report_send, sample, sample_play, sample_drop, page_error, notify, audio_apps, set_icon, toast, overlay_set, overlay_view, win_mini, tray]))
         .run(tauri::generate_context!())
@@ -704,16 +706,15 @@ mod tests {
         assert_eq!(hold(&[86]), ["deaf", "ptt"]);
     }
     #[test]
-    fn nobody_goes_before_the_goodbye() {
-        // A server that never answers: the login is under way all the time.
+    fn nobody_waits_for_a_server_that_never_answered() {
+        // It does not know us, so there is nobody to say goodbye to (`test/live.py rejoin` has the other case).
         let deaf = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let way: Emit = Arc::new(|_, _| ()); let keep = std::env::temp_dir().join(format!("voxio-lines-{}.json", std::process::id()));
         let eng = Engine::new(Default::default(), Default::default(), voxio_core::keep::Keep::new(keep), way.clone()); let lines = Lines::new(way);
         assert!(!lines.open());
         eng.connect(ConnectReq { address: deaf.local_addr().unwrap().to_string(), nickname: "x".into(), ..Default::default() }); assert!(lines.open());
         std::thread::sleep(Duration::from_millis(300)); eng.disconnect();
-        std::thread::sleep(Duration::from_millis(700)); assert!(lines.open(), "still waits for the server");
-        lines.wait(); assert!(!lines.open());
+        let t = Instant::now(); lines.wait(); assert!(!lines.open() && t.elapsed() < Duration::from_secs(1));
     }
     #[test]
     fn a_page_loaded_anew_finds_nothing_going_on() {

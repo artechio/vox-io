@@ -63,7 +63,9 @@ pub use tsproto::Identity;
 pub use tsproto_types::errors::Error as TsError;
 
 /// Wait this time for initserver, in seconds.
-const INITSERVER_TIMEOUT: u64 = 5;
+/// On a slow line that loses packets the answer may come late, and the next attempt would then
+/// stand beside the first one on the server.
+const INITSERVER_TIMEOUT: u64 = 10;
 
 /// So often a refusal that our own lost session can cause is taken when reconnecting, about every
 /// 10 seconds. The server needs a while to notice that the old session is gone.

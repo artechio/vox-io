@@ -533,7 +533,41 @@ async def stopped(q, a, u):
     finally: q('serverstart sid=1'); q('use sid=1')
     for x in (a, u): await until_(lambda: x.g.evaluate("()=>!lost&&!!state"), 'back', 60)
 
-ALL = (noway, channels, drag, groups, roles, watch, chief, pictures, banner, can, layouts, shared, may, allowed, person_rule, files, letters, rules, faces, talking, aims, voice, doctor, bot, friends, told, stopped, lost)
+class Slow(asyncio.DatagramProtocol):
+    """A slow line to the server."""
+    def __init__(s, wait): s.wait, s.ways = wait, {}
+    def connection_made(s, t): s.t = t
+    def later(s, f): asyncio.get_running_loop().call_later(s.wait, f)
+    def datagram_received(s, d, a): asyncio.ensure_future(s.on(d, a))
+    async def on(s, d, a):
+        if a not in s.ways:
+            f = s.ways[a] = asyncio.get_running_loop().create_future(); me = s
+            class Back(asyncio.DatagramProtocol):
+                def datagram_received(_, d, x): me.later(lambda: me.t.sendto(d, a))
+            f.set_result((await asyncio.get_running_loop().create_datagram_endpoint(Back, remote_addr=(AT.split(':')[0], int(AT.split(':')[1]))))[0])
+        t = await s.ways[a]; s.later(lambda: t.sendto(d))
+
+async def rejoin(q, a, u):
+    """In and out quickly over a slow line, also in the middle of coming in: there is never a second one of us."""
+    g = u.g; await u.leave(); was = await g.evaluate("()=>structuredClone(prefs.servers)"); name = await g.evaluate("()=>current.nickname"); sg = q('serverinfo')[0]['virtualserver_default_server_group']; old = [p for p in q(f'servergrouppermlist sgid={sg} -permsid') if p.get('permsid') == 'i_client_max_clones_uid']
+    line, _ = await asyncio.get_running_loop().create_datagram_endpoint(lambda: Slow(.25), local_addr=('127.0.0.1', 0)); at = '127.0.0.1:%d' % line.get_extra_info('sockname')[1]; most, run, seen = 0, True, set()
+    async def watch():
+        nonlocal most
+        while run: l = [c['client_nickname'] for c in q('clientlist') if c['client_nickname'].startswith(name)]; seen.update(l); most = max(most, len(l)); await asyncio.sleep(.1)
+    q(f'servergroupaddperm sgid={sg} permsid=i_client_max_clones_uid permvalue=-1 permnegated=0 permskip=1'); w = asyncio.ensure_future(watch())
+    try:
+        for hold in (2.3, 2.6, .3, 9, None):  # in the middle of the login, before it, when in
+            await g.evaluate("([a,n])=>{leaving=false;join({address:a,nickname:n,password:''})}", [at, name])
+            if hold is None: await until_(lambda: g.evaluate("()=>!!state&&!!mine()"), 'in at last', 25)
+            else: await asyncio.sleep(hold); await g.click('#leave') if await g.locator('#leave').is_visible() else await g.evaluate("()=>$('#leave').click()"); await asyncio.sleep(.1)
+        await asyncio.sleep(1)
+    finally:
+        run = False; await w; q(f'servergroupdelperm sgid={sg} permsid=i_client_max_clones_uid')
+        for p in old: q(f"servergroupaddperm sgid={sg} permsid=i_client_max_clones_uid permvalue={p['permvalue']} permnegated={p['permnegated']} permskip={p['permskip']}")
+    print('   at most', most, seen); assert most == 1 and seen == {name}, (most, seen)
+    await u.leave(); line.close(); await g.evaluate("s=>{prefs.servers=s}", was); await u.join()
+
+ALL = (noway, rejoin, channels, drag, groups, roles, watch, chief, pictures, banner, can, layouts, shared, may, allowed, person_rule, files, letters, rules, faces, talking, aims, voice, doctor, bot, friends, told, stopped, lost)
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--allow-file-access-from-files']); q = Query(); q('bandelall'); q('serveredit virtualserver_antiflood_points_needed_ip_block=100000'); a, u = await One().start(b, 'Boss'), await One().start(b, 'Guest'); await a.join(); await u.join()

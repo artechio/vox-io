@@ -56,6 +56,8 @@ pub struct Engine {
     /// What the bot plays, for the next time.
     pub kept: Arc<keep::Keep>,
     last: Mutex<ConnectReq>,
+    /// The address of the newest line, and word of its end.
+    line: Mutex<Option<(String, tokio::sync::oneshot::Receiver<()>)>>,
     here: Arc<Mutex<Option<(u64, String)>>>,
     clips: Mutex<Clips>,
     /// Pads that were pressed and are still being read.
@@ -80,6 +82,14 @@ fn on_thread<F: std::future::Future<Output = ()>>(name: &str, f: impl FnOnce() -
 fn hear(sh: &Shared, c: &AudioCfg) { let mut x = sh.mix.lock().unwrap(); x.seats.on = c.place; let m = &mut x.clean; m.on = c.clean_in; m.undo = c.undo_in; m.no_music = !c.hear_music; m.no_fx = !c.hear_fx; m.duck = c.duck; }
 /// Whoever is not on a server any more: no pad goes on for the next one, and nothing others said is heard again.
 fn hush(sh: &Shared) { sh.mix.lock().unwrap().fx.retain(|f| f.id.starts_with('~') && f.id != audio::AGAIN); }
+/// A pad from its file, as loud as all the others.
+fn read(path: &str) -> Result<Vec<f32>, String> {
+    Ok(match path.strip_prefix("builtin:") {
+        Some(n) => { let mut x = sounds::builtin(n).ok_or("missing")?; even::calm(&mut x); x }
+        None if find::ours(path) => find::clip(path.as_ref()).map_err(|e| e.to_string())?,
+        None => { let mut x = decode::load_clip(path, 60).map_err(|e| e.to_string())?; even::even(&mut x); x }
+    })
+}
 /// Clips ready to be played, the one used last at the end. A minute of sound takes 23 MB, so the oldest go; what is playing holds its own.
 #[derive(Default)]
 struct Clips(Vec<(String, Arc<Vec<f32>>)>);
@@ -122,7 +132,7 @@ impl Engine {
                 }
             });
         }
-        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Default::default(), kept: Arc::new(kept), last: Default::default(), here: Default::default(), clips: Default::default(), talks: Default::default(), loading: Default::default(), mic, tries: Default::default(), before: Default::default(), first: Default::default(), sample: Default::default() })
+        Arc::new(Self { sh, emit, net: Mutex::new(None), bot: Default::default(), kept: Arc::new(kept), last: Default::default(), line: Default::default(), here: Default::default(), clips: Default::default(), talks: Default::default(), loading: Default::default(), mic, tries: Default::default(), before: Default::default(), first: Default::default(), sample: Default::default() })
     }
 
     /// The last "mic" event, for a page that came too late to hear it, and in `device` the last one of that name.
@@ -142,6 +152,7 @@ impl Engine {
         *self.sh.sink.lock().unwrap() = None;
         let (id, saved) = net::identity(&req.identity);
         req.identity = saved.clone();
+        let (done, gone) = tokio::sync::oneshot::channel(); let old = self.line.lock().unwrap().replace((req.address.clone(), gone)).filter(|o| o.0 == req.address).map(|o| o.1);
         *self.last.lock().unwrap() = req.clone();
         *self.here.lock().unwrap() = None;
         { let mut m = self.sh.mix.lock().unwrap(); m.leave(); m.past = Default::default(); } self.whisper_to(vec![], vec![]); self.sh.near(Some(Default::default()));
@@ -150,7 +161,7 @@ impl Engine {
         let (sh, e, here) = (self.sh.clone(), self.emit.clone(), self.here.clone());
         let bot = self.bot.clone();
         on_thread("voice", move || async move {
-            net::run(req, id, sh.clone(), e, rx, here, gen).await;
+            net::run(req, id, sh.clone(), e, rx, here, gen, old).await; drop(done);
             // Thrown out or given up: the bot has a line of its own and would go on alone, with nobody left to stop it.
             let mut b = bot.lock().unwrap(); if sh.gen.load(Relaxed) != gen { return; } hush(&sh); if let Some(b) = b.take() { let _ = b.send(music::MusicCmd::Quit); }
         });
@@ -290,16 +301,14 @@ impl Engine {
         self.sh.mix.lock().unwrap().fx.push(Fx { id: id.into(), data, local: 0, mic: 0, vol });
         Ok(true)
     }
+    /// What a pad draws: see `even::shape`. Not kept in memory: a whole soundboard would push out what is used.
+    pub fn fx_shape(&self, path: &str) -> Result<String, String> { let had = self.clips.lock().unwrap().get(path); Ok(match had { Some(d) => even::shape(&d), None => even::shape(&read(path)?) }) }
     fn clip(&self, path: &str) -> Result<Arc<Vec<f32>>, String> {
         let cached = self.clips.lock().unwrap().get(path);
         Ok(match cached {
             Some(d) => d,
             None => {
-                let d = Arc::new(match path.strip_prefix("builtin:") {
-                    Some(n) => { let mut x = sounds::builtin(n).ok_or("missing")?; even::calm(&mut x); x }
-                    None if find::ours(path) => find::clip(path.as_ref()).map_err(|e| e.to_string())?,
-                    None => { let mut x = decode::load_clip(path, 60).map_err(|e| e.to_string())?; even::even(&mut x); x }
-                });
+                let d = Arc::new(read(path)?);
                 self.clips.lock().unwrap().put(path, d.clone());
                 d
             }
@@ -312,7 +321,8 @@ impl Engine {
         let mut m = self.sh.mix.lock().unwrap(); m.fx.retain(|f| f.id != id); m.fx.push(Fx { id: id.into(), data: d, local: 0, mic, vol: vol.clamp(0.0, 1.0) }); Ok(())
     }
     pub fn fx_stop(&self) { self.loading.lock().unwrap().clear(); self.sh.mix.lock().unwrap().fx.clear(); }
-    pub fn fx_playing(&self) -> Vec<String> { self.sh.mix.lock().unwrap().fx.iter().map(|f| f.id.clone()).collect() }
+    /// What plays, and how far it is, from 0 to 1.
+    pub fn fx_playing(&self) -> Vec<(String, f32)> { self.sh.mix.lock().unwrap().fx.iter().map(|f| (f.id.clone(), (if f.local > 0 { f.local } else { f.mic } as f32 / f.data.len().max(1) as f32).min(1.0))).collect() }
 
     /// `password`: that of the channel, in plain words.
     pub fn bot_start(&self, name: String, identity: String, volume: f32, password: Option<String>) -> Result<String, String> {
@@ -356,7 +366,7 @@ mod tests {
     #[test]
     fn a_pad_pressed_twice_plays_once() {
         let (e, _) = engine("pad"); let p = std::env::temp_dir().join(format!("voxio-pad-{}.wav", std::process::id())); super::decode::write_wav(&p, &vec![0.1; 96000 * 20], 2).unwrap(); let p = p.to_str().unwrap();
-        std::thread::scope(|s| { for _ in 0..2 { s.spawn(|| e.fx("a", p, 1.0).unwrap()); } }); assert_eq!(e.fx_playing(), ["a"]);
+        std::thread::scope(|s| { for _ in 0..2 { s.spawn(|| e.fx("a", p, 1.0).unwrap()); } }); assert_eq!(e.fx_playing(), [("a".to_string(), 0.0)]);
         assert_eq!(e.fx("a", p, 1.0), Ok(false)); assert!(e.fx("b", "/nope.wav", 1.0).is_err() && e.fx("b", "/nope.wav", 1.0).is_err()); let _ = std::fs::remove_file(p);
     }
     #[test]

@@ -66,11 +66,12 @@
       <form id="say"><textarea id="sayIn" dir="auto" rows="1" autocomplete="off" aria-label="پیام"></textarea><button id="more" type="button" aria-label="کارهای گروهی" title="کارهای گروهی"></button></form>
     </section>
     <section id="pFx">
-      <div class="phead"><h2>ساندبورد</h2><button id="fxLuck" class="text">شانسی</button><button id="fxTalk" class="text" title="کلیپ از حرف‌ها">کلیپ</button><button id="fxAdd" class="text">افزودن صدا</button></div>
-      <div id="kinds" hidden></div>
-      <form id="find" hidden><input type="search" autocomplete="off" spellcheck="false" dir="auto" maxlength="200" aria-label="پیدا کن"><div id="shelf"></div></form>
+      <div class="phead"><h2>ساندبورد</h2><button id="fxBack" hidden title="برگشت به صداها" aria-label="برگشت به صداها"></button><button id="fxLuck" title="شانسی" aria-label="شانسی"></button><button id="fxTalk" title="کلیپ از حرف‌ها" aria-label="کلیپ از حرف‌ها"></button><button id="fxAdd" title="افزودن صدا" aria-label="افزودن صدا"></button></div>
+      <form id="find"><input type="search" autocomplete="off" spellcheck="false" dir="auto" maxlength="200"></form>
+      <div id="kinds"></div>
+      <div id="shelf" hidden></div>
       <div id="pads"></div>
-      <label class="row foot">بلندی برای خودم<input type="range" id="fxLocal" min="0" max="1" step=".05"></label>
+      <label class="row foot" title="بلندی برای خودم"><span>برای خودم</span><input type="range" id="fxLocal" aria-label="بلندی برای خودم" min="0" max="1" step=".05"></label>
     </section>
     <section id="pMusic"></section>
     <section id="pPeople"></section>

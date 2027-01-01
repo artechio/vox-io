@@ -246,13 +246,17 @@ pub async fn next(con: &mut Connection) -> Option<Result<StreamItem, Error>> {
     if let (Some(Ok(StreamItem::IdentityLevelIncreased)), Some(i)) = (&r, con.get_options().get_identity()) { raised(i); } r
 }
 
+/// How long a login that nobody wants any more may take, and the goodbye, which is sent again when it gets lost.
+const LOGIN: Duration = Duration::from_secs(20);
+const GOODBYE: Duration = Duration::from_secs(5);
 pub async fn say_goodbye(con: &mut Connection) {
     con.cancel_identity_level_increase(); // ends the waiting below at once, too
-    // Still logging in: the server may know us already, and only somebody who is in can leave. Otherwise a ghost would stand there.
-    if con.get_state().is_err() { let _ = tokio::time::timeout(Duration::from_secs(3), async { while con.get_state().is_err() && matches!(con.events().next().await, Some(Ok(_))) {} }).await; }
+    // Still logging in. Before our name went out the server knows nobody. After that it lets us in, however late we hear of it, and only somebody who is in can leave:
+    // up to 0.28.0 we went after 3 s, and on a slow line a ghost of us stood there for a while.
+    if con.get_state().is_err() { if con.get_options().progress().step() < 2 { return; } let _ = tokio::time::timeout(LOGIN, async { while con.get_state().is_err() && matches!(con.events().next().await, Some(Ok(_))) {} }).await; }
     if con.get_state().is_err() { return; }
     if con.disconnect(DisconnectOptions::new()).is_ok() {
-        let _ = tokio::time::timeout(Duration::from_secs(2), async { while con.events().next().await.is_some() {} }).await;
+        let _ = tokio::time::timeout(GOODBYE, async { while con.events().next().await.is_some() {} }).await;
     }
 }
 
@@ -319,10 +323,21 @@ impl Sign {
 }
 fn gone(code: tsclientlib::TsError) -> bool { use tsclientlib::TsError as E; matches!(code, E::FileNotFound | E::FileInvalidName | E::FileInvalidPath | E::FileNoFilesAvailable) }
 
-pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut rx: mpsc::UnboundedReceiver<NetCmd>, me: Arc<std::sync::Mutex<Option<(u64, String)>>>, gen: u32) {
+pub async fn run(req: ConnectReq, id: Identity, sh: Arc<Shared>, emit: Emit, mut rx: mpsc::UnboundedReceiver<NetCmd>, me: Arc<std::sync::Mutex<Option<(u64, String)>>>, gen: u32, before: Option<tokio::sync::oneshot::Receiver<()>>) {
     // Whatever an old connection still has to say must not reach the screen of the next one.
     let emit: Emit = { let (e, s) = (emit, sh.clone()); Arc::new(move |n, v| if s.gen.load(Relaxed) == gen { e(n, v) }) };
     emit("status", json!({ "state": "connecting", "step": 0 }));
+    // First the old line to this server says goodbye: together they would be two of us there, a name with a number, or too many for the server. Whoever gives up meanwhile still waits, as the next one waits for us only.
+    if let Some(mut b) = before {
+        let end = tokio::time::sleep(LOGIN); tokio::pin!(end); let mut quit = false;
+        loop { tokio::select! { _ = &mut b => break, _ = &mut end => break, c = rx.recv(), if !quit => match c {
+            None | Some(NetCmd::Quit) => { quit = true; emit("status", json!({ "state": "off" })); }
+            Some(NetCmd::Say { no: Some(no), .. }) => unsaid(&emit, no, "offline", ""),
+            Some(NetCmd::File(j)) => crate::files::tell(&j, "lost", 0, 0, &emit),
+            _ => {}
+        } } }
+        if quit { return; }
+    }
     let mutes = || (sh.muted.load(Relaxed), sh.deaf.load(Relaxed));
     // What the server last heard from us. The local copy of the server is not asked: it can be stale.
     let mut told = mutes();
