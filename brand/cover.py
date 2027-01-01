@@ -14,7 +14,7 @@ h1{{position:absolute;left:62px;bottom:112px;font-weight:500;font-size:58px;line
 p{{position:absolute;left:64px;bottom:62px;font-size:23px;color:#a3aaa7}}
 div{{position:absolute;left:560px;top:64px;width:1120px;height:720px;border-radius:18px;overflow:hidden;box-shadow:0 0 0 1px #ffffff38}}img{{width:100%;display:block}}</style>
 <svg viewBox="0 -1 {logo.W} 393" fill-rule="evenodd"><g fill="{logo.ARTECH}">{paths(logo.bars())}</g><g fill="#fff">{paths(logo.letters())}</g></svg>
-<h1>Hear your team.<br>Not their<br>keyboard.</h1><p>Free and open source, for Windows</p>
+<h1>Hear your team.<br>Not their<br>keyboard.</h1><p>Free, for Windows</p>
 <div><img src="app.png"></div>'''
 async def main():
     async with async_playwright() as p:

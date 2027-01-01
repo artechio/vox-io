@@ -24,6 +24,9 @@ Open an [idea](https://github.com/artechio/vox-io/issues/new?template=idea.yml).
 - **Two languages.** The Persian text is the key; its English goes into `ui/en.js`. Not a Persian speaker? Write the English and leave a note in the pull request.
 - **Windows only**, for now.
 - **Nothing private in the repository**: no server addresses, no chat, no keys.
-- New dependencies need a licence that works with the GPL.
+- New dependencies need a permissive licence (MIT, Apache-2.0, BSD, ISC, Zlib or MPL-2.0). No GPL, LGPL or AGPL.
 
-By contributing you agree that your work is published under the project's licence, GPL-3.0-or-later.
+## Licence
+You may fork the repository on GitHub and change the code to prepare a contribution. Publishing your own version or builds of it needs written permission.
+
+You keep the copyright in your work. By contributing you confirm that it is yours to give, and you allow the project to use, change and publish it under its licence or a later one. The full text is in section 5 of the [licence](LICENSE).

@@ -1,4 +1,4 @@
-<p align="center"><a href="https://github.com/artechio/vox-io/releases/latest"><img src="brand/readme/cover.png" alt="Vox I/O: Hear your team. Not their keyboard. Free and open source, for Windows. Opens the latest release."></a></p>
+<p align="center"><a href="https://github.com/artechio/vox-io/releases/latest"><img src="brand/readme/cover.png" alt="Vox I/O: Hear your team. Not their keyboard. Free, for Windows. Opens the latest release."></a></p>
 
 <h1 align="center">Vox I/O</h1>
 
@@ -124,4 +124,4 @@ Want to help? Start with [CONTRIBUTING](CONTRIBUTING.md). Found a security probl
 Vox I/O is sponsored by [Artech I/O Studio](https://artechio.com). You can support the project, too, on [Reymit](https://reymit.ir/artechio), an Iranian service in toman.
 
 ## Licence
-Copyright (C) 2026 Sajjad Taghizade, Artech I/O. [GPL-3.0-or-later](LICENSE): use it, study it, change it and share it. Whatever you distribute that is built on it must be open under the same licence. Third-party parts keep their own licences, listed in [LICENSES.txt](LICENSES.txt).
+Copyright (C) 2026-2027 Sajjad Taghizade, Artech I/O. The source is open to read, not free to take: use the app, study the code and help to improve it, but ask first before you publish it, or anything made from it. The terms are in the [Vox I/O Source License](LICENSE). Versions up to 0.28.1 came out under GPL-3.0-or-later and stay under it. Third-party parts keep their own licences, listed in [LICENSES.txt](LICENSES.txt); the icon packs have [theirs](packs/README.md).

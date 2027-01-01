@@ -32,7 +32,7 @@ tile. All the others keep their colours everywhere.
 - Letters, in a frame or on a tile, are our own, in the font of the app's headings
 
 All were made smaller (32 × 32) and put on one sheet. The packs as a whole are under the GPL, version 3 only, because of the parts from
-Arcticons and Papirus. The app itself stays GPL-3.0-or-later. The texts of the MIT, ISC and Unicode licences stand in `LICENSES.txt` beside this file.
+Arcticons and Papirus. The text is in [COPYING](COPYING). They are not part of the app, which has a licence of its own. The texts of the MIT, ISC and Unicode licences stand in `LICENSES.txt` beside this file.
 
 The names and logos of the games and services belong to their owners. They stand here only to say what a channel is for; none of them has
 anything to do with Vox I/O or supports it. If yours should not be here, open an issue and it goes.
